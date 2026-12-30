@@ -37,6 +37,7 @@ from ..db.facade import database_transaction
 from ..security.public_field_policy import FIELD_CLASS_PERSON, public_field_class_visible
 from ..utils.indicator_dimension import DIMENSION_CODE_RE, normalize_dimension_code
 from ..utils.like_utils import LIKE_ESCAPE_CHAR, escape_like_keyword
+from ..utils.catalog_id import stored_catalog_id, stored_source_ids
 from ..utils.pagination import resolve_paging
 from .catalog_keys import rows_by_key
 from .common_code_service import (
@@ -105,13 +106,6 @@ def _source_available(asset_id, field_id, table_name, field_name):
     return bool(asset_id and asset_id > 0 and table_name and (
         field_id is None or (field_id > 0 and field_name)
     ))
-
-
-def _optional_int(value):
-    try:
-        return int(value) if value is not None else None
-    except (TypeError, ValueError):
-        return None
 
 
 class IndicatorNotFoundError(Exception):
@@ -402,13 +396,22 @@ class IndicatorService(AuditActorMixin):
                 field_ids.add(field_id)
 
         fields = self._semantic_fields(field_ids) if field_ids else {}
+        owners = {key: stored_catalog_id(row.get("asset_id")) for key, row in fields.items()}
         asset_ids = set()
         for index, (asset_id, field_id, invalid) in enumerate(parsed):
             if invalid:
                 continue
-            if asset_id is None and field_id in fields:
-                asset_id = _optional_int(fields[field_id].get("asset_id"))
-                parsed[index] = (asset_id, field_id, invalid)
+            if field_id in owners:
+                owner = owners[field_id]
+                if owner is None or owner <= 0:
+                    invalid.append({
+                        "field": "resultFieldId" if legacy_single_source else f"sources[{index}].assetId",
+                        "message": "result field has no valid asset reference",
+                    })
+                    continue
+                if asset_id is None:
+                    asset_id = owner
+                    parsed[index] = (asset_id, field_id, invalid)
             if asset_id is not None:
                 asset_ids.add(asset_id)
         assets = self._semantic_assets(asset_ids) if asset_ids else {}
@@ -428,7 +431,7 @@ class IndicatorService(AuditActorMixin):
             asset_row = assets.get(asset_id)
             active_asset = asset_row and str(asset_row.get("is_deleted") or "N").upper() == "N"
             active_field = field_row and str(field_row.get("is_deleted") or "N").upper() == "N"
-            valid_field_owner = field_row and _optional_int(field_row.get("asset_id")) == asset_id
+            valid_field_owner = field_row and owners[field_id] == asset_id
             if not active_asset or (field_id is not None and (not active_field or not valid_field_owner)):
                 if legacy_single_source:
                     if not active_asset:
@@ -563,15 +566,14 @@ class IndicatorService(AuditActorMixin):
         return clauses
 
     def _row_to_item(self, row):
-        source_asset_id = _optional_int(row.get("source_asset_id"))
-        result_field_id = _optional_int(row.get("result_field_id"))
+        source_asset_id, result_field_id = stored_source_ids(row.get("source_asset_id"), row.get("result_field_id"))
         result_table_name = row.get("result_table_name") or ""
         result_field_name = row.get("result_field_name") or ""
         source_asset_name = row.get("source_asset_name") or None
         source_asset_qualified_name = row.get("source_asset_qualified_name") or None
         resolved_field_name = row.get("resolved_result_field_name") or None
-        resolved_field_asset_id = _optional_int(row.get("resolved_result_field_asset_id"))
-        has_source = source_asset_id is not None or result_field_id is not None
+        resolved_field_asset_id = stored_catalog_id(row.get("resolved_result_field_asset_id"))
+        has_source = row.get("source_asset_id") is not None or row.get("result_field_id") is not None
         available = _source_available(
             source_asset_id, result_field_id, source_asset_name,
             resolved_field_name if resolved_field_asset_id == source_asset_id else None,
@@ -583,7 +585,7 @@ class IndicatorService(AuditActorMixin):
         ):
             result_field_name = resolved_field_name
         return {
-            "_indicatorPk": _optional_int(row.get("indicator_pk")),
+            "_indicatorPk": stored_catalog_id(row.get("indicator_pk")),
             "id": row["indicator_id"],
             "name": row["indicator_name"],
             "meaning": row.get("meaning_desc") or "",
@@ -697,13 +699,12 @@ class IndicatorService(AuditActorMixin):
             source_rows = []
         grouped = {}
         for row in source_rows:
-            grouped.setdefault(_optional_int(row.get("indicator_pk")), []).append(row)
+            grouped.setdefault(stored_catalog_id(row.get("indicator_pk")), []).append(row)
         for indicator_pk, item in by_pk.items():
             sources = []
             unknown_count = 0
             for row in grouped.get(indicator_pk, []):
-                asset_id = _optional_int(row.get("source_asset_id"))
-                field_id = _optional_int(row.get("source_field_id"))
+                asset_id, field_id = stored_source_ids(row.get("source_asset_id"), row.get("source_field_id"))
                 table_name = row.get("source_table_name") or ""
                 field_name = row.get("source_field_name") or ""
                 available = _source_available(asset_id, field_id, table_name, field_name)
@@ -714,7 +715,7 @@ class IndicatorService(AuditActorMixin):
                     if field_id == item.get("resultFieldId"):
                         field_name = field_name or item.get("resultFieldName") or ""
                 sources.append({
-                    "relationId": _optional_int(row.get("source_pk")),
+                    "relationId": stored_catalog_id(row.get("source_pk")),
                     "assetId": asset_id,
                     "fieldId": field_id,
                     "tableName": table_name,
@@ -724,7 +725,8 @@ class IndicatorService(AuditActorMixin):
                     "fieldCn": row.get("source_field_cn") or "",
                     "availability": "available" if available else "unknown",
                 })
-            if not sources and (item.get("sourceAssetId") is not None or item.get("resultFieldId") is not None):
+            if not sources and (item.get("sourceAssetId") is not None or item.get("resultFieldId") is not None
+                                or item.get("sourceRelationsStatus") == "unknown"):
                 active = item.get("sourceRelationsStatus") == "configured"
                 sources.append({
                     "assetId": item.get("sourceAssetId"),

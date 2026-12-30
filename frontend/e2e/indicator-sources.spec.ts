@@ -2,7 +2,7 @@ import { expect, test, type Page, type Route } from "@playwright/test";
 
 type Options = (route: Route, path: string, params: URLSearchParams) => Promise<void>;
 type Source = {
-  assetId: number; fieldId: number; tableName: string; fieldName: string;
+  assetId: number | null; fieldId: number | null; tableName: string; fieldName: string;
   fieldCn?: string; availability: string;
 };
 
@@ -379,6 +379,7 @@ test("Remote strict collection response historical placeholder keys require repa
     { relationId: 0, assetId: 1, fieldId: 1001, tableName: "orders", fieldName: "current", availability: "available" },
     { relationId: -2, assetId: 1, fieldId: -2, tableName: "orders", fieldName: "stale", availability: "unknown" },
     { relationId: -1, assetId: 0, fieldId: -1, tableName: "old_table", fieldName: "old_field", availability: "unknown" },
+    { relationId: 3, assetId: null, fieldId: null, tableName: "bad_key", fieldName: "snapshot", availability: "unknown" },
   ];
   const { saved, legacy } = await editor(page, sources, async (route, path, params) => {
     requests.push(params.getAll("ids"));
@@ -390,7 +391,8 @@ test("Remote strict collection response historical placeholder keys require repa
   await expect(page.getByRole("combobox", { name: "来源字段 3", exact: true })).toContainText("old_field");
   await expect(page.getByRole("combobox", { name: "来源字段 1", exact: true })).toContainText("f1001");
   const save = page.getByRole("button", { name: "保存修改", exact: true });
-  for (const name of ["来源字段 2", "来源表 2"]) {
+  await expect(page.getByText(/bad_key · snapshot/)).toBeVisible();
+  for (const name of ["来源字段 2", "来源表 2", "来源表 2"]) {
     await save.click();
     const invalid = page.getByRole("combobox", { name, exact: true });
     await expect(invalid).toBeFocused();

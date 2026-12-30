@@ -49,12 +49,7 @@ def _deleted(row: Mapping[str, Any] | None) -> bool:
 
 
 def _row_id(row: Mapping[str, Any] | None, key: str) -> int | None:
-    if not row:
-        return None
-    try:
-        return int(row[key])
-    except (KeyError, TypeError, ValueError):
-        return None
+    return normalize_reference_id(row.get(key), key)[0] if row else None
 
 
 def validate_indicator_semantics(

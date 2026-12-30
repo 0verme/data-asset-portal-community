@@ -103,6 +103,15 @@ class SemanticValidatorTests(unittest.TestCase):
             any(item["field"] == "resultFieldId" for item in deleted_field.errors)
         )
 
+    def test_legacy_field_owner_must_be_an_exact_positive_key(self):
+        for owner in (-1, 0, 10.5, "1_0", True, 2**63):
+            with self.subTest(owner=owner):
+                validation = validate_indicator_semantics(
+                    result_field_id=20, asset=ASSET_ROW, field={**FIELD_ROW, "asset_id": owner},
+                )
+                self.assertFalse(validation.valid)
+                self.assertIn("resultFieldId", [detail["field"] for detail in validation.errors])
+
     def test_invalid_aggregation_lifecycle_and_status_are_rejected(self):
         result = validate_indicator_semantics(
             aggregation="SUM(CASE WHEN x THEN 1 END)",

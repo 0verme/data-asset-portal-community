@@ -287,13 +287,16 @@ class IndicatorWriteContract:
             service._db.execute(update(indicator_source).where(
                 indicator_source.c.indicator_pk == pk,
             ).values(is_deleted="Y"))
-            for asset, field, resolved in (
+            cases = [
                 (self.asset_ids[0], self.field_ids[0], True),
                 (self.asset_ids[0], 0, False),
                 (self.asset_ids[0], -1, False),
                 (self.asset_ids[1], self.field_ids[0], False),
                 (self.asset_ids[1], None, True),
-            ):
+            ]
+            if self.provider == "sqlite":
+                cases.extend([(self.asset_ids[0] + 0.5, self.field_ids[0], False), (self.asset_ids[0], "bad", False)])
+            for asset, field, resolved in cases:
                 service._db.execute(update(indicator_item).where(
                     indicator_item.c.indicator_pk == pk,
                 ).values(source_asset_id=asset, result_field_id=field, result_field_name="snapshot"))
@@ -305,6 +308,44 @@ class IndicatorWriteContract:
                 self.assertEqual("available" if resolved else "unknown", detail["sources"][0]["availability"])
                 if not resolved:
                     self.assertEqual("snapshot", detail["sources"][0]["fieldName"])
+                if isinstance(asset, float) or isinstance(field, str):
+                    self.assertEqual((None, None), (detail["sourceAssetId"], detail["resultFieldId"]))
+                    with self.assertRaises(IndicatorValidationError):
+                        service._update_indicator(code, self._indicator_body(id=code, sources=detail["sources"]))
+                report = self.report.get_report_detail(self.report_codes[0])
+                ref = next(row for row in report["relatedIndicators"] if row["indicatorId"] == code)
+                self.assertEqual(detail["sourceRelationsStatus"], ref["sourceRelationsStatus"])
+
+    def test_indicator_write_validates_inferred_owners_at_every_position(self):
+        service = self.indicator
+        aid, fid = self.asset_ids[0], self.field_ids[2]
+        code = self.indicator_codes[0]
+        with self._indicator_transaction():
+            service._db.execute(insert(asset_table).values(
+                asset_id=-aid, table_name=self.prefix + "BAD", schema_name="legacy",
+                qualified_name="legacy." + self.prefix + "BAD",
+            ))
+            prior = service.get_indicator_detail(code)
+            owners = [-aid]
+            if self.provider == "sqlite":
+                # A non-STRICT INTEGER can contain a REAL or TEXT value.
+                owners.extend([aid + 0.5, "bad"])
+            for owner in owners:
+                service._db.execute(update(asset_field).where(
+                    asset_field.c.field_id == fid,
+                ).values(asset_id=owner))
+                for prefix in ([], [{"assetId": aid}]):
+                    for source in ({"fieldId": fid}, {"sourceFieldId": str(fid)}, {"assetId": aid, "fieldId": fid}):
+                        body = self._indicator_body(sources=[*prefix, source])
+                        with self.assertRaises(IndicatorValidationError) as invalid:
+                            service._create_indicator(body)
+                        self.assertEqual([f"sources[{len(prefix)}].assetId"],
+                                         [x["field"] for x in invalid.exception.details])
+                        with self.assertRaises(IndicatorValidationError):
+                            service._update_indicator(code, dict(body, id=code))
+                with self.assertRaises(IndicatorNotFoundError):
+                    service.get_indicator_detail(body["id"])
+                self.assertEqual(prior, service.get_indicator_detail(code))
 
     def test_indicator_write_never_locks_an_empty_source_range(self):
         service = self.indicator

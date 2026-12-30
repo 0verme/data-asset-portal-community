@@ -35,6 +35,7 @@ from ..db.tables import asset_domain, asset_field, asset_table, indicator_item, 
 from ..db.facade import database_transaction
 from ..security.public_field_policy import FIELD_CLASS_PERSON, is_visible_editor_option, public_field_class_visible
 from ..utils.like_utils import LIKE_ESCAPE_CHAR, escape_like_keyword
+from ..utils.catalog_id import stored_catalog_id, stored_source_ids
 from ..utils.pagination import resolve_paging
 from .common_code_service import (
     CommonCodeCategoryNotFoundError,
@@ -702,22 +703,22 @@ class ReportService(AuditActorMixin):
         indicators = self._indicator_lookup(indicator_ids)
         sources_by_indicator = self._indicator_source_rows(indicators)
         source_rows = [source for rows in sources_by_indicator.values() for source in rows]
-        field_ids = {
-            int(source["fieldId"])
-            for source in source_rows
-            if source.get("fieldId") is not None and str(source["fieldId"]).isdigit()
-        }
+        field_ids = set()
+        for source in source_rows:
+            asset_id, field_id = stored_source_ids(source.get("assetId"), source.get("fieldId"))
+            source["assetId"], source["fieldId"] = asset_id, field_id
+            if field_id is not None and field_id > 0:
+                field_ids.add(field_id)
         fields = self._field_lookup(field_ids)
         all_asset_ids = set(asset_ids)
         for source in source_rows:
-            asset_id = source.get("assetId")
-            field_id = source.get("fieldId")
-            field = fields.get(int(field_id)) if field_id is not None and str(field_id).isdigit() else None
+            asset_id = source["assetId"]
+            field = fields.get(source["fieldId"])
             if asset_id is None and field and str(field.get("is_deleted") or "N").upper() == "N":
-                asset_id = field.get("asset_id")
+                asset_id = stored_catalog_id(field.get("asset_id"))
                 source["assetId"] = asset_id
-            if asset_id is not None and str(asset_id).isdigit():
-                all_asset_ids.add(int(asset_id))
+            if asset_id is not None and asset_id > 0:
+                all_asset_ids.add(asset_id)
         assets = self._asset_lookup(all_asset_ids)
 
         def status(active, unknown, configured):
@@ -773,14 +774,12 @@ class ReportService(AuditActorMixin):
                 source_items = []
                 source_unknown = 0
                 for source in sources_by_indicator.get(indicator_id, []) if current else []:
-                    asset_id = source.get("assetId")
-                    field_id = source.get("fieldId")
-                    asset_id = int(asset_id) if asset_id is not None and str(asset_id).isdigit() else None
-                    field_id = int(field_id) if field_id is not None and str(field_id).isdigit() else None
-                    table = assets.get(asset_id) if asset_id is not None else None
-                    field = fields.get(field_id) if field_id is not None else None
-                    field_matches_asset = field is None or (
-                        asset_id is not None and int(field.get("asset_id") or 0) == asset_id
+                    asset_id, field_id = source["assetId"], source["fieldId"]
+                    table = assets.get(asset_id) if asset_id is not None and asset_id > 0 else None
+                    field = fields.get(field_id)
+                    field_matches_asset = (
+                        field is not None and asset_id is not None and asset_id > 0
+                        and stored_catalog_id(field.get("asset_id")) == asset_id
                     )
                     field_available = field_id is None or (
                         field is not None

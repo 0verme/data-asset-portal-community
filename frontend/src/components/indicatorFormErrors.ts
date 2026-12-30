@@ -23,6 +23,9 @@ export function invalidIndicatorSource(sources: IndicatorSource[] = []) {
   for (const [index, source] of sources.entries()) {
     const asset = positiveCatalogId(source.assetId);
     if (source.assetId != null && !asset) return { index, table: true };
+    if (!asset && source.fieldId == null && (source.tableName || source.qualifiedName || source.fieldName)) {
+      return { index, table: true };
+    }
     if (source.fieldId != null && !positiveCatalogId(source.fieldId)) return { index, table: !asset };
   }
   return undefined;
