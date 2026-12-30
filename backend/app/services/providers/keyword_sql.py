@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 
-from sqlalchemy import literal_column
+from sqlalchemy import bindparam, literal_column
 from sqlalchemy.dialects import mysql, postgresql, sqlite
 
 from ...db.catalog_labels import TrimCatalogLabel
@@ -39,22 +39,31 @@ class KeywordSQL:
         self.escape = escape
         self.params = []
 
-    def _match_text(self, column):
-        project = self.entity.get("project_match_text")
-        if not project:
-            return self._text(column)
-        # Compile each registered expression once. Reuse the same profile
-        # projection as the warehouse list in hits, totals and evidence.
+    def _projected_match(self, column, patterns):
+        # Compile the same predicate as the list, once per registered
+        # expression and pattern shape. Keep the driver's qmark order,
+        # including any policy constants introduced by the SQL compiler.
         expr = column["expr"]
-        if expr not in self.projections:
+        escapes = tuple(
+            self.escape if term is None or self.escape in term or "\\" in term else None
+            for term in patterns
+        )
+        key = expr, escapes, patterns[0] is None
+        if key not in self.projections:
             provider = {"mysql": mysql, "sqlite": sqlite}.get(self.dialect, postgresql)
-            projection = project(literal_column(expr), self.profile)
-            compiled = projection.compile(dialect=provider.dialect(paramstyle="qmark"))
-            values = compiled.params
-            self.projections[expr] = (compiled.string, tuple(values[k] for k in compiled.positiontup))
-        sql, params = self.projections[expr]
-        self.params.extend(params)
-        return self._text({"expr": sql})
+            terms = [
+                (literal_column("chosen.term") if term is None else bindparam(f"word_{i}"), escapes[i])
+                for i, term in enumerate(patterns)
+            ]
+            predicate = self.entity["match_predicate"](
+                literal_column(expr), self.profile, terms, self.dialect,
+            )
+            compiled = predicate.compile(dialect=provider.dialect(paramstyle="qmark"))
+            self.projections[key] = (compiled.string, compiled.params, compiled.positiontup)
+        sql, values, order = self.projections[key]
+        args = {**values, **{f"word_{i}": term for i, term in enumerate(patterns)}}
+        self.params.extend(args[k] for k in order)
+        return sql
 
     def _text(self, column):
         # A registered expression can be numeric. MySQL supports CHAR here,
@@ -63,7 +72,9 @@ class KeywordSQL:
         return f"CAST({column['expr']} AS {target})"
 
     def _match(self, column, pattern):
-        value = f"LOWER(COALESCE({self._match_text(column)}, ''))"
+        if self.entity.get("match_predicate"):
+            return self._projected_match(column, [pattern])
+        value = f"LOWER(COALESCE({self._text(column)}, ''))"
         if pattern is None:
             # The page's (key, pattern) pairs are bound in VALUES.
             self.params.append(self.escape)
@@ -72,16 +83,8 @@ class KeywordSQL:
         return f"{value} LIKE ? ESCAPE ?"
 
     def _any_match(self, column, patterns):
-        if (
-            self.dialect == "postgres" and len(patterns) > 1
-            and all(self.escape not in term and "\\" not in term for term in patterns)
-        ):
-            # One projection for all LIKE patterns. An escaped pattern
-            # needs its own ESCAPE clause, unavailable with LIKE ANY.
-            value = self._match_text(column)
-            self.params.extend(patterns)
-            terms = ", ".join("?" for _ in patterns)
-            return f"LOWER(COALESCE({value}, '')) LIKE ANY (ARRAY[{terms}])"
+        if self.entity.get("match_predicate"):
+            return self._projected_match(column, patterns)
         return " OR ".join(self._match(column, pattern) for pattern in patterns)
 
     def _field_conditions(self, patterns):
