@@ -25,6 +25,10 @@ class KeywordSearchContract:
                 # A real failed SELECT leaves PostgreSQL aborted until rollback.
                 sql = sql.replace("p_asset_table t ", "missing_search_fixture t ")
             rows = fetch(connection, sql, params=params)
+            # A fused page can still re-scan the same field relation once
+            # per term. Check the actual statement as well as rows and calls.
+            if scope == "asset":
+                self.assertLessEqual(sql.lower().count("p_asset_field"), 1)
             reads.append(len(rows))
             return rows
 

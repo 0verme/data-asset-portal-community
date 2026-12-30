@@ -18,7 +18,8 @@ def _visible_matchers(spec, profile):
 
 
 class KeywordSQL:
-    def __init__(self, entity, profile, escape):
+    def __init__(self, entity, profile, escape, dialect):
+        self.dialect = dialect
         self.entity = entity
         self.columns = _visible_matchers(entity, profile)
         self.child = entity.get("field_match")
@@ -26,11 +27,15 @@ class KeywordSQL:
         self.escape = escape
         self.params = []
 
+    def _text(self, column):
+        # A registered expression can be numeric. MySQL supports CHAR here,
+        # while the other providers use TEXT.
+        target = "CHAR" if self.dialect == "mysql" else "TEXT"
+        return f"CAST({column['expr']} AS {target})"
+
     def _match(self, column, pattern):
-        # The registry declares textual matchers. In particular, MySQL does
-        # not support the previous CAST(... AS TEXT).
         self.params.extend((pattern, self.escape))
-        return f"LOWER(COALESCE({column['expr']}, '')) LIKE ? ESCAPE ?"
+        return f"LOWER(COALESCE({self._text(column)}, '')) LIKE ? ESCAPE ?"
 
     def _field_conditions(self, patterns):
         return " OR ".join(
@@ -41,44 +46,48 @@ class KeywordSQL:
         spec = self.child
         return (
             f"EXISTS (SELECT 1 FROM {spec['table']} "
-            f"WHERE {spec['asset_ref']} AND {spec['active_where']} "
+            f"WHERE {spec['field_key']} = {spec['parent_key']} AND {spec['active_where']} "
             f"AND ({self._field_conditions(patterns)}))"
         )
 
-    def _where(self, patterns):
+    def _where(self, patterns, *, expanded=False):
         conditions = [
             self._match(column, pattern) for column in self.columns for pattern in patterns
         ]
         if self.fields:
-            conditions.append(self._exists(patterns))
+            if expanded:
+                conditions.append("evidence.parent_key IS NOT NULL")
+            else:
+                conditions.append(self._exists(patterns))
         scope = self.entity.get("base_where")
         matches = " OR ".join(conditions) or "1 = 0"
         return f"({scope}) AND ({matches})" if scope else f"({matches})"
 
     def _value(self, patterns):
         branches = [
-            f"WHEN {self._match(column, pattern)} THEN {column['expr']}"
+            f"WHEN {self._match(column, pattern)} THEN {self._text(column)}"
             for pattern in patterns for column in self.columns
         ]
         return "CASE " + " ".join(branches) + " ELSE '' END" if branches else "''"
 
-    def _hit(self, pattern, *, check_fields):
+    def _hit(self, pattern, *, field_index=None):
         # Positive = first matching parent column. An expansion also needs
         # to distinguish a field-only match (-1) from a miss (0).
         branches = [
             f"WHEN {self._match(column, pattern)} THEN {index}"
             for index, column in enumerate(self.columns, 1)
         ]
-        if check_fields and self.fields:
-            branches.append(f"WHEN {self._exists([pattern])} THEN -1")
+        if field_index is not None and self.fields:
+            branches.append(f"WHEN evidence.f{field_index} = 1 THEN -1")
         return "CASE " + " ".join(branches) + " ELSE 0 END" if branches else "0"
 
-    def page(self, pattern, limit, *, group_key=None):
+    def page(self, pattern, limit):
+        group_key = self.entity.get("postgres_page_group") if self.dialect == "postgres" else None
         select = self.entity["select"]
         source = self.entity["from"]
         order = self.entity["order"]
         projection = (
-            f"{select}, {self._hit(pattern, check_fields=False)} AS hit_0, "
+            f"{select}, {self._hit(pattern)} AS hit_0, "
             f"{self._value([pattern])} AS matched_field_value"
         )
         if group_key:
@@ -101,18 +110,35 @@ class KeywordSQL:
         self.params.append(limit)
         return sql, self.params
 
+    def _expanded_source(self, patterns):
+        source = self.entity["from"]
+        if not self.fields:
+            return source
+        spec = self.child
+        key = spec["field_key"]
+        flags = ", ".join(
+            f"MAX(CASE WHEN {self._field_conditions([pattern])} THEN 1 ELSE 0 END) AS f{i}"
+            for i, pattern in enumerate(patterns)
+        )
+        return (
+            f"{source} LEFT JOIN (SELECT {key} AS parent_key, {flags} "
+            f"FROM {spec['table']} WHERE {spec['active_where']} "
+            f"AND ({self._field_conditions(patterns)}) "
+            f"GROUP BY {key}) evidence ON evidence.parent_key = {spec['parent_key']}"
+        )
+
     def expanded_page(self, patterns, limit):
-        # Filter once per entity, including just one child EXISTS on misses.
+        # Aggregate all term flags in one pass over the active children.
         # Each matching parent occurs once, regardless of term overlap.
         hits = [
-            f"{self._hit(pattern, check_fields=True)} AS hit_{i}"
+            f"{self._hit(pattern, field_index=i)} AS hit_{i}"
             for i, pattern in enumerate(patterns)
         ]
         matched = (
             f"SELECT {self.entity['select']}, {', '.join(hits)}, "
             f"{self._value(patterns)} AS matched_field_value, "
             f"ROW_NUMBER() OVER (ORDER BY {self.entity['order']}) AS entity_rank "
-            f"FROM {self.entity['from']} WHERE {self._where(patterns)}"
+            f"FROM {self._expanded_source(patterns)} WHERE {self._where(patterns, expanded=True)}"
         )
         # Include terms whose only hits are off-page or already credited to
         # an earlier term. The label and evidence use the first hit only.
@@ -130,18 +156,18 @@ class KeywordSQL:
         self.params.append(limit)
         return sql, self.params
 
-    def _displayable(self, dialect):
+    def _displayable(self):
         # A source table may match without any displayable field. Discard
         # blank labels before ranking so they cannot consume an evidence slot.
         values = [f"COALESCE({expr}, '')" for expr in self.child["display"]]
-        if dialect == "mysql":
+        if self.dialect == "mysql":
             self.params.append(f"[^{TrimCatalogLabel.spaces}]")
             return f"REGEXP_LIKE(CONCAT({', '.join(values)}), ?)"
         self.params.append(TrimCatalogLabel.spaces)
-        trim = "TRIM" if dialect == "sqlite" else "BTRIM"
+        trim = "TRIM" if self.dialect == "sqlite" else "BTRIM"
         return f"LENGTH({trim}({' || '.join(values)}, ?)) > 0"
 
-    def evidence(self, keys_by_pattern, *, include_field_ids, dialect):
+    def evidence(self, keys_by_pattern, *, include_field_ids):
         spec = self.child
         key = spec["field_key"]
         limit = int(spec.get("max_fields") or 1)
@@ -159,7 +185,7 @@ class KeywordSQL:
             f"FROM {spec['table']} WHERE {spec['active_where']} AND ({' OR '.join(parts)})"
         )
         if spec.get("require_display"):
-            source += f" AND {self._displayable(dialect)}"
+            source += f" AND {self._displayable()}"
         self.params.append(limit)
         projection = ", ".join(select)
         if sum(map(len, keys_by_pattern.values())) == 1:

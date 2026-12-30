@@ -178,7 +178,7 @@ register_search_entity({
     # contract as the data-warehouse asset list (services.asset_field_match).
     "field_match": {
         "table": "p_asset_field f",
-        "asset_ref": "f.asset_id = t.asset_id",
+        "parent_key": "t.asset_id",
         "active_where": f"f.is_deleted = '{ASSET_FIELD_ACTIVE_VALUE}'",
         "row_key": "asset_id",
         "field_key": "f.asset_id",
@@ -302,7 +302,7 @@ register_search_entity({
             "LEFT JOIN p_asset_field f ON f.field_id = s.source_field_id "
             "AND f.asset_id = s.source_asset_id AND f.is_deleted = 'N'"
         ),
-        "asset_ref": "s.indicator_pk = p_indicator_item.indicator_pk",
+        "parent_key": "p_indicator_item.indicator_pk",
         "active_where": "s.is_deleted = 'N' AND a.is_deleted = 'N'",
         "row_key": "indicator_pk",
         "require_display": True,

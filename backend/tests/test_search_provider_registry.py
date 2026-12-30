@@ -40,7 +40,11 @@ class SearchProviderRegistryTestCase(unittest.TestCase):
             "field_desc": "",
             "matched_field_id": 901,
         }
-        with patch.object(self.provider, "_fetch_rows_with_conn", return_value=[row]) as fetch:
+        self.provider._db_profile = "search_fixture"
+        with (
+            patch("backend.app.db.facade.get_db_profile", return_value={"type": "sqlite"}),
+            patch.object(self.provider, "_fetch_rows_with_conn", return_value=[row]) as fetch,
+        ):
             public_matches = self.provider._load_field_matches(
                 object(), config, [{"asset_id": 71}], "%余额%", "strict"
             )

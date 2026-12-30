@@ -29,12 +29,12 @@ import time
 from abc import ABC, abstractmethod
 from contextlib import contextmanager
 
+from ..db import facade
 from ..db.facade import (
     _prepare_execute_args,
     _rollback_if_needed,
     connect_with_profile,
     fetch_all,
-    get_db_profile,
     resolve_db_profile_name,
 )
 from ..security.public_field_policy import (
@@ -353,6 +353,10 @@ class KeywordSearchProvider(SearchProvider):
             LOGGER.exception("search unexpected failure for type=%s", config["type"])
             raise SearchDataSourceError("部分搜索模块暂时不可用，请重试。")
 
+    def _keyword_sql(self, entity, profile):
+        dialect = facade.get_db_profile(self._profile())["type"]
+        return KeywordSQL(entity, profile, self.LIKE_ESCAPE, dialect)
+
     def _load_field_matches(
         self, conn, config, rows, pattern, profile=None, *, include_field_ids=False
     ):
@@ -360,7 +364,7 @@ class KeywordSearchProvider(SearchProvider):
         spec = config.get("field_match")
         if not spec or not rows:
             return {}
-        query = KeywordSQL(config, profile, self.LIKE_ESCAPE)
+        query = self._keyword_sql(config, profile)
         if not query.fields:
             return {}
         keys_by_pattern = {}
@@ -372,10 +376,7 @@ class KeywordSearchProvider(SearchProvider):
         if not keys_by_pattern:
             return {}
 
-        dialect = get_db_profile(self._profile())["type"] if spec.get("require_display") else None
-        sql, params = query.evidence(
-            keys_by_pattern, include_field_ids=include_field_ids, dialect=dialect
-        )
+        sql, params = query.evidence(keys_by_pattern, include_field_ids=include_field_ids)
         matches = {}
         for row in self._fetch_rows_with_conn(conn, sql, params=params):
             value = asset_field_match_value(row)
@@ -393,14 +394,11 @@ class KeywordSearchProvider(SearchProvider):
         expansion = query if isinstance(query, SearchExpansion) else None
         terms = expansion.terms if expansion else (query,)
         patterns = [self._like_pattern(term) for term in terms]
-        builder = KeywordSQL(config, profile, self.LIKE_ESCAPE)
+        builder = self._keyword_sql(config, profile)
         if expansion:
             sql, params = builder.expanded_page(patterns, page_limit)
         else:
-            group_key = config.get("postgres_page_group")
-            if group_key and get_db_profile(self._profile())["type"] != "postgres":
-                group_key = None
-            sql, params = builder.page(patterns[0], page_limit, group_key=group_key)
+            sql, params = builder.page(patterns[0], page_limit)
         rows = self._fetch_rows_with_conn(conn, sql, params=params)
         # The search endpoint always requests the first page with a positive
         # limit. An empty page therefore proves an exact zero.
