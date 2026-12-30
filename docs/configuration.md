@@ -664,6 +664,7 @@ P1a 通过显式启动 `python -m backend.open_catalog --state-dir <私有目录
 例如，仅需复检时，用[私有管道交付流程](../adapters/mcp/README.en.md#3-approve-the-policy-and-issue-privately)执行 `python -m backend.open_catalog --state-dir "$STATE" issue --scope catalog.health --scope catalog.health.results --days 1 --output-fd FD`。`FD` 替换为私有管道写端编号。新 `dapw_` 凭据绑定签发时核准的治理操作，将旧凭据改写为新 scope 无效。将返回的 `credential` 写入对应账号，原子替换策略并执行 `python -m backend.open_catalog --state-dir "$STATE" activate`。收到 `active <revision>` 后向子进程私下注入新 Token，按[操作示例](../adapters/mcp/README.md#受控治理回写)明确列出 `DAP_MCP_TOOLS`。
 
 - 先读取当前 `policyRevision` 和证据。提交默认预演，持久化需显式 `dryRun=false`。POST 仅限 `/open/v1/health/reports` 和 `/open/v1/health/todos`，要求 `application/json` 和固定 `Content-Length`，最多 12 KiB、每批 1–20 项。禁止重复键、压缩、分块和查询参数。复检通过 `GET /open/v1/health/results`。原有每主体每分钟 30 次、并发 2 和 SQL 预算继续生效。
+- 同一监听实例对同一 SQLite 目录的治理写入一次只打开一个写事务。等待也计入原有 2 秒 SQL 预算，取消或耗尽预算时停止等待。预演和复检走独立只读连接。其他进程占用写锁时仍可能返回 `SOURCE_UNAVAILABLE`。
 - `commit_check` 为提交前同步审计，实际结果还须核对事务内的操作记录和幂等回执。审计失败、撤权或策略漂移阻止提交。超时可能发生在提交之后，重试须保留原请求 UUID 和内容。冲突时停止重试，过期时重新核对授权和证据。异常消失或覆盖未知均无权自动关闭待办。
 - 撤权时从策略删除凭据，递增修订并激活，核实旧 Token 返回 `UNAUTHENTICATED`。先前已经进入提交临界区的事务可在撤权生效前结束。未收到激活确认时应停用监听器和 socket 自动拉起，核对审计后再恢复。整体停用时移除治理凭据、工具、策略中的 `governanceSource` 和 `bindingId` 以及监听器开关，重启并按新 epoch 重签只读凭据。保留历史报告、绑定和审计。
 
