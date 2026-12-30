@@ -24,6 +24,7 @@
   },
   "context": {
     "targetFilter": "Target table name contains “{{name}}”",
+    "clearSource": "Clear source filter",
     "currentOnly": "Viewing only: {{source}}",
     "defaultSource": "the selected source system",
     "tableRedirect": "Showing table-level results for the selected source system.",
@@ -158,7 +159,7 @@
   "sidebar": {
     "previous": "Previous source systems page",
     "next": "Next source systems page",
-    "page": "{{page}} / {{pages}} · {{total}} total",
+    "page": "{{page}}/{{pages}} · {{total}} total",
     "title": "Source system navigation",
     "collapse": "Collapse source system navigation",
     "expand": "Expand source system navigation",

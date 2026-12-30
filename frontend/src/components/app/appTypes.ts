@@ -83,6 +83,8 @@ export interface AppModuleContext {
   manualCodeTable: UseManualCodeTableModuleResult;
   mappingRoute: MappingRoute;
   // Undefined while awaiting global stats, null to request readiness independently.
+  selectedMappingSource: { id: string; label: string } | null;
+  selectMappingSource: (id: string, label: string) => void;
   mappingReadiness: ModuleReadinessResult | null | undefined;
   reportMappingReadiness: (value: ModuleReadinessResult | null) => void;
   portalResetRequest: number;

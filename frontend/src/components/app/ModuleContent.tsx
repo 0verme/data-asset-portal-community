@@ -252,6 +252,7 @@ const MODULE_RENDERERS: Record<ModuleId, ModuleRenderer> = {
     <FieldMappingPage
       key={context.askHistoryOwner}
       reportReadiness={context.reportMappingReadiness}
+      selectedSource={context.selectedMappingSource}
       keyword={context.query}
       canReadReferences={canReadMappingReferences(context)}
       canWriteReferences={context.can("field_mapping:write")}

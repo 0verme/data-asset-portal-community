@@ -17,7 +17,7 @@ import type { CatalogId } from "../utils/catalogId.ts";
 import { mappingErrorMessage } from "./fieldMapping/mappingErrorMessage.ts";
 import type { TFunction } from "i18next";
 import { Trans, useTranslation } from "react-i18next";
-import { useEffect, useMemo, useState, type ChangeEvent, type Dispatch, type ReactNode, type SetStateAction } from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type Dispatch, type ReactNode, type SetStateAction } from "react";
 
 import {
   FIELD_MAPPING_DEFAULT_PAGE_SIZE,
@@ -305,9 +305,8 @@ function sortMappingRows<T extends MappingRow>(rows: readonly T[], sort: FieldMa
   return nextRows;
 }
 
-function useLinkedSourceLabel(source: string, row: MappingRow | undefined, loading: boolean) {
+function useSourceLabel(source: string, current: string, loading: boolean) {
   const [lookup, setLookup] = useState<{ id: string; label: string } | null>(null);
-  const current = row && source ? formatSystemLabel(row) : "";
   // A linked table normally supplies the label. If other filters leave it
   // empty, resolve just the source in the URL, including a technical ID.
   const missing = !current && !loading && source !== "" && lookup?.id !== source;
@@ -322,7 +321,7 @@ function useLinkedSourceLabel(source: string, row: MappingRow | undefined, loadi
       .catch(() => { /* Leave the default context label on lookup failure. */ });
     return () => controller.abort();
   }, [missing, source]);
-  return current || (lookup?.id === source ? lookup.label : "");
+  return source ? current || (lookup?.id === source ? lookup.label : "") : "";
 }
 
 const NO_SORT: FieldMappingSortState = { key: "", direction: "asc" };
@@ -332,6 +331,7 @@ function pageOnlySort(tab: MappingTab, key: MappingColumnKey | "") {
 }
 
 export interface FieldMappingPageProps {
+  selectedSource: { id: string; label: string } | null;
   reportReadiness: (value: ModuleReadinessResult | null) => void;
   keyword: string;
   route?: MappingRoute | undefined;
@@ -344,6 +344,7 @@ export interface FieldMappingPageProps {
 
 export function FieldMappingPage({
   reportReadiness,
+  selectedSource,
   keyword,
   route = DEFAULT_MAPPING_ROUTE,
   setRoute,
@@ -440,6 +441,11 @@ export function FieldMappingPage({
   const statsQueryKey = JSON.stringify(baseParams);
   const listQueryKey = JSON.stringify([tab, listParams]);
 
+  // Global readiness belongs to this visit. Filters can supersede the cards
+  // without discarding the in-flight global result or launching a second scan.
+  const globalStats = useRef<ReturnType<typeof getFieldMappingStats> | null>(null);
+  useEffect(() => () => { globalStats.current = null; }, [reportReadiness]);
+
   useEffect(() => {
     let cancelled = false;
     setStatsRequestKey(statsQueryKey);
@@ -448,22 +454,30 @@ export function FieldMappingPage({
     setStatsError(null);
 
     const global = !Object.values(baseParams).some(value => String(value ?? "").trim());
-    if (!global) reportReadiness(null);
+    const request = global
+      ? globalStats.current ?? getFieldMappingStats(baseParams, true)
+      : getFieldMappingStats(baseParams);
+    if (global && !globalStats.current) {
+      globalStats.current = request;
+      const finish = (item?: unknown) => {
+        if (globalStats.current !== request) return;
+        globalStats.current = null;
+        reportReadiness(item && typeof item === "object" && "moduleId" in item && item.moduleId === "mapping"
+          ? normalizeRemoteReadinessItem("mapping", item) : null);
+      };
+      void request.then(result => finish(result.readiness), () => finish());
+    } else if (!globalStats.current) {
+      reportReadiness(null);
+    }
 
     async function loadStats(): Promise<void> {
       try {
-        const nextStats = await getFieldMappingStats(baseParams, global);
+        const nextStats = await request;
         if (cancelled) return;
         setStats(nextStats);
-        if (global) {
-          const item = nextStats.readiness;
-          reportReadiness(item && typeof item === "object" && "moduleId" in item && item.moduleId === "mapping"
-            ? normalizeRemoteReadinessItem("mapping", item) : null);
-        }
       } catch (loadError: unknown) {
         if (cancelled) return;
         setStats(null);
-        if (global) reportReadiness(null);
         setStatsError(loadError instanceof Error ? loadError : new Error());
       } finally {
         if (!cancelled) setStatsLoading(false);
@@ -561,8 +575,10 @@ export function FieldMappingPage({
   const totalRows = listIsCurrent ? (tab === "field" ? fieldTotal : tableTotal) : 0;
   const fieldPageRows = tab === "field" && listIsCurrent ? sortedFieldRows : [];
   const tablePageRows = tab === "table" && listIsCurrent ? sortedTableRows : [];
-  const currentSourceLabel = useLinkedSourceLabel(
-    linkedView ? routeSourceSystemId : "", fieldPageRows[0] ?? tablePageRows[0], currentListLoading,
+  const currentSourceLabel = useSourceLabel(
+    routeSourceSystemId,
+    selectedSource?.id === routeSourceSystemId ? selectedSource.label : formatSystemLabel(fieldPageRows[0] ?? tablePageRows[0]),
+    currentListLoading,
   );
 
   const tableColumns: TableColumn[] = [
@@ -774,26 +790,27 @@ export function FieldMappingPage({
         <ActionErrorBanner message={t("exportError.prefix", { message: mappingErrorMessage(exportError, t) || t("exportError.retry") })} onClose={() => setExportError(null)} />
       ) : null}
 
-      {linkedView ? (
+      {linkedView || routeSourceSystemId ? (
         <section className="fm-context-bar">
           <div className="fm-context-copy">
             <div className="fm-context-title">{targetOnly
               ? t("context.targetFilter", { name: route.dwfTable })
-              : t("context.currentOnly", { source: currentSourceLabel || t("context.defaultSource") })}</div>
-            {!targetOnly && <div className="fm-context-sub">
+              : t("context.currentOnly", { source: currentSourceLabel || routeSourceSystemId || t("context.defaultSource") })}</div>
+            {linkedView && !targetOnly && <div className="fm-context-sub">
               {tab === "table"
                 ? t("context.tableRedirect")
                 : t("context.fieldRedirect")}
             </div>}
           </div>
           <div className="fm-context-actions">
-            {!targetOnly && <Button className="btn" variant="secondary" type="button" onClick={onBackToUpstream}>
+            {linkedView && !targetOnly && <Button className="btn" variant="secondary" type="button" onClick={onBackToUpstream}>
               <Icon name="chevron" size={14} />
               {t("context.back")}
             </Button>}
-            <Button className="btn" variant="secondary" type="button" onClick={handleClearLinkedFilters}>
+            <Button className="btn" variant="secondary" type="button" onClick={linkedView ? handleClearLinkedFilters
+              : () => setRoute(current => ({ ...current, sourceSystemId: "", upstreamSystemId: "" }))}>
               <Icon name="close" size={14} />
-              {t("context.clear")}
+              {linkedView ? t("context.clear") : t("context.clearSource")}
             </Button>
           </div>
         </section>

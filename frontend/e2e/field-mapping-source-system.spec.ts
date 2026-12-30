@@ -176,6 +176,103 @@ async function expectQuery(
   return match;
 }
 
+test("mapping navigation identifies an off-page source on an empty direct link", async ({ page }) => {
+  test.skip(!remoteFixturesEnabled);
+  const requests = createRequestLog();
+  await installRemoteFixtures(page, requests);
+  await page.goto("/field-mapping?sourceSystemId=" + longSystemId);
+  await expect(page.locator(".fm-context-title")).toContainText(longSystemLabel);
+  await expect(page.locator(".mapping-system-code")).toHaveCount(20);
+  expect(requests.sourceSystems.map(url => url.searchParams.get("pageSize")).sort()).toEqual(["1", "20"]);
+  expect(requests.sourceSystems.find(url => url.searchParams.get("pageSize") === "1")
+    ?.searchParams.get("sourceSystemId")).toBe(longSystemId);
+});
+
+test("mapping navigation retains the chosen label across pages without fetching it again", async ({ page }) => {
+  test.skip(!remoteFixturesEnabled);
+  const requests = createRequestLog();
+  await installRemoteFixtures(page, requests);
+  await page.goto("/field-mapping");
+  await page.getByRole("button", { name: "下一页源系统" }).click();
+  await page.getByRole("button", { name: longSystemLabel, exact: true }).click();
+  await expectQuery(requests.tables, 0, url => url.searchParams.get("sourceSystemId") === longSystemId);
+  await page.getByRole("button", { name: "上一页源系统" }).click();
+  await expect(page.locator(".mapping-system-code")).toHaveCount(20);
+  await expect(page.locator(".fm-context-title")).toContainText(longSystemLabel);
+  await page.getByLabel("源系统表名").fill("MEMBER_PROFILE");
+  await page.getByRole("button", { name: "查询", exact: true }).click();
+  await expectQuery(requests.tables, 0, url => url.searchParams.get("srcTable") === "MEMBER_PROFILE");
+  await page.getByLabel("源字段名").fill("UNAPPLIED");
+  const before = requests.tables.length;
+  await page.locator(".fm-context-actions button").click();
+  await expectQuery(requests.tables, before, url => !url.searchParams.has("sourceSystemId")
+    && url.searchParams.get("srcTable") === "MEMBER_PROFILE" && !url.searchParams.has("srcField"));
+  await expect(page.getByLabel("源字段名")).toHaveValue("UNAPPLIED");
+  await expect(page.locator(".fm-context-title")).toHaveCount(0);
+  expect(requests.sourceSystems.map(url => url.searchParams.get("page"))).toEqual(["1", "2", "1"]);
+});
+
+test("mapping navigation keeps keyboard focus and a way back when page two fails", async ({ page }) => {
+  test.skip(!remoteFixturesEnabled);
+  const requests = createRequestLog();
+  await installRemoteFixtures(page, requests);
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  let attempts = 0;
+  await page.route("**/api/field-mappings/source-systems*", async route => {
+    if (new URL(route.request().url()).searchParams.get("page") !== "2") return route.fallback();
+    attempts++;
+    if (attempts > 1) return route.fallback();
+    await gate;
+    await route.fulfill({ status: 503, json: { error: { message: "选项暂时不可用" } } });
+  });
+  await page.goto("/field-mapping");
+  const next = page.getByRole("button", { name: "下一页源系统" });
+  const previous = page.getByRole("button", { name: "上一页源系统" });
+  try {
+    await next.focus();
+    await page.keyboard.press("Enter");
+    await expect.poll(() => attempts).toBe(1);
+    await expect(next).toBeFocused();
+    await expect(previous).toBeDisabled();
+  } finally {
+    release();
+  }
+  await expect(page.locator(".mapping-system-retry")).toBeVisible();
+  await expect(previous).toBeEnabled();
+  await previous.click();
+  await expect(page.locator(".mapping-system-code")).toHaveCount(20);
+  await next.click();
+  await expect(page.locator(".mapping-system-code")).toHaveCount(16);
+  expect(attempts).toBe(2);
+  await expect.poll(() => requests.tables.length).toBe(1);
+  await expect.poll(() => requests.stats.length).toBe(1);
+});
+
+test("mapping navigation rejects mismatched pages and malformed items without breaking the workspace", async ({ page }) => {
+  test.skip(!remoteFixturesEnabled);
+  const requests = createRequestLog();
+  await installRemoteFixtures(page, requests);
+  let attempts = 0;
+  await page.route("**/api/field-mappings/source-systems*", async route => {
+    if (new URL(route.request().url()).searchParams.get("page") !== "2" || attempts >= 2) return route.fallback();
+    attempts++;
+    const items = remoteSourceSystems.slice(20);
+    await route.fulfill({ json: attempts === 1
+      ? { page: 1, pageSize: 20, items: remoteSourceSystems.slice(0, 20), total: 36 }
+      : { page: 2, pageSize: 20, items: [{ ...items[0], name: null }, ...items.slice(1)], total: 36 } });
+  });
+  await page.goto("/field-mapping");
+  await page.getByRole("button", { name: "下一页源系统" }).click();
+  const retry = page.locator(".mapping-system-retry");
+  await retry.click({ timeout: 5000 });
+  await expect.poll(() => attempts).toBe(2);
+  await retry.click({ timeout: 5000 });
+  await expect(page.locator(".mapping-system-code")).toHaveCount(16);
+  await expect.poll(() => requests.tables.length).toBe(1);
+  await expect.poll(() => requests.stats.length).toBe(1);
+});
+
 test("source-system navigator searches on the server and filters table/field queries, pagination, and CSV", async ({ page }, testInfo: TestInfo) => {
   test.skip(!remoteFixturesEnabled, "This interaction test uses isolated remote API fixtures.");
   const requests = createRequestLog();

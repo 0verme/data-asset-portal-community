@@ -430,11 +430,15 @@ function AppSession({ authSession, branding, showFooterExternalLinks, publicCata
   const activeCatalogModule = catalogDataAccessReady && !editorAccessDenied && (!incomplete || auth.user) ? module : null;
 
   const mappingOwner = activeCatalogModule === "mapping" ? portalOwner : null;
+  const [selectedSource, setSelectedSource] = useState<{ owner: string; id: string; label: string } | null>(null);
   const [mappingSummary, setMappingSummary] = useState<{
     owner: string; result: AppModuleContext["mappingReadiness"];
   } | null>(null);
   useEffect(() => {
-    if (!mappingOwner) setMappingSummary(null);
+    if (!mappingOwner) {
+      setMappingSummary(null);
+      setSelectedSource(null);
+    }
   }, [mappingOwner]);
   const reportMappingReadiness = React.useCallback<AppModuleContext["reportMappingReadiness"]>((result) => {
     if (!mappingOwner) return;
@@ -692,6 +696,8 @@ function AppSession({ authSession, branding, showFooterExternalLinks, publicCata
     backToUpstreamList,
     businessAccessReady,
     askHistoryOwner: portalOwner,
+    selectedMappingSource: selectedSource?.owner === mappingOwner ? selectedSource : null,
+    selectMappingSource: (id, label) => setSelectedSource(mappingOwner && id ? { owner: mappingOwner, id, label } : null),
     mappingReadiness: mappingSummary?.owner === mappingOwner ? mappingSummary?.result : undefined,
     reportMappingReadiness,
     catalogAccessDisabled,

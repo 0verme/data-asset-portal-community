@@ -25,6 +25,7 @@ import { ModuleReadiness } from "../sidebar/common/ModuleReadiness.tsx";
 import {
   getModuleReadinessSkeleton,
   normalizeReadinessModuleId,
+  readinessPercentage,
   type ModuleReadinessResult,
   type ReadinessWorkspaceModuleInput,
 } from "../sidebar/common/moduleReadiness.ts";
@@ -79,7 +80,8 @@ function useWorkspaceModuleReadiness(
   const canonicalId = normalizeReadinessModuleId(readinessModule);
   const remoteMode = isRemoteReadinessMode();
   const shared = module === "mapping" && context.catalogDataAccessReady ? context.mappingReadiness : null;
-  const useSummary = shared !== null && !(shared?.status === "unavailable" && retry > 0);
+  const unavailable = shared?.status === "unavailable" || (shared?.status === "ready" && readinessPercentage(shared) === null);
+  const useSummary = shared !== null && !(unavailable && retry > 0);
   const refreshKey = isUpstream ? "upstream" : moduleReadinessRefreshKey(readinessModule, context);
   const [remoteState, setRemoteState] = useState<{
     moduleId: string;
@@ -344,6 +346,7 @@ function renderModuleSidebar(module: WorkspaceModuleId, context: AppModuleContex
       <MappingSidebar
         catalogAccessReady={catalogDataAccessReady}
         route={mappingRoute}
+        onSelect={context.selectMappingSource}
         setRoute={setMappingRoute}
       />
     );

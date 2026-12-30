@@ -268,6 +268,59 @@ test("source options failure stays visible and can be retried independently", as
   expect(attempts).toBe(2);
 });
 
+test("mapping navigation retains in-flight global readiness while the filtered cards finish first", async ({ page }) => {
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const readiness = {
+    moduleId: "mapping", status: "ready", numerator: 16, denominator: 16, percentage: 100, excludedDisabledCount: 0,
+  };
+  const requests = await installApiFixtures(page, {
+    onStats: async (route, url) => {
+      if (url.searchParams.get("includeReadiness") === "1") {
+        await gate;
+        await route.fulfill({ json: { data: statsPayload(16), readiness } });
+      } else {
+        await route.fulfill({ json: { data: statsPayload(1) } });
+      }
+    },
+  });
+  let standalone = 0;
+  await page.route("**/api/portal/readiness*", async route => {
+    standalone++;
+    await route.fulfill({ json: { data: readiness } });
+  });
+  try {
+    await page.goto("/field-mapping");
+    await expect.poll(() => requests.stats.length).toBe(1);
+    await page.getByRole("button", { name: "测试源系统 · SYS-1" }).click();
+    await expect(statCard(page, "字段维度")).toHaveText("1");
+  } finally {
+    release();
+  }
+  await expect(page.locator('.module-readiness[data-module="mapping"] [role="status"]')).toContainText("16 / 16");
+  await expect(statCard(page, "字段维度")).toHaveText("1");
+  expect(requests.stats.map(url => url.searchParams.get("includeReadiness"))).toEqual(["1", null]);
+  expect(standalone).toBe(0);
+});
+
+test("mapping navigation can retry malformed ready summaries independently", async ({ page }) => {
+  const partial = { moduleId: "mapping", status: "ready", numerator: 1, denominator: 2 };
+  const requests = await installApiFixtures(page, {
+    onStats: async route => route.fulfill({ json: { data: statsPayload(2), readiness: partial } }),
+  });
+  let attempts = 0;
+  await page.route("**/api/portal/readiness*", async route => {
+    attempts++;
+    await route.fulfill({ json: { data: { ...partial, percentage: 50, excludedDisabledCount: 0 } } });
+  });
+  await page.goto("/field-mapping");
+  const readiness = page.locator('.module-readiness[data-module="mapping"]');
+  await readiness.getByRole("button").click();
+  await expect(readiness.getByRole("status")).toContainText("1 / 2");
+  expect(attempts).toBe(1);
+  expect(requests.stats).toHaveLength(1);
+});
+
 test("mapping navigation keeps one global snapshot and the exact source across linked routes", async ({ page }) => {
   const wide = "9007199254740993";
   const readiness = {
@@ -344,6 +397,15 @@ test("mapping navigation leaves server order intact and sorts only the current p
   await expect(top).toContainText("ROW_2_0");
   expect(requests.fields).toHaveLength(previous);
   expect(requests.fields.at(-1)?.searchParams.get("page")).toBe("2");
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "导出 CSV" }).click();
+  expect(await (await download).failure()).toBeNull();
+  expect(requests.exports).toHaveLength(1);
+  const exported = requests.exports[0]?.searchParams;
+  expect(exported?.get("sortKey")).toBe("srcComment");
+  expect(exported?.get("sortDirection")).toBe("asc");
+  expect(exported?.get("page")).toBeNull();
+  expect(exported?.get("pageSize")).toBeNull();
 });
 
 test("default table results render independently of slow stats and field details are on demand", async ({ page }) => {

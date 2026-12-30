@@ -1,6 +1,8 @@
 """SQL forms of the field labels searched in the compact catalog."""
 
 import sys
+from functools import cache
+from itertools import groupby
 from unicodedata import decimal
 
 from sqlalchemy import String, case, func
@@ -54,17 +56,80 @@ def _type(element, compiler, **kw):
     return compiler.process(normalized, **kw)
 
 
+@cache
+def _uppercase_forms():
+    # Some letters have several uppercase/titlecase forms. Inverting upper()
+    # would miss e.g. K, ẞ and ǅ. Cache Unicode data only, never query text.
+    forms = {}
+    for char in map(chr, range(sys.maxunicode + 1)):
+        lower = char.lower()
+        if char != lower and len(lower) == 1:
+            forms[lower] = forms.get(lower, "") + char
+    return forms
+
+
+def _character_class(points):
+    ranges = []
+    for _, group in groupby(enumerate(points), key=lambda item: item[1] - item[0]):
+        values = [chr(point) for _, point in group]
+        ranges.append(values[0] + "-" + values[-1] if len(values) > 2 else "".join(values))
+    return "[" + "".join(ranges) + "]"
+
+
+@cache
+def _final_sigma_pattern():
+    # Unicode Final_Sigma looks past Case_Ignorable characters in both
+    # directions. Derive the two disjoint sets from the runtime lower() rules
+    # even on servers where POSIX character classes recognize only ASCII.
+    cased, ignored = [], []
+    for code in range(sys.maxunicode + 1):
+        char = chr(code)
+        if ("AΣ" + char).lower()[1] == "σ":
+            cased.append(code)
+        elif ("AΣ" + char + "A").lower()[1] == "σ":
+            ignored.append(code)
+    letter = _character_class(cased)
+    skip = _character_class(ignored) + "*"
+    return f"({letter}{skip})Σ(?!{skip}{letter})"
+
+
+class _FinalSigma(FunctionElement):
+    type = String()
+    inherit_cache = True
+
+
+@compiles(_FinalSigma, "sqlite")
+def _sqlite_sigma(element, compiler, **kw):
+    # dap_field_lower already uses Python's contextual casing.
+    return compiler.process(next(iter(element.clauses)), **kw)
+
+
+@compiles(_FinalSigma)
+def _final_sigma(element, compiler, **kw):
+    (column,) = element.clauses
+    pattern = _final_sigma_pattern()
+    if compiler.dialect.name == "mysql":
+        converted = func.regexp_replace(ExactCatalogLabel(column), pattern, "$1ς", 1, 0, "c")
+    else:
+        converted = func.regexp_replace(column, pattern, r"\1ς", "g")
+    return compiler.process(converted, **kw)
+
+
 class FieldSearchText(FunctionElement):
     type = String()
     inherit_cache = True
 
     def __init__(self, value, keyword):
-        # In a C locale lower() leaves e.g. É unchanged. Supply the upper/lower
-        # pairs that can affect this literal, without making accents equivalent.
+        # In the PostgreSQL C locale lower() leaves non-ASCII uppercase
+        # unchanged. Supply only pairs that can affect this literal.
+        if "i" in keyword or "\u0307" in keyword:
+            value = func.replace(value, "İ", "i\u0307")
+        if "σ" in keyword or "ς" in keyword:
+            value = _FinalSigma(value)
         pairs = {"A": "a"}  # Non-empty strings even for ASCII keywords on DWS.
-        for ch in keyword:
-            upper = ch.upper()
-            if not ch.isascii() and len(upper) == 1 and upper != ch and upper.lower() == ch:
+        forms = _uppercase_forms()
+        for ch in dict.fromkeys(keyword):
+            for upper in forms.get(ch, ""):
                 pairs[upper] = ch
         super().__init__(value, "".join(pairs), "".join(pairs.values()))
 

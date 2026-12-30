@@ -24,6 +24,8 @@ interface Options<T> {
 
 interface Response<T> {
   key: string;
+  scope: string;
+  keyword: string;
   requestedId: string;
   data: OptionPage<T>;
 }
@@ -69,7 +71,7 @@ export function usePagedOptions<T>({ active, selectedId, scope = '', load, ident
             setPage(lastPage);
             return;
           }
-          setResponse({ key, requestedId: selectedId, data: next });
+          setResponse({ key, scope, keyword, requestedId: selectedId, data: next });
           setFailure(null);
         })
         .catch((reason: unknown) => {
@@ -80,19 +82,25 @@ export function usePagedOptions<T>({ active, selectedId, scope = '', load, ident
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [active, loading, key, requestKey, page, keyword, selectedId, load]);
+  }, [active, loading, key, requestKey, page, keyword, selectedId, load, scope]);
 
+  // Navigators can keep paging controls mounted while the next page is
+  // pending or failed. Never carry counts across searches or access scopes.
+  const lastTotal = active && response?.scope === scope && response.keyword === keyword
+    ? response.data.total : 0;
   const pageItems = ready ? response.data.items : [];
   const items = active && chosen && !pageItems.includes(chosen) ? [chosen, ...pageItems] : pageItems;
   return {
     keyword,
-    search: (value: string) => { setKeyword(value); setPage(1); },
+    search: (value: string) => { setFailure(null); setKeyword(value); setPage(1); },
     items,
     chosen: active ? chosen : null,
     page,
+    lastTotal,
+    lastPages: lastTotal && data ? Math.ceil(lastTotal / data.pageSize) : 1,
     total: ready ? response.data.total : 0,
     pages: ready ? Math.max(1, Math.ceil(response.data.total / response.data.pageSize)) : 1,
-    setPage,
+    setPage: (value: number) => { setFailure(null); setPage(value); },
     loading,
     failed,
     error,

@@ -34,14 +34,6 @@ def _selected_code(column, code):
     return func.coalesce(exact.correlate(None).scalar_subquery(), legacy.correlate(None).scalar_subquery())
 
 
-def _search_text(column, term):
-    # Python expands capital dotted I to two code points. MySQL and the
-    # PostgreSQL C locale do not, even when searching for the literal name.
-    if "i" in term or "\u0307" in term:
-        column = func.replace(column, "İ", "i\u0307")
-    return FieldSearchText(column, term)
-
-
 def role_options_statement(*, keyword, role_code, page, page_size):
     c = rbac_role.c
     roles = select(c.role_code, c.name, c.enabled, c.builtin)
@@ -61,7 +53,7 @@ def role_options_statement(*, keyword, role_code, page, page_size):
     if term:
         pattern = f"%{escape_like_keyword(term)}%"
         matches = matches.where(or_(*(
-            _search_text(column, term).like(pattern, escape=LIKE_ESCAPE_CHAR)
+            FieldSearchText(column, term).like(pattern, escape=LIKE_ESCAPE_CHAR)
             for column in (c.role_code, c.name)
         )))
 

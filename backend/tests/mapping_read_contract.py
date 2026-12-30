@@ -1,5 +1,6 @@
 """Live field and table pages and independent statistics on all pagination providers."""
 
+import os
 from contextlib import closing, contextmanager
 from secrets import randbits
 from unittest.mock import Mock, patch
@@ -7,7 +8,7 @@ from unittest.mock import Mock, patch
 from fastapi.testclient import TestClient
 from sqlalchemy import BigInteger, delete, event, literal, select
 from sqlalchemy.sql import visitors
-from sqlalchemy.sql.selectable import Subquery
+from sqlalchemy.sql.selectable import Exists, Subquery
 
 from backend.app.db.core import _compile_for_jdbc
 from backend.app.db.facade import database_transaction, get_engine
@@ -109,6 +110,7 @@ class MappingReadContract:
             self.assertEqual(1, statement._limit_clause.value)
             self.assertFalse(any(node is data_source for node in visitors.iterate(statement)))
             self.assertFalse(len(statement._group_by_clauses))
+            self.assertEqual(2, sum(isinstance(node, Exists) for node in visitors.iterate(statement)))
 
             with database_transaction():
                 service._db.insert_rows(mapping_field, [
@@ -133,6 +135,53 @@ class MappingReadContract:
             with self._mapping_query(service, 0):
                 deleted = client.get(url, params=params).json()
             self.assertEqual(dict(response.json(), items=[], total=0), deleted)
+
+    def test_mapping_navigation_visible_keyword_second_page_and_soft_deletes(self):
+        service, tables, _, system = self._mapping_fixture()
+        with patch.object(self, "prefix", self.prefix + "B"):
+            _, _, _, other = self._mapping_fixture()
+        with database_transaction():
+            for key, name in (
+                (system, "A İSTANBUL ẞKÅΩǅ AΣ AΣB ΟΣ'Α ΟΣ. token=hidden1055"),
+                (other, "B Second"),
+            ):
+                service._db.execute(upstream_system.update().where(
+                    upstream_system.c.system_pk == literal(key, BigInteger()),
+                ).values(system_name=name))
+
+        app = create_fastapi_app(identity_resolver=lambda _: None, field_mapping_service_instance=service)
+        with patch.dict(os.environ, {"PUBLIC_CATALOG_PROFILE": "strict"}), TestClient(app) as client:
+            def options(keyword=self.prefix, **params):
+                response = client.get("/api/field-mappings/source-systems", params=dict(
+                    view="options", pageSize=1, keyword=keyword, **params,
+                ))
+                self.assertEqual(200, response.status_code, response.text)
+                self.assertNotIn("hidden1055", response.text)
+                return response.json()
+
+            with self._mapping_query(service, 1):
+                second = options(page=2)
+            self.assertEqual((2, 2, other), (second["total"], second["page"], second["items"][0]["id"]))
+            for term, expected in (
+                ("i\u0307st", 1), ("ßkåωǆ", 1), ("aς a", 1), ("aσb", 1), ("οσ'α", 1),
+                ("ος.", 1), ("aσ a", 0), ("hidden1055", 0),
+            ):
+                with self.subTest(term=term), self._mapping_query(service, expected):
+                    self.assertEqual(expected, options(term, sourceSystemId=system)["total"])
+
+            with database_transaction():
+                service._db.execute(mapping_field.update().where(mapping_field.c.table_pk.in_(tables)).values(
+                    is_deleted="Y",
+                ))
+            with self._mapping_query(service, 1):
+                first = options()
+            self.assertEqual((1, other), (first["total"], first["items"][0]["id"]))
+            with database_transaction():
+                service._db.execute(upstream_system.update().where(
+                    upstream_system.c.system_pk == literal(other, BigInteger()),
+                ).values(is_deleted="Y"))
+            with self._mapping_query(service, 0):
+                self.assertEqual(0, options()["total"])
 
     def test_mapping_navigation_only_global_stats_include_readiness(self):
         service, tables, _, _ = self._mapping_fixture()

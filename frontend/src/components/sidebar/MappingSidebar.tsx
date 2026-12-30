@@ -12,6 +12,7 @@ import { formatSystemLabel, getRouteSourceSystemId } from "../fieldMapping/field
 interface MappingSidebarProps {
   catalogAccessReady: boolean;
   route: MappingRoute;
+  onSelect: (id: string, label: string) => void;
   setRoute: (value: MappingRoute | ((current: MappingRoute) => MappingRoute)) => void;
 }
 
@@ -20,16 +21,17 @@ async function loadSources({ keyword, page, pageSize }: OptionQuery, signal: Abo
   return { ...result, selected: null };
 }
 
-export function MappingSidebar({ catalogAccessReady, route, setRoute }: MappingSidebarProps) {
+export function MappingSidebar({ catalogAccessReady, route, setRoute, onSelect }: MappingSidebarProps) {
   const { t } = useTranslation("fieldMapping");
   const [expanded, setExpanded] = useState(true);
   // Route changes only affect the highlighted row, never the page of choices.
   const options = usePagedOptions({
     active: catalogAccessReady, load: loadSources, identify: item => String(item.sourceSystemId), selectedId: "",
   });
-  const { items, keyword, page, pages, total, loading, error: loadError } = options;
+  const { items, keyword, page, lastPages: pages, lastTotal: total, loading, error: loadError } = options;
   const selectedSourceSystemId = getRouteSourceSystemId(route);
-  const selectSourceSystem = (sourceSystemId: string) => {
+  const selectSourceSystem = (sourceSystemId: string, label = "") => {
+    onSelect(sourceSystemId, label);
     setRoute((current) => {
       const currentSourceSystemId = getRouteSourceSystemId(current);
       const hasRouteTableFilter = Boolean(current.sourceTable || current.dwfTable || String(current.tablePk ?? ""));
@@ -120,7 +122,7 @@ export function MappingSidebar({ catalogAccessReady, route, setRoute }: MappingS
                   data-sidebar-dismiss
                   aria-pressed={selected}
                   title={label}
-                  onClick={() => selectSourceSystem(sourceSystemId)}
+                  onClick={() => selectSourceSystem(sourceSystemId, label)}
                 >
                   <span className="mapping-system-name" title={name}>{name}</span>
                   {code ? <span className="mapping-system-code">{code}</span> : null}
@@ -131,10 +133,12 @@ export function MappingSidebar({ catalogAccessReady, route, setRoute }: MappingS
           {pages > 1 && (
             <div className="mapping-system-pages">
               <IconButton variant="tertiary" size="sm" type="button" aria-label={t("sidebar.previous")}
-                icon={<Icon name="chevron" size={15} />} disabled={page === 1} onClick={() => options.setPage(page - 1)} />
+                icon={<Icon name="chevron" size={15} />} aria-disabled={loading || page <= 1}
+                onClick={() => { if (!loading && page > 1) options.setPage(page - 1); }} />
               <span role="status">{t("sidebar.page", { page, pages, total })}</span>
               <IconButton variant="tertiary" size="sm" type="button" aria-label={t("sidebar.next")}
-                icon={<Icon name="chevron" size={15} />} disabled={page === pages} onClick={() => options.setPage(page + 1)} />
+                icon={<Icon name="chevron" size={15} />} aria-disabled={loading || page >= pages}
+                onClick={() => { if (!loading && page < pages) options.setPage(page + 1); }} />
             </div>
           )}
         </>

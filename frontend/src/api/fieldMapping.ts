@@ -468,6 +468,18 @@ export interface FieldMappingSourceSystemOption {
   systemCode: string | null;
 }
 
+function isSourceId(value: unknown): value is string | number {
+  return Number.isSafeInteger(value) || (typeof value === 'string' && /^(?:0|-?[1-9]\d*)$/.test(value));
+}
+
+function validSourceOption(item: unknown): item is FieldMappingSourceSystemOption {
+  if (!item || typeof item !== 'object') return false;
+  const option = item as Partial<FieldMappingSourceSystemOption>;
+  return isSourceId(option.id) && isSourceId(option.sourceSystemId)
+    && String(option.id) === String(option.sourceSystemId) && typeof option.name === 'string'
+    && (option.systemCode === null || typeof option.systemCode === 'string');
+}
+
 export async function getFieldMappingSourceSystems(
   params: { page: number; pageSize: number; keyword?: string; sourceSystemId?: string },
   signal?: AbortSignal,
@@ -476,13 +488,14 @@ export async function getFieldMappingSourceSystems(
     const payload = await requestRemote('/field-mappings/source-systems', {
       params: { ...params, view: 'options' }, signal, exactCatalogIds: 'withId',
     });
-    const result = normalizePaged<FieldMappingSourceSystemOption>(payload);
-    if (!Number.isSafeInteger(result.pageSize) || result.pageSize <= 0 || result.pageSize > params.pageSize
-        || result.items.length > result.pageSize || !Number.isSafeInteger(result.total)
-        || result.total < result.items.length) {
+    const { items, total, page, pageSize } = (payload ?? {}) as Partial<PagedFieldMappingResult<unknown>>;
+    if (page !== params.page || typeof pageSize !== 'number' || !Number.isSafeInteger(pageSize)
+        || pageSize <= 0 || pageSize !== Math.min(params.pageSize, 200) || typeof total !== 'number' || !Number.isSafeInteger(total)
+        || total < 0 || !Array.isArray(items) || items.length !== Math.min(pageSize, Math.max(0, total - (page - 1) * pageSize))
+        || !items.every(validSourceOption) || new Set(items.map(row => String(row.id))).size !== items.length) {
       throw new FieldMappingResponseError('page');
     }
-    return result;
+    return { items, total, page, pageSize };
   }
 
   const { page, pageSize, sourceSystemId } = params;
