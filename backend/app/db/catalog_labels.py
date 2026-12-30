@@ -2,7 +2,7 @@
 
 import re
 
-from sqlalchemy import String, and_, any_, case, cast, false, func, literal_column, or_
+from sqlalchemy import String, Text, and_, any_, case, cast, false, func, literal_column, or_
 from sqlalchemy.dialects.postgresql import array
 from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.sql.functions import FunctionElement
@@ -227,7 +227,9 @@ def catalog_like(column, profile, patterns, dialect):
     # Regex rules bound via a derived table have the connection collation.
     # Convert before REGEXP_REPLACE too, or MySQL can reject a source column
     # whose collation differs from the connection (error 1267).
-    source = cast(column, String) if dialect == "mysql" else column
+    # Providers extending a built-in entity may also register numeric
+    # columns. SQL regexes must see text even on the first mask check.
+    source = cast(column, String if dialect == "mysql" else Text)
     projected = public_catalog_label(source, profile)
     if dialect == "postgres" and len(patterns) > 1 and all(escape is None for _, escape in patterns):
         # LIKE ANY evaluates its left operand once. Patterns requiring an

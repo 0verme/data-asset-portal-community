@@ -417,6 +417,19 @@ class KeywordSearchContract:
             result, reads = self._keyword(parent, "field", 2, profile="strict")
             self.assertEqual((result["total"], reads), (5, [2]))
 
+        # The label can change while its source is still a table column.
+        # Other providers can register new expressions or numeric columns.
+        for expr, term in (("s.source_name", parent), ("LOWER(s.source_name)", parent),
+                           ("f.field_pk", str(tables[0] + 4))):
+            custom = dict(field, matchers=[{"expr": expr, "label": "自定义"}])
+            with (
+                self.subTest(expr=expr),
+                patch("backend.app.services.search_provider.list_search_entities", return_value=[custom]),
+            ):
+                result, reads = self._keyword(term, "field", 2, profile="strict")
+                expected = 10 if term == parent else 1
+                self.assertEqual((result["total"], reads), (expected, [min(expected, 2)]))
+
     def test_keyword_search_projected_sql_matches_display_for_each_policy_family(self):
         names = (
             "authorization authentication cookie password passphrase secret token credential signature "

@@ -147,13 +147,14 @@ class KeywordSQL:
         spec = self.entity.get("postgres_parent_hits")
         if (
             not spec or self.entity["from"] != spec["from"] or self.entity.get("base_where") != spec["scope"]
-            or self.fields
+            or self.fields or group_key != spec["group"]
+            or not {c["expr"] for c in self.columns} <= spec["parent_columns"] | spec["field_columns"]
         ):
             start = len(self.params)
             where = self._where([pattern])
             return self._with_masks(self.entity["from"], start), where
-        parents = [c for c in self.columns if c in spec["matchers"]]
-        children = [c for c in self.columns if c not in spec["matchers"]]
+        parents = [c for c in self.columns if c["expr"] in spec["parent_columns"]]
+        children = [c for c in self.columns if c["expr"] in spec["field_columns"]]
         hit = " OR ".join(self._match(c, pattern) for c in parents) or "FALSE"
         keys = f"{spec['parent_key']}, {group_key}"
         tables = (

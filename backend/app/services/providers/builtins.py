@@ -246,6 +246,12 @@ _MAPPING_FROM = (
     "JOIN p_data_source s ON t.data_source_id = s.source_id"
 )
 _MAPPING_SCOPE = f"{_LIVE_FIELDS} AND {_LIVE_TABLES}"
+_MAPPING_GROUP = "t.source_table_name"
+_MAPPING_FIELD_MATCHERS = [
+    {"expr": "f.source_field_name", "label": "源字段"},
+    {"expr": "f.target_field_name", "label": "目标字段"},
+    {"expr": "f.source_field_comment", "label": "字段注释"},
+]
 _MAPPING_TABLE_MATCHERS = [
     {"expr": "t.source_table_name", "label": "源表"},
     {"expr": "t.target_table_name", "label": "目标表"},
@@ -271,20 +277,17 @@ register_search_entity({
         "join": _MAPPING_JOIN,
         "parent_key": "t.table_pk",
         "alias": "t",
-        "matchers": _MAPPING_TABLE_MATCHERS,
+        "group": _MAPPING_GROUP,
+        "parent_columns": frozenset(c["expr"] for c in _MAPPING_TABLE_MATCHERS),
+        "field_columns": frozenset(c["expr"] for c in _MAPPING_FIELD_MATCHERS),
     },
-    "matchers": [
-        {"expr": "f.source_field_name", "label": "源字段"},
-        {"expr": "f.target_field_name", "label": "目标字段"},
-        {"expr": "f.source_field_comment", "label": "字段注释"},
-        *_MAPPING_TABLE_MATCHERS,
-    ],
+    "matchers": [*_MAPPING_FIELD_MATCHERS, *_MAPPING_TABLE_MATCHERS],
     "select": (
         "f.source_field_name AS field_name, "
         "f.source_field_comment AS field_cn_name, "
         "t.source_table_name AS table_name"
     ),
-    "postgres_page_group": "t.source_table_name",
+    "postgres_page_group": _MAPPING_GROUP,
     "order": "t.source_table_name, f.source_field_name, f.field_pk",
     "build_item": _build_field,
 })
