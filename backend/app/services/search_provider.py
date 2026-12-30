@@ -375,7 +375,8 @@ class KeywordSearchProvider(SearchProvider):
 
         sql, params = query.evidence(keys_by_pattern, include_field_ids=include_field_ids)
         matches = {}
-        for row in self._fetch_rows_with_conn(state, sql, params=params):
+        rows = self._fetch_rows_with_conn(state, sql, params=params)
+        for row in query.evidence_rows(rows):
             value = asset_field_match_value(row)
             if not value:
                 continue

@@ -65,7 +65,12 @@ class KeywordSearchContract:
                     result, reads = self._keyword(query, "custom", terms=(term, self.prefix + "absent2"))
                     self.assertEqual(result["total"], 1)
                     self.assertEqual(result["groups"][0]["items"][0]["assetId"], self.asset_ids[0])
-                    self.assertEqual(reads, [1, 3] if query == term else [0, 1, 3])
+                    evidence = result["groups"][0]["items"][0]["matchedFields"]
+                    self.assertEqual(
+                        [x["value"] for x in evidence if x["label"] == "字段"],
+                        [f"{term}_{i}" for i in range(3)],
+                    )
+                    self.assertEqual(reads, [1, 1] if query == term else [0, 1, 1])
             # Copying a built-in and tightening its predicate must not
             # silently re-enable a key-only aggregate for excluded rows.
             spec.update(parent_key="t.asset_id", asset_ref="f.asset_id = t.asset_id AND t.is_deleted = 'Y'")
@@ -102,7 +107,7 @@ class KeywordSearchContract:
         with patch("backend.app.services.search_provider.list_search_entities", return_value=[custom]):
             for with_id in (True, False):
                 if not with_id:
-                    for name in ("field_id", "parent_key", "evidence_key"):
+                    for name in ("field_id", "parent_key"):
                         spec.pop(name, None)
                 for query in (term, self.prefix + "absent"):
                     with self.subTest(query=query, with_id=with_id):
@@ -115,6 +120,28 @@ class KeywordSearchContract:
                         labels = [] if query == term else [{"label": "同义词扩展", "value": f"{query} → {term}"}]
                         self.assertEqual(fields, [*labels, expected])
                         self.assertEqual(reads, [1, 1] if query == term else [0, 1, 1])
+    def test_keyword_search_keyless_custom_evidence_preserves_distinct_rows(self):
+        original = next(item for item in KeywordSearchProvider().ENTITY_CONFIGS if item["type"] == "asset")
+        spec = dict(original["field_match"])
+        for name in ("field_id", "parent_key"):
+            spec.pop(name, None)
+        spec["asset_ref"] = "f.asset_id = t.asset_id AND created_by = 'allowed'"
+        custom = {**original, "type": "custom", "field_match": spec}
+        term = self.prefix + "duplicate"
+        with database_transaction():
+            execute_statements_core(self.profile, [
+                update(asset_field).where(asset_field.c.field_id == pk)
+                .values(field_name=term + suffix, created_by=actor)
+                for pk, suffix, actor in zip(self.field_ids[:3], ("", "", "_last"), ("deny", "allowed", "allowed"))
+            ])
+        with patch("backend.app.services.search_provider.list_search_entities", return_value=[custom]):
+            for query in (term, self.prefix + "absent"):
+                with self.subTest(query=query):
+                    result, reads = self._keyword(query, "custom", terms=(term,))
+                    self.assertEqual(result["total"], 1)
+                    fields = result["groups"][0]["items"][0]["matchedFields"]
+                    self.assertEqual([f["value"] for f in fields if f["label"] == "字段"], [term, term + "_last"])
+                    self.assertEqual(reads, [1, 1] if query == term else [0, 1, 1])
     def test_keyword_search_one_page_per_visible_group_even_for_six_empty_terms(self):
         query = self.prefix + "absent"
         terms = tuple(f"{query}_{i}" for i in range(6))
@@ -205,6 +232,27 @@ class KeywordSearchContract:
                 {"label": "来源表/字段", "value": term, "fieldId": self.field_ids[index]},
             ])
         self.assertEqual(reads, [0, 5, 5])
+
+        # A custom join must keep the same evidence and chosen terms,
+        # even when another source refers to the same field.
+        start = next_pk(self.profile, indicator_source, indicator_source.c.source_pk)
+        with database_transaction():
+            execute_statements_core(self.profile, [
+                insert(indicator_source).values(
+                    source_pk=start, indicator_pk=self.indicator_ids[0],
+                    source_asset_id=self.asset_ids[0], source_field_id=self.field_ids[0],
+                    source_order=1, is_deleted="N", created_by="dap464", updated_by="dap464",
+                ),
+            ])
+        original = next(x for x in KeywordSearchProvider().ENTITY_CONFIGS if x["type"] == "indicator")
+        spec = dict(original["field_match"])
+        spec["asset_ref"] += " AND s.source_order = 0"
+        with patch("backend.app.services.search_provider.list_search_entities", return_value=[
+            {**original, "field_match": spec},
+        ]):
+            custom, calls = self._keyword(query, "indicator", 5, terms=terms, include_field_ids=True)
+        self.assertEqual(custom, result)
+        self.assertEqual(calls, reads)
 
     def test_keyword_search_skips_blank_source_evidence_before_ranking(self):
         start = next_pk(self.profile, indicator_source, indicator_source.c.source_pk)

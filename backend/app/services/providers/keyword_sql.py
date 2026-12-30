@@ -6,6 +6,8 @@ are positional arguments, in the same order as the generated clauses.
 
 from __future__ import annotations
 
+import json
+
 from ...db.catalog_labels import TrimCatalogLabel
 from ...security.public_field_policy import public_field_class_visible
 
@@ -205,38 +207,57 @@ class KeywordSQL:
         self.params.append(limit)
         return sql, self.params
 
-    def _custom_condition(self):
-        # Bind the candidate outside the parent -> child correlation. Reversing
-        # that nesting can rebind unqualified columns such as created_by to the
-        # parent. A joined source can have its own identity, distinct from field_id.
+    def _custom_evidence(self, keys_by_pattern, source, limit, include_field_ids):
+        # Keep the exact parent -> child nesting of the recall predicate.
+        # Reversing it can bind a bare column to the parent. Joining again
+        # on labels or an optional field ID can admit an excluded sibling.
         spec = self.child
-        key = spec["field_key"]
-        identity = spec.get("evidence_key") or spec.get("field_id")
-        projection = [f"{key} AS source_parent"]
-        conditions = [f"{key} = candidate.source_parent"]
-        if identity:
-            projection.append(f"{identity} AS source_id")
-            conditions.append(f"{identity} = candidate.source_id")
-        else:
-            # Legacy providers without a field identity can only distinguish
-            # evidence by its display and visible matching values.
-            values = [*spec["display"], *(field["expr"] for field in self.fields)]
-            for index, expression in enumerate(dict.fromkeys(values)):
-                alias = f"source_value_{index}"
-                projection.append(f"{expression} AS {alias}")
-                conditions.append(
-                    f"({expression} = candidate.{alias} OR "
-                    f"({expression} IS NULL AND candidate.{alias} IS NULL))"
-                )
+        key = spec["row_key"]
         scope = self.entity.get("base_where") or "1 = 1"
-        return (
-            f"EXISTS (SELECT 1 FROM (SELECT {', '.join(projection)}) candidate "
-            f"WHERE EXISTS (SELECT 1 FROM (SELECT {self.entity['select']} "
-            f"FROM {self.entity['from']} WHERE ({scope}) AND EXISTS ("
-            f"SELECT 1 FROM {spec['table']} WHERE ({spec['asset_ref']}) "
-            f"AND ({spec['active_where']}) AND {' AND '.join(conditions)})) owner_page "
-            f"WHERE owner_page.{spec['row_key']} = candidate.source_parent))"
+        aggregate, array = {
+            "sqlite": ("json_group_array", "json_array"),
+            "mysql": ("JSON_ARRAYAGG", "JSON_ARRAY"),
+        }.get(self.dialect, ("json_agg", "json_build_array"))
+        columns = list(spec["display"])
+        if include_field_ids and spec.get("field_id"):
+            columns.append(spec["field_id"])
+        names = ", ".join(f"value_{i}" for i in range(len(columns)))
+        # Only the authorized, ordered top N rows enter the aggregate.
+        # Give the derived columns names even for aliased display expressions.
+        packed = (
+            f"WITH page({names}, pos) AS (SELECT {', '.join(columns)}, "
+            f"ROW_NUMBER() OVER (ORDER BY {spec['order']}) "
+            f"{source} AND ({spec['asset_ref']}) ORDER BY {spec['order']} LIMIT ?) "
+            f"SELECT {aggregate}({array}(pos, {names})) FROM page"
         )
+        if self.dialect not in ("sqlite", "mysql"):
+            # JDBC need not expose vendor JSON objects as Python values.
+            packed = f"CAST(({packed}) AS TEXT)"
+        keys = [item for items in keys_by_pattern.values() for item in items]
+        self.params.extend([limit, *keys])
+        return (
+            f"SELECT owners.{key}, owners.evidence_rows FROM (SELECT {self.entity['select']}, "
+            f"({packed}) AS evidence_rows FROM {self.entity['from']} WHERE ({scope})) owners "
+            f"WHERE owners.{key} IN ({', '.join('?' for _ in keys)})",
+            self.params,
+        )
+
+    def evidence_rows(self, rows):
+        if self.parent_key:
+            yield from rows
+            return
+        spec = self.child
+        # Display entries are simple column names, qualified names or aliases.
+        names = [column.split()[-1].split(".")[-1].strip('`"') for column in spec["display"]]
+        names.append("matched_field_id")
+        for row in rows:
+            values = row["evidence_rows"]
+            if isinstance(values, (str, bytes)):
+                values = json.loads(values)
+            # Aggregates need not preserve input order. Restore only the
+            # bounded page, using the database's original sort positions.
+            for _, *cells in sorted(values or [], key=lambda item: item[0]):
+                yield {spec["row_key"]: row[spec["row_key"]], **dict(zip(names, cells))}
 
     def evidence(self, keys_by_pattern, *, include_field_ids):
         spec = self.child
@@ -261,10 +282,10 @@ class KeywordSQL:
         source = (
             f"FROM {spec['table']} WHERE {spec['active_where']} AND ({' OR '.join(parts)})"
         )
-        if not self.parent_key:
-            source += f" AND {self._custom_condition()}"
         if spec.get("require_display"):
             source += f" AND {self._displayable()}"
+        if not self.parent_key:
+            return self._custom_evidence(keys_by_pattern, source, limit, include_field_ids)
         self.params.append(limit)
         projection = ", ".join(select)
         if key_count == 1:
