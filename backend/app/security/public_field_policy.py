@@ -288,11 +288,10 @@ _CREDENTIAL_PARAMETER = re.compile(
     re.IGNORECASE,
 )
 
-_URI_NAMES = (
-    "http", "https", "ftp", "postgres", "postgresql", "mysql", "mariadb", "oracle",
-    "sqlserver", "mongodb", "mongodb+srv", "redis", "amqp", "kafka",
+_URI_SCHEMES = (
+    r"(?:https?|ftp|postgres(?:ql)?|mysql|mariadb|oracle|sqlserver|"
+    r"mongodb(?:\+srv)?|redis|amqp|kafka)"
 )
-_URI_SCHEMES = "(?:" + "|".join(map(re.escape, _URI_NAMES)) + ")"
 _URI_DRIVER = r"[A-Za-z0-9._+-]"
 _URI_START = re.compile(rf"(?:jdbc:{_URI_DRIVER}+:|{_URI_SCHEMES}://)", re.IGNORECASE)
 _CONNECTION_URI = re.compile(rf"""{_URI_START.pattern}[^\s'"<>]+""", re.IGNORECASE)
@@ -314,7 +313,7 @@ _PATH_TEXT = re.compile(
 )
 
 _CONNECTION_LOCATOR_TEXT = re.compile(
-    r"(?:d(?:b|sn|atabase)|host(?:name)?|port|endpoint|url|uri|schema)"
+    r"(?:d(?:b|sn|atabase)|host(?:name)?|port|endpoint|ur(?:l|i)|schema)"
     r"\s*[:=]\s*[^\s,;]+",
     re.IGNORECASE,
 )
@@ -494,7 +493,10 @@ def _prefix_guard(*groups: list[str]) -> str:
     return "(?=" + "|".join(classes(words) for words in groups) + ")"
 
 
-_ICU_SCHEME = _prefix_guard(["jdbc:", *(name + "://" for name in _URI_NAMES)])
+_ICU_SCHEME = _prefix_guard([
+    "jdbc:", "http:", "https", "ftp:/", "postgres", "mysql", "mariadb", "oracle", "sqlserver",
+    "mongodb", "redis", "amqp:", "kafka",
+])
 _ICU_CREDENTIAL = _prefix_guard(
     ["authorization", "authentication", "secret", "signature", "api-key", "api_key", "apikey",
      "access", "account", "user", "token"],
@@ -529,17 +531,16 @@ def mysql_catalog_uri_patterns() -> tuple[str, str, str, str]:
     scheme = guard + rf"(?:jdbc:{_URI_DRIVER}++:|{_URI_SCHEMES}://)"
     authority = guard + _URI_AUTHORITY.replace("*@", "*+@")
     base = rf"""{scheme}[^\s?'"<>]*+"""
-    query = rf"""{base}\?[^\s#'"<>]*+"""
     pair = rf"""(?:{_QUERY_CREDENTIAL}(?:=[^\s&#'"<>]*+)?)?"""
     plain = rf"""(?!{pair}&)(?![^\s&#'"<>]*{scheme})[^\s&#'"<>]++&"""
-    start = rf"(?:{base}\?|\G(?<=&))"
-    empty_fragment = rf"""({query})#(?=[\s'"<>]|\z)"""
-    followed = rf"({start}(?:{plain})*+)(?:{pair}&)++"
-    last = rf"""({base})(?:\?|(\?[^\s#'"<>]+)&){pair}(?=[\s#'"<>]|\z)"""
-    # If a pass has nothing to remove, consume the unchanged path as
-    # well. Otherwise many scheme prefixes in one token can make ICU
-    # retry the entire remaining path from each prefix.
-    return authority, f"{empty_fragment}|({base})", f"{followed}|({base})", f"{last}|({base})"
+    # Consume the path once even when a pass has nothing to remove.
+    # Otherwise many scheme prefixes in one token can make ICU retry
+    # the entire remaining path from each prefix.
+    start = rf"({base}|\G(?<=&))"
+    empty_fragment = rf"""({base})(?:(\?[^\s#'"<>]*+)#(?=[\s'"<>]|\z))?"""
+    followed = rf"{start}(?:((?:\?|(?<=&))(?:{plain})*+)(?:{pair}&)++)?"
+    last = rf"""({base})(?:(?:\?|(\?[^\s#'"<>]+)&){pair}(?=[\s#'"<>]|\z))?"""
+    return authority, empty_fragment, followed, last
 
 
 def reference_text_masks(profile: PublicCatalogProfile | None) -> tuple[str, tuple[str, ...]]:

@@ -434,7 +434,9 @@ class KeywordSearchContract:
             "Notes? 100%_! A & B # C? https://a/p?mode=visible#section&auth=visible",
         ]
         if self.provider == "mysql":
-            samples.extend(word * (65000 // len(word)) + "=?" for word in ("password", "host", "db", "https://"))
+            for word in ("password", "host", "db", "dsn", "port", "https://", "http://h "):
+                samples.append(word * (65000 // len(word)) + "=?")
+            samples.append("=" + "a" * 64500 + " https://demo.invalid/path?pwd=private&ssl=1")
         for raw in samples:
             source = select(literal(raw).label("description")).subquery()
             for profile in ("strict", "internal"):
