@@ -840,8 +840,12 @@ class UpstreamService(AuditActorMixin):
             audit.before = self._delete_system(system_id)
 
     def _delete_system(self, system_id):
-        rows = self._fetch_rows(select(upstream_system.c.system_pk).where(
-            upstream_system.c.system_id == str(system_id), upstream_system.c.is_deleted == "N"))
+        # Import takes this same lock before resolving or creating a mapping.
+        # Reserve the owner before even the first consistent read on MySQL.
+        owner = select(upstream_system.c.system_pk).where(
+            upstream_system.c.system_id == str(system_id), upstream_system.c.is_deleted == "N"
+        )
+        rows = self._fetch_rows(self._db.for_update(owner))
         if not rows:
             raise UpstreamSystemNotFoundError(system_id)
         # The audit context owns the transaction. Check every mapping row (including
