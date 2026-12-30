@@ -195,11 +195,13 @@ class MappingImportContract:
                         self.assertIn(upstream_system.name, probe)
                         self.assertNotIn("FOR UPDATE", probe)
                         self.assertIn("system_pk =", business[0])
+                    if "sourceSystemId" not in option:
                         self.assertIn(upstream_system.name, business[2])
                         self.assertNotIn("FOR UPDATE", business[2])
                     self.assertIn(upstream_system.name, business[0])
                     self.assertIn(data_source.name, business[1])
                     self.assertTrue(all("FOR UPDATE" in s for s in business[:2]))
+            self._check_alias_revalidated_after_lock(service, owner)
             if self.provider == "mysql":
                 self._check_alias_revalidated_after_probe(service, owner)
             upstream = UpstreamService()
@@ -208,33 +210,52 @@ class MappingImportContract:
                     upstream._delete_system(self.prefix + "0")
                 self.assertEqual(upstream_system.name, reserve.call_args.args[0].get_final_froms()[0].name)
 
+    def _check_alias_revalidated_after_lock(self, service, owner):
+        db = service._db
+        db.insert_rows(upstream_system, [self._import_owner(owner, 2, "disabled")])
+        source = data_source.update().where(data_source.c.source_id == owner)
+        other = upstream_system.update().where(upstream_system.c.system_pk == owner + 2)
+        db.execute(source.values(status_code="disabled"))
+        load = service._load_import_data_source
+
+        def activate_before_source_lock(*args, **kwargs):
+            # Reproduce the state visible after waiting for an upstream
+            # activation that also re-enabled its shared data source.
+            db.execute(other.values(status_code="enabled"))
+            db.execute(source.values(status_code="enabled"))
+            load(*args, **kwargs)
+
+        with patch.object(service, "_load_import_data_source", side_effect=activate_before_source_lock):
+            reply = service.import_mappings(dict(items=[_item("activation", dataSourceId=owner)]))
+        self.assertEqual("failed", reply["items"][0]["action"])
+        self.assertEqual("UPSTREAM_SYSTEM_AMBIGUOUS", reply["items"][0]["error"]["code"])
+        db.execute(other.values(status_code="disabled"))
+
     def _check_alias_revalidated_after_probe(self, service, owner):
         db = service._db
-        fetch = db.fetch_rows
+        hint = service._import_owner_hint
         db.insert_rows(upstream_system, [self._import_owner(owner, 1, "disabled")])
 
-        def change_after_probe(statement):
-            rows = fetch(statement)
-            if list(statement.selected_columns.keys()) == ["system_pk"]:
-                db.execute(upstream_system.update().where(
-                    upstream_system.c.system_pk == owner + 1
-                ).values(status_code="enabled"))
-            return rows
+        def change_after_probe(item):
+            pk = hint(item)
+            db.execute(upstream_system.update().where(
+                upstream_system.c.system_pk == owner + 1
+            ).values(status_code="enabled"))
+            return pk
 
-        with patch.object(db, "fetch_rows", side_effect=change_after_probe):
+        with patch.object(service, "_import_owner_hint", side_effect=change_after_probe):
             reply = service.import_mappings(dict(items=[_item("conflict", dataSourceId=owner)]))
         self.assertEqual("UPSTREAM_SYSTEM_AMBIGUOUS", reply["items"][0]["error"]["code"])
 
         # Simulate an alias that moved to another valid owner before locking.
-        def move_after_probe(statement):
-            rows = fetch(statement)
-            if list(statement.selected_columns.keys()) == ["system_pk"]:
-                db.execute(upstream_system.update().where(
-                    upstream_system.c.system_pk == owner
-                ).values(status_code="disabled"))
-            return rows
+        def move_after_probe(item):
+            pk = hint(item)
+            db.execute(upstream_system.update().where(
+                upstream_system.c.system_pk == owner
+            ).values(status_code="disabled"))
+            return pk
 
-        with patch.object(db, "fetch_rows", side_effect=move_after_probe):
+        with patch.object(service, "_import_owner_hint", side_effect=move_after_probe):
             reply = service.import_mappings(dict(items=[_item("moved", dataSourceId=owner)]))
         self.assertEqual("UPSTREAM_SYSTEM_NOT_AVAILABLE", reply["items"][0]["error"]["code"])
 
@@ -250,6 +271,17 @@ class MappingImportContract:
             item.update(loadMode=None, targetTable="CAFÉ")
             result = service.import_mappings(dict(items=[item], dryRun=True))["items"][0]
             self.assertEqual(owner, result["identity"].get("tablePk"))
+            self.assertEqual("DWF", result["identity"]["targetLayer"])
+            result = service.import_mappings(dict(items=[item]))["items"][0]
+            self.assertEqual("updated", result["action"])
+            self.assertEqual("DWF", result["identity"]["targetLayer"])
+            stored = db.fetch_rows(select(mapping_table.c.target_layer_code).where(
+                mapping_table.c.table_pk == owner
+            ))
+            self.assertEqual("DWF", stored[0]["target_layer_code"])
+            for replay in (item, dict(item, targetLayer="DWF")):
+                result = service.import_mappings(dict(items=[replay]))["items"][0]
+                self.assertEqual("unchanged", result["action"])
             other = dict(item, targetTable="CAFE")
             result = service.import_mappings(dict(items=[other], dryRun=True))["items"][0]
             self.assertEqual("created", result["action"])
@@ -262,3 +294,25 @@ class MappingImportContract:
             result = service.import_mappings(dict(items=[item]))["items"][0]
             self.assertEqual("DUPLICATE_MAPPING_IDENTITY", result["error"]["code"])
             self.assertIn(str(list(range(owner, owner + 4))), result["error"]["message"])
+
+            # Uppercasing dotless i changes its casefold identity. Keep the
+            # two existing layers distinct, including updates by primary key.
+            db.insert_rows(mapping_table, [
+                dict(row, table_pk=owner + i, target_layer_code=layer)
+                for i, layer in ((4, "ı"), (5, "I"))
+            ])
+            for explicit in (dict(item, targetLayer="ı"), dict(item, tablePk=owner + 4)):
+                result = service.import_mappings(dict(items=[explicit]))["items"][0]
+                self.assertEqual(owner + 4, result["identity"].get("tablePk"))
+                self.assertEqual("ı", result["identity"]["targetLayer"])
+            regular = dict(item, targetLayer="i")
+            result = service.import_mappings(dict(items=[regular]))["items"][0]
+            self.assertEqual(owner + 5, result["identity"].get("tablePk"))
+            self.assertEqual("I", result["identity"]["targetLayer"])
+
+            expanded = dict(item, targetLayer="ß" * 32, loadMode="ß" * 32)
+            for expected in ("created", "unchanged"):
+                result = service.import_mappings(dict(items=[expanded]))["items"][0]
+                self.assertEqual(expected, result["action"])
+                self.assertEqual("ß" * 32, result["identity"]["targetLayer"])
+                self.assertEqual("ß" * 32, result["identity"]["loadMode"])

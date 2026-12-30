@@ -322,17 +322,19 @@ class FieldMappingService(AuditActorMixin):
                 "UPSTREAM_SYSTEM_NOT_FOUND", "必须提供有效的上游系统标识"
             )
 
-        # Both aliases lock the same owner before a MySQL consistent read.
-        # Use the same order as upstream edits. Previews never reserve a writer.
+        # Lock one candidate before its data source, in upstream edit order.
+        # MySQL uses a primary-key probe to avoid a secondary-index lock first.
+        if for_update and requested_source_system_id is None:
+            statement = statement.with_only_columns(upstream_system.c.system_pk).limit(1)
         rows = self._fetch_rows(self._db.for_update(statement) if for_update else statement)
         if requested_data_source_id is not None:
             self._load_import_data_source(requested_data_source_id, for_update=for_update)
-            if owner_hint is not None:
-                # Recheck ambiguity after both locks. Never redirect a write to
-                # a newly linked, unlocked system if the alias moved meanwhile.
-                locked = bool(rows)
+            if for_update and requested_source_system_id is None:
+                # Waiting for the source lock can also expose a second owner
+                # under READ COMMITTED. Recheck without reversing lock order.
+                locked_id = rows[0]["system_pk"] if rows else None
                 rows = self._fetch_rows(self._eligible_systems(requested_data_source_id))
-                if len(rows) == 1 and (not locked or rows[0]["system_pk"] != owner_hint):
+                if len(rows) == 1 and rows[0]["system_pk"] != locked_id:
                     rows = []
         if requested_source_system_id is not None and not rows:
             raise FieldMappingImportItemError(
@@ -583,10 +585,16 @@ class FieldMappingService(AuditActorMixin):
         )
         source_table = item.source_table.strip()
         provided = getattr(item, "model_fields_set", set())
-        requested_target_layer = item.target_layer.strip().upper()
+        # Preserve the identity of dotless i and other exceptional Unicode
+        # spellings. Case conversions may also expand beyond VARCHAR(32).
+        layer = item.target_layer.strip()
+        requested_target_layer = layer.upper()
+        if len(requested_target_layer) > 32 or requested_target_layer.casefold() != layer.casefold():
+            requested_target_layer = layer
         requested_target_table = self._optional_text(item.target_table)
         requested_load_mode = self._optional_text(item.load_mode)
-        requested_load_mode = requested_load_mode.casefold() if requested_load_mode else None
+        if requested_load_mode and len(folded := requested_load_mode.casefold()) <= 32:
+            requested_load_mode = folded
         current_table = self._load_import_table(
             source_system_id,
             source_table,
@@ -637,18 +645,15 @@ class FieldMappingService(AuditActorMixin):
         if current_table is None and "source_table_cn" not in provided:
             source_table_cn = source_table
         if current_table is None or "target_layer" in provided:
-            target_layer = item.target_layer.strip().upper()
+            target_layer = requested_target_layer
         else:
-            target_layer = (
-                str(current_table.get("target_layer_code") or "DWF").strip().upper()
-            )
+            target_layer = self._optional_text(current_table.get("target_layer_code")) or "DWF"
         if current_table is None or "target_table" in provided:
-            target_table = self._optional_text(item.target_table)
+            target_table = requested_target_table
         else:
             target_table = self._optional_text(current_table.get("target_table_name"))
         if current_table is None or "load_mode" in provided:
-            load_mode = self._optional_text(item.load_mode)
-            load_mode = load_mode.casefold() if load_mode else None
+            load_mode = requested_load_mode
         else:
             # Do not silently turn an unknown historical code into an active
             # one when updating unrelated fields. Explicit values are canonical.

@@ -80,10 +80,10 @@ def _compile_for_jdbc(profile: str, statement, dialect=None, *, config=None):
     sql, compiled, provider = _compile_statement(
         profile, statement, dialect, config=config
     )
-    if compiled.positiontup:
-        params = tuple(compiled.params[name] for name in compiled.positiontup)
-    else:
-        params = compiled.params
+    # SQLAlchemy constructs a fresh parameter mapping on each access.
+    # Materialize it once, even for long, repeated positional bind lists.
+    values = compiled.params
+    params = tuple(values[name] for name in compiled.positiontup) if compiled.positiontup else values
     return sql, params, provider
 
 
