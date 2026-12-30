@@ -21,13 +21,14 @@ import re
 from copy import deepcopy
 from time import perf_counter
 
-from sqlalchemy import exists, func, insert, or_, select, update  # pyright: ignore[reportMissingImports]
+from sqlalchemy import false, func, insert, or_, select, update  # pyright: ignore[reportMissingImports]
 
 from ..application import AuditActorMixin, actor_aware
 from ..db.catalog_labels import catalog_label_probe, fold_catalog_label, projected_catalog_label
 from ..db.facade import database_transaction, get_db_profile, resolve_db_profile_name
 from ..db.service import CoreAccess
 from ..db.tables import asset_change_log, asset_domain, asset_field, asset_layer, asset_table
+from ..security.public_field_policy import public_key_visible
 from ..settings import get_page_size_limits
 from ..utils.data_types import DEFAULT_DATA_TYPE, normalize_data_type
 from ..utils.ddl_generator import generate_table_ddl, get_ddl_dialect_label, normalize_db_dialect
@@ -36,10 +37,8 @@ from .asset_health import asset_risks
 from .asset_field_catalog import field_count, field_page
 from .reference_options import field_options, table_options
 from .readiness import incomplete
-from .asset_field_match import (
-    ASSET_FIELD_ACTIVE_VALUE,
-    ASSET_FIELD_MATCH_COLUMNS,
-)
+from .asset_field_match import ASSET_FIELD_ACTIVE_VALUE
+from .asset_list_query import asset_keyword, field_preview, keyword_page, matches_asset
 from .field_merge import (
     ActiveField,
     FieldIdentityConflict,
@@ -262,7 +261,7 @@ class AssetsService(AuditActorMixin):
         normalized_page_size = max(1, min(max_page_size, normalized_page_size))
         return normalized_page, normalized_page_size
 
-    def _normalize_asset_order(self, order_by=None):
+    def _normalize_asset_order(self, order_by=None, profile="internal"):
         text = str(order_by or "").strip()
         if not text:
             return (
@@ -272,7 +271,7 @@ class AssetsService(AuditActorMixin):
             )
         parts = text.split()
         column = ASSET_SORT_COLUMNS.get(parts[0].lower())
-        if column is None:
+        if column is None or not public_key_visible(column.name, profile):
             return (
                 asset_table.c.layer_code.asc(),
                 asset_table.c.table_name.asc(),
@@ -308,9 +307,6 @@ class AssetsService(AuditActorMixin):
 
     def _get_next_id(self, table, column):
         return self._db.next_pk(table, column)
-
-    def _like(self, column, value):
-        return func.lower(func.coalesce(column, "")).like(f"%{str(value or '').strip().lower()}%")
 
     def _load_domain_rows(self, layer=None):
         counted = select(asset_table.c.domain_code, func.count().label("table_count"))
@@ -392,53 +388,23 @@ class AssetsService(AuditActorMixin):
         with database_transaction():
             return self._asset_count_filter_catalog()
 
-    def _asset_field_keyword_condition(self, keyword):
-        """Shared asset-field keyword predicate (see ``services.asset_field_match``)."""
-        like = f"%{str(keyword or '').strip().lower()}%"
-        return or_(
-            *(
-                func.lower(func.coalesce(asset_field.c[column], "")).like(like)
-                for column, _label in ASSET_FIELD_MATCH_COLUMNS
-            )
-        )
-
-    def _build_asset_filters(self, *, keyword=None, schema_name=None, layer=None, domain=None, owner=None, readiness=None):
+    def _build_asset_filters(
+        self, *, keyword=None, schema_name=None, layer=None, domain=None, owner=None, readiness=None, profile="internal",
+    ):
         code_to_name, name_to_code = self._load_domain_mappings()
         clauses = [asset_table.c.is_deleted == "N"]
         if readiness == "incomplete":
             clauses.append(incomplete("data-warehouse"))
-        normalized_keyword = str(keyword or "").strip().lower()
-        if normalized_keyword:
-            field_match = exists(
-                select(1).where(
-                    asset_field.c.asset_id == asset_table.c.asset_id,
-                    asset_field.c.is_deleted == ASSET_FIELD_ACTIVE_VALUE,
-                    self._asset_field_keyword_condition(normalized_keyword),
-                )
-            )
-            clauses.append(
-                or_(
-                    self._like(asset_table.c.table_name, keyword),
-                    self._like(asset_table.c.table_cn_name, keyword),
-                    self._like(asset_table.c.owner_name, keyword),
-                    self._like(asset_table.c.schema_name, keyword),
-                    self._like(asset_table.c.layer_code, keyword),
-                    self._like(asset_table.c.domain_code, keyword),
-                    self._like(asset_table.c.grain_desc, keyword),
-                    self._like(asset_table.c.cycle_desc, keyword),
-                    self._like(asset_table.c.table_desc, keyword),
-                    self._like(asset_domain.c.domain_name, keyword),
-                    field_match,
-                )
-            )
-        if schema_name:
-            clauses.append(asset_table.c.schema_name == schema_name)
+        if keyword:
+            clauses.append(matches_asset(keyword, profile))
+        # Ignoring a requested hidden filter would widen its result to every table.
+        for column, value in ((asset_table.c.schema_name, schema_name), (asset_table.c.owner_name, owner)):
+            if value:
+                clauses.append(column == value if public_key_visible(column.name, profile) else false())
         if layer:
             clauses.append(asset_table.c.layer_code == layer)
         if domain:
             clauses.append(asset_table.c.domain_code == name_to_code.get(domain, domain))
-        if owner:
-            clauses.append(asset_table.c.owner_name == owner)
         return clauses, code_to_name
 
     def _select_asset_rows(
@@ -454,37 +420,23 @@ class AssetsService(AuditActorMixin):
         order_by=None,
         readiness=None,
         summary=False,
+        keyword_mode=None,
+        profile="internal",
     ):
         paginate = page is not None or page_size is not None
         page, page_size = self._resolve_paging(page=page, page_size=page_size)
-        offset = (page - 1) * page_size
+        # Keep the requested page in the response, even outside driver integer range.
+        offset = min((page - 1) * page_size, 2**63 - 1)
+        match = asset_keyword(keyword, keyword_mode)
         clauses, code_to_name = self._build_asset_filters(
-            keyword=keyword,
+            keyword=match,
+            profile=profile,
             schema_name=schema_name,
             layer=layer,
             domain=domain,
             owner=owner,
             readiness=readiness,
         )
-        normalized_keyword = str(keyword or "").strip().lower()
-        field_match_sql = None
-        if normalized_keyword:
-            field_match_sql = (
-                select(
-                    asset_field.c.field_name.concat(" ").concat(
-                        func.coalesce(asset_field.c.field_cn_name, asset_field.c.field_desc, "")
-                    )
-                )
-                .where(
-                    asset_field.c.asset_id == asset_table.c.asset_id,
-                    asset_field.c.is_deleted == ASSET_FIELD_ACTIVE_VALUE,
-                    self._asset_field_keyword_condition(normalized_keyword),
-                )
-                .order_by(asset_field.c.field_order, asset_field.c.field_name)
-                .limit(1)
-                .scalar_subquery()
-                .label("field_match")
-            )
         columns = [
             asset_table.c.asset_id,
             asset_table.c.table_name,
@@ -497,15 +449,23 @@ class AssetsService(AuditActorMixin):
             asset_table.c.cycle_desc,
             asset_table.c.table_desc,
         ]
-        if field_match_sql is not None:
-            columns.append(field_match_sql)
-        order = self._normalize_asset_order(order_by)
+        if match:
+            columns.append(field_preview(match))
+        order = self._normalize_asset_order(order_by, profile)
         ordered_by_domain = order[0].element is asset_domain.c.domain_name
         with_domain = asset_table.outerjoin(
             asset_domain, asset_domain.c.domain_code == asset_table.c.domain_code
         )
-        source = with_domain if normalized_keyword or ordered_by_domain else asset_table
-        if paginate:
+        source = with_domain if match or ordered_by_domain else asset_table
+        ranked = summary and bool(match) and offset > 0
+        if ranked:
+            page_keys = keyword_page(source, clauses, order, offset, page_size)
+            parents = page_keys.outerjoin(asset_table, asset_table.c.asset_id == page_keys.c.asset_id)
+            if ordered_by_domain:
+                parents = parents.outerjoin(asset_domain, asset_domain.c.domain_code == asset_table.c.domain_code)
+            columns.extend((page_keys.c.total_count, self._active_field_count_expression()))
+            statement = select(*columns).select_from(parents)
+        elif paginate:
             # Count the entire filtered set, but sort and skip narrow keys.
             # Project field counts and match previews only for the final page.
             keys = [asset_table.c.asset_id]
@@ -532,10 +492,12 @@ class AssetsService(AuditActorMixin):
             page_size=page_size,
             keyword=keyword,
         )
+        total = int(rows[0]["total_count"]) if rows and summary else 0
+        if ranked and rows and rows[0]["asset_id"] is None:
+            return [], page, page_size, total
         for row in rows:
             row["domain_name"] = code_to_name.get(row.get("domain_code"), row.get("domain_code") or "")
-        total = int(rows[0]["total_count"]) if rows and summary else 0
-        if summary and not rows and page > 1:
+        if summary and not match and not rows and page > 1:
             # A window has no row on which to return the total for an overflow
             # page. Reuse the predicates and avoid resolving the domain again.
             counts = self._fetch_rows_logged(
@@ -1006,7 +968,7 @@ class AssetsService(AuditActorMixin):
             "desc": row.get("table_desc") or "",
             "schema": schema_name,
             "fieldCount": int(active_field_count) if active_field_count is not None else None,
-            "_fieldMatch": row.get("field_match") or None,
+            "_fieldMatch": (row.get("field_match") or "").strip() or None,
             # Each read builds fresh field dictionaries for this asset. Transfer
             # that projection directly instead of holding a second full copy.
             "fields": fields,
@@ -1593,6 +1555,8 @@ class AssetsService(AuditActorMixin):
         page_size=None,
         order_by=None,
         readiness=None,
+        keyword_mode=None,
+        profile="internal",
     ):
         with database_transaction():
             table_rows, _, _, _ = self._select_asset_rows(
@@ -1605,6 +1569,8 @@ class AssetsService(AuditActorMixin):
                 page_size=page_size,
                 order_by=order_by,
                 readiness=readiness,
+                keyword_mode=keyword_mode,
+                profile=profile,
             )
             fields_by_asset = self._load_field_rows(
                 [row["asset_id"] for row in table_rows],
@@ -1631,6 +1597,8 @@ class AssetsService(AuditActorMixin):
         page_size=None,
         order_by=None,
         readiness=None,
+        keyword_mode=None,
+        profile="internal",
     ):
         with database_transaction():
             rows, normalized_page, normalized_page_size, total = self._select_asset_rows(
@@ -1644,6 +1612,8 @@ class AssetsService(AuditActorMixin):
                 summary=True,
                 order_by=order_by,
                 readiness=readiness,
+                keyword_mode=keyword_mode,
+                profile=profile,
             )
             return {
                 "items": [self._to_asset_table(row, []) for row in rows],
