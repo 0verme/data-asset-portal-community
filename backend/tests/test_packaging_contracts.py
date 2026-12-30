@@ -113,8 +113,8 @@ class DependencyContractTests(unittest.TestCase):
         for name in LINEAGE_PACKAGES:
             self.assertEqual(
                 pkg.get("dependencies", {}).get(name),
-                "1.4.0",
-                f"{name} must be pinned to 1.4.0",
+                "1.5.0",
+                f"{name} must be pinned to 1.5.0",
             )
 
 

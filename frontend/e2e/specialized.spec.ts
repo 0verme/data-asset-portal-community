@@ -88,7 +88,13 @@ test("lineage chrome uses adapters and keeps the canvas mounted", async ({ page 
   await expect(page.getByLabel("血缘节点名称")).toHaveClass(/dap-ui-input/);
   await expect(page.getByRole("button", { name: /刷新|加载中/ })).toHaveClass(/dap-ui-button/);
   await expect(page.getByRole("button", { name: "查询", exact: true })).toHaveClass(/dap-ui-button/);
-  await expect(page.getByRole("button", { name: "清空" })).toHaveClass(/dap-ui-button/);
+  const query = page.getByLabel("血缘节点名称");
+  await query.fill("DWD_TRADE_ORDER");
+  const clear = page.getByRole("button", { name: "清空", exact: true });
+  await expect(clear).toHaveClass(/dap-ui-icon-button/);
+  await clear.click();
+  await expect(query).toHaveValue("");
+  await expect(clear).toHaveCount(0);
 
   const lineageSelects = [
     page.getByRole("combobox", { name: "血缘视图" }),

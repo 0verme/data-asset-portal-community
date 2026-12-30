@@ -1,11 +1,3 @@
-.lineage-modes {
-  flex-wrap: wrap;
-  margin: 0 0 14px;
-}
-.lineage-modes button[aria-pressed="true"] {
-  background: var(--accent-soft);
-  color: var(--accent);
-}
 .audit-panel .audit-summary {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 110px), 1fr));
 }
