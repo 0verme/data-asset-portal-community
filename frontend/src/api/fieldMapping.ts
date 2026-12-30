@@ -16,7 +16,7 @@
 import defaultMessages from "../i18n/locales/zh-CN/fieldMapping.json" with { type: "json" };
 import { API_MODE } from "../config/apiMode.ts";
 import { requestRemote } from './http.ts';
-import type { CatalogId } from '../utils/catalogId.ts';
+import { positiveCatalogId, type CatalogId } from '../utils/catalogId.ts';
 import { LONG_REQUEST_TIMEOUT } from '../config/request.ts';
 import { FIELD_MAPPING_ROWS, type FieldMappingRow } from '../data/fieldMappings.ts';
 import {
@@ -469,7 +469,23 @@ export interface FieldMappingSourceSystemOption {
 }
 
 function isSourceId(value: unknown): value is string | number {
-  return Number.isSafeInteger(value) || (typeof value === 'string' && /^(?:0|-?[1-9]\d*)$/.test(value));
+  if (value === 0 || value === '0') return true;
+  const id = positiveCatalogId(value);
+  return id !== null && String(id) === String(value);
+}
+
+export function matchesMappingSource(source: string, id: unknown): boolean {
+  // Legacy technical identifiers are resolved on the server. Decimal keys can
+  // be zero-padded in the URL and must never be compared as floating point.
+  if (!/^\p{Decimal_Number}+$/u.test(source)) return true;
+  const decimal = source.replace(/[^\d]/gu, digit => {
+    // Decimal digits come in contiguous sets of ten, sometimes adjacent.
+    const code = digit.codePointAt(0)!;
+    let start = code;
+    while (/\p{Decimal_Number}/u.test(String.fromCodePoint(start - 1))) start--;
+    return String((code - start) % 10);
+  });
+  return decimal.replace(/^0+(?=\d)/, '') === String(id);
 }
 
 function validSourceOption(item: unknown): item is FieldMappingSourceSystemOption {
@@ -493,6 +509,11 @@ export async function getFieldMappingSourceSystems(
         || pageSize <= 0 || pageSize !== Math.min(params.pageSize, 200) || typeof total !== 'number' || !Number.isSafeInteger(total)
         || total < 0 || !Array.isArray(items) || items.length !== Math.min(pageSize, Math.max(0, total - (page - 1) * pageSize))
         || !items.every(validSourceOption) || new Set(items.map(row => String(row.id))).size !== items.length) {
+      throw new FieldMappingResponseError('page');
+    }
+    const target = params.sourceSystemId;
+    if (target && (total > 1
+        || items.some(item => !matchesMappingSource(target, item.sourceSystemId)))) {
       throw new FieldMappingResponseError('page');
     }
     return { items, total, page, pageSize };

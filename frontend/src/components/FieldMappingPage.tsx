@@ -23,6 +23,7 @@ import {
   FIELD_MAPPING_DEFAULT_PAGE_SIZE,
   FIELD_MAPPING_PAGE_SIZE_OPTIONS,
   getFieldMappingSourceSystems,
+  matchesMappingSource,
   getFieldMappingStats,
   getFieldMappings,
   exportFieldMappingCsv,
@@ -306,7 +307,7 @@ function sortMappingRows<T extends MappingRow>(rows: readonly T[], sort: FieldMa
 }
 
 function useSourceLabel(source: string, current: string, loading: boolean) {
-  const [lookup, setLookup] = useState<{ id: string; label: string } | null>(null);
+  const [lookup, setLookup] = useState<{ id: string; label: string | null } | null>(null);
   // A linked table normally supplies the label. If other filters leave it
   // empty, resolve just the source in the URL, including a technical ID.
   const missing = !current && !loading && source !== "" && lookup?.id !== source;
@@ -318,10 +319,17 @@ function useSourceLabel(source: string, current: string, loading: boolean) {
       .then(({ items }) => {
         if (!signal.aborted) setLookup({ id: source, label: formatSystemLabel(items[0]) });
       })
-      .catch(() => { /* Leave the default context label on lookup failure. */ });
+      .catch(() => {
+        if (!signal.aborted) setLookup({ id: source, label: null });
+      });
     return () => controller.abort();
   }, [missing, source]);
-  return source ? current || (lookup?.id === source ? lookup.label : "") : "";
+  const resolved = lookup?.id === source ? lookup.label : undefined;
+  return {
+    label: source ? current || resolved : "",
+    failed: !current && resolved === null,
+    retry: () => setLookup(null),
+  };
 }
 
 const NO_SORT: FieldMappingSortState = { key: "", direction: "asc" };
@@ -575,9 +583,12 @@ export function FieldMappingPage({
   const totalRows = listIsCurrent ? (tab === "field" ? fieldTotal : tableTotal) : 0;
   const fieldPageRows = tab === "field" && listIsCurrent ? sortedFieldRows : [];
   const tablePageRows = tab === "table" && listIsCurrent ? sortedTableRows : [];
-  const currentSourceLabel = useSourceLabel(
+  const firstRow = fieldPageRows[0] ?? tablePageRows[0];
+  const rowLabel = firstRow && matchesMappingSource(routeSourceSystemId, firstRow.sourceSystemId ?? firstRow.upstreamSystemId)
+    ? formatSystemLabel(firstRow) : "";
+  const currentSource = useSourceLabel(
     routeSourceSystemId,
-    selectedSource?.id === routeSourceSystemId ? selectedSource.label : formatSystemLabel(fieldPageRows[0] ?? tablePageRows[0]),
+    rowLabel || (selectedSource?.id === routeSourceSystemId ? selectedSource.label : ""),
     currentListLoading,
   );
 
@@ -795,7 +806,7 @@ export function FieldMappingPage({
           <div className="fm-context-copy">
             <div className="fm-context-title">{targetOnly
               ? t("context.targetFilter", { name: route.dwfTable })
-              : t("context.currentOnly", { source: currentSourceLabel || routeSourceSystemId || t("context.defaultSource") })}</div>
+              : t("context.currentOnly", { source: currentSource.label || t("context.defaultSource") })}</div>
             {linkedView && !targetOnly && <div className="fm-context-sub">
               {tab === "table"
                 ? t("context.tableRedirect")
@@ -803,6 +814,12 @@ export function FieldMappingPage({
             </div>}
           </div>
           <div className="fm-context-actions">
+            {currentSource.failed && <>
+              <span role="alert">{t("context.lookupFailed")}</span>
+              <Button className="btn" variant="secondary" type="button" onClick={currentSource.retry}>
+                {t("sidebar.retry")}
+              </Button>
+            </>}
             {linkedView && !targetOnly && <Button className="btn" variant="secondary" type="button" onClick={onBackToUpstream}>
               <Icon name="chevron" size={14} />
               {t("context.back")}

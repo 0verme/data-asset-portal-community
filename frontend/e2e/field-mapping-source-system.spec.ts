@@ -188,6 +188,71 @@ test("mapping navigation identifies an off-page source on an empty direct link",
     ?.searchParams.get("sourceSystemId")).toBe(longSystemId);
 });
 
+test("mapping navigation hides internal source keys during lookup and after a missing or failed lookup", async ({ page }) => {
+  test.skip(!remoteFixturesEnabled);
+  const requests = createRequestLog();
+  await installRemoteFixtures(page, requests);
+  const source = "9007199254740993";
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route("**/api/field-mappings/source-systems*", async route => {
+    if (new URL(route.request().url()).searchParams.get("sourceSystemId") !== source) return route.fallback();
+    await gate;
+    await route.fulfill({ status: 503, json: { error: { message: "源系统定位失败" } } });
+  });
+  for (const key of [source, "9007199254740994"]) {
+    const lookup = page.waitForResponse(response =>
+      new URL(response.url()).pathname.endsWith("/source-systems")
+      && new URL(response.url()).searchParams.get("sourceSystemId") === key);
+    await page.goto("/field-mapping?sourceSystemId=" + key);
+    const heading = page.locator(".fm-context-title");
+    try {
+      await expect(heading).toBeVisible();
+      await expect(heading).not.toContainText(key);
+    } finally {
+      release();
+    }
+    expect((await lookup).status()).toBe(key === source ? 503 : 200);
+    if (key === source) await expect(page.locator(".fm-context-actions [role=alert]")).toBeVisible();
+    await expect(heading).toContainText("指定源系统");
+    await expect(heading).not.toContainText(key);
+    await page.getByRole("button", { name: "清除源系统筛选" }).click();
+    await expect(page).not.toHaveURL(/sourceSystemId/);
+  }
+});
+
+test("mapping navigation rejects a wrong lookup and supports padded and legacy source links", async ({ page }) => {
+  test.skip(!remoteFixturesEnabled);
+  const requests = createRequestLog();
+  await installRemoteFixtures(page, requests);
+  const row = remoteSourceSystems.find(item => item.id === longSystemId);
+  let rejected = false;
+  await page.route("**/api/field-mappings/source-systems*", async route => {
+    const target = new URL(route.request().url()).searchParams.get("sourceSystemId");
+    if (!target || (target === "28" && rejected)) return route.fallback();
+    if (target === "28") rejected = true;
+    await route.fulfill({ json: { page: 1, pageSize: 1, total: 1, items: [row] } });
+  });
+  for (const key of ["00027", "legacy-sys", "28"]) {
+    const lookup = page.waitForResponse(response =>
+      new URL(response.url()).pathname.endsWith("/source-systems")
+      && new URL(response.url()).searchParams.get("sourceSystemId") === key);
+    await page.goto("/field-mapping?sourceSystemId=" + key);
+    await lookup;
+    const heading = page.locator(".fm-context-title");
+    if (key === "28") {
+      await expect(page.locator(".fm-context-actions").getByRole("button", { name: "重试" })).toBeVisible();
+      await expect(heading).not.toContainText(longSystemLabel);
+      const loads = [requests.stats.length, requests.tables.length];
+      await page.locator(".fm-context-actions").getByRole("button", { name: "重试" }).click();
+      await expect(heading).toContainText("源系统 28 · SYS-28");
+      expect([requests.stats.length, requests.tables.length]).toEqual(loads);
+    } else {
+      await expect(heading).toContainText(longSystemLabel);
+    }
+  }
+});
+
 test("mapping navigation retains the chosen label across pages without fetching it again", async ({ page }) => {
   test.skip(!remoteFixturesEnabled);
   const requests = createRequestLog();

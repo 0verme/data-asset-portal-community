@@ -18,6 +18,7 @@ import { useTranslation } from "react-i18next";
 
 import { DEFAULT_FAVICON_URL, resolveBrandingAssetUrl } from "./api/branding.ts";
 import type { LineageFocusRequest } from "./components/lineage/lineageAssetNavigation.ts";
+import { clearInFlightGetRequests } from "./api/http.ts";
 import type { LineageBootstrap, LineageNode } from "./api/lineage.ts";
 import { getMenus, MENUS_CHANGED_EVENT } from "./api/menus.ts";
 import type { MenuItem } from "./data/menus.ts";
@@ -95,6 +96,18 @@ export default function App(): React.ReactElement {
   const { config: branding, showFooterExternalLinks } = usePublicBrandingConfig(i18n.resolvedLanguage || i18n.language);
   const { setDefaultAccent } = useAppearance();
   const publicCatalog = usePublicCatalogConfig();
+  const authKey = getNavigationAuthKey(authSession.auth);
+  const readOwner = JSON.stringify([authKey, publicCatalog.config.profile]);
+  const lastOwner = useRef(readOwner);
+
+  // GET coalescing uses the URL, which can be identical across sessions.
+  // Detach old promises before the next owner's data-loading effects run.
+  React.useLayoutEffect(() => {
+    if (lastOwner.current !== readOwner) {
+      clearInFlightGetRequests();
+      lastOwner.current = readOwner;
+    }
+  }, [readOwner]);
 
   useEffect(() => {
     setDefaultAccent(branding.site.default_accent);
@@ -104,7 +117,7 @@ export default function App(): React.ReactElement {
   // Discard the old route's in-memory data when the identity or permissions change.
   return (
     <AppSession
-      key={getNavigationAuthKey(authSession.auth)}
+      key={authKey}
       authSession={authSession}
       branding={branding}
       showFooterExternalLinks={showFooterExternalLinks}

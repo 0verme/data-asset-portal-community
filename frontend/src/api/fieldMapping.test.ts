@@ -6,6 +6,7 @@ import {
   getFieldMappingMockExportRows,
   getFieldMappingSourceSystems,
   getFieldMappings,
+  matchesMappingSource,
   normalizeFieldMappingStats,
   summarizeTables,
 } from "./fieldMapping.ts";
@@ -243,6 +244,15 @@ test("field mapping statistics do not treat missing targets or unknown modes as 
     targetField: "   ",
   }]);
   assert.equal(summary[0]?.mappedCount, 0);
+});
+
+test("source lookup keeps padded decimal IDs exact and delegates technical aliases to the server", () => {
+  assert.ok(matchesMappingSource("٠٠０", 0));
+  assert.ok(matchesMappingSource("００٢٧", 27));
+  assert.ok(matchesMappingSource("𝟎𝟐𝟕", 27));
+  assert.ok(matchesMappingSource("legacy-source", 27));
+  assert.ok(!matchesMappingSource("٠٠٢٧", 28));
+  assert.ok(!matchesMappingSource("9007199254740993", "9007199254740992"));
 });
 
 test("source-system options retain duplicate names and expose name/code labels", async () => {

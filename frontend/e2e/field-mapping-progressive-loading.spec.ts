@@ -303,6 +303,39 @@ test("mapping navigation retains in-flight global readiness while the filtered c
   expect(standalone).toBe(0);
 });
 
+test("mapping navigation isolates in-flight list and readiness across a signed-out visit", async ({ page }) => {
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  let signedIn = true;
+  const requests = await installApiFixtures(page, {
+    onStats: async route => {
+      const total = signedIn ? 123 : 9;
+      if (signedIn) await gate;
+      const readiness = { moduleId: "mapping", status: "ready", numerator: total, denominator: total,
+        percentage: 100, excludedDisabledCount: 0 };
+      await route.fulfill({ json: { data: statsPayload(total), readiness } });
+    },
+    onTables: async route => {
+      const table = signedIn ? "BEFORE_LOGOUT" : "AFTER_LOGOUT";
+      if (signedIn) await gate;
+      await route.fulfill({ json: { items: [tableRow(table)], page: 1, pageSize: 50, total: 1 } });
+    },
+  });
+  try {
+    await page.goto("/field-mapping");
+    await expect.poll(() => [requests.stats.length, requests.tables.length]).toEqual([1, 1]);
+    signedIn = false;
+    await page.evaluate(() => { window.dispatchEvent(new Event("app:unauthorized")); });
+    await expect.poll(() => [requests.stats.length, requests.tables.length]).toEqual([2, 2]);
+    await expect(page.locator(".module-readiness[data-module=mapping]")).toContainText("9 / 9");
+    await expect(page.getByText("AFTER_LOGOUT", { exact: true })).toBeAttached();
+  } finally {
+    release();
+  }
+  await expect(page.locator(".module-readiness[data-module=mapping]")).not.toContainText("123 / 123");
+  await expect(page.getByText("BEFORE_LOGOUT", { exact: true })).toHaveCount(0);
+});
+
 test("mapping navigation can retry malformed ready summaries independently", async ({ page }) => {
   const partial = { moduleId: "mapping", status: "ready", numerator: 1, denominator: 2 };
   const requests = await installApiFixtures(page, {
@@ -327,8 +360,15 @@ test("mapping navigation keeps one global snapshot and the exact source across l
     moduleId: "mapping", status: "ready", numerator: 1, denominator: 16, percentage: 6.2, excludedDisabledCount: 0,
   };
   const requests = await installApiFixtures(page, {
+    onFields: async (route, url) => {
+      const id = url.searchParams.get("sourceSystemId");
+      const row = { ...fieldRow, sourceSystemId: id, upstreamSystemId: id,
+        srcSystem: id === "0" ? "Zero updated" : "Wide", systemCode: id === "0" ? "Z" : "W" };
+      await route.fulfill({ json: { items: [row], total: 1, page: 1, pageSize: 50 } });
+    },
     onTables: async route => {
-      const data = { items: [{ ...tableRow("TARGET"), sourceSystemId: wide, upstreamSystemId: wide }],
+      const data = { items: [{ ...tableRow("TARGET"), sourceSystemId: wide, upstreamSystemId: wide,
+        srcSystem: "Wide", systemCode: "W" }],
         total: 1, page: 1, pageSize: 50 };
       await route.fulfill({ contentType: "application/json", body: JSON.stringify(data).replaceAll('"' + wide + '"', wide) });
     },
@@ -358,11 +398,13 @@ test("mapping navigation keeps one global snapshot and the exact source across l
   await page.getByRole("button", { name: "查看字段映射", exact: true }).first().click();
   await expect(page.getByRole("button", { name: "Wide · W" })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByText("FIELD_ON_DEMAND", { exact: true })).toBeVisible();
+  await expect(page.locator(".fm-context-title")).toContainText("Wide · W");
   await page.getByRole("button", { name: "Zero · Z" }).click();
   await expect(page).toHaveURL(/sourceSystemId=0/);
   await expect.poll(() => requests.fields.at(-1)?.searchParams.get("sourceSystemId")).toBe("0");
   await expect(page.getByText("FIELD_ON_DEMAND", { exact: true })).toBeVisible();
   await expect(status).toContainText("1 / 16");
+  await expect(page.locator(".fm-context-title")).toContainText("Zero updated · Z");
   expect(requests.stats.map(url => url.searchParams.get("includeReadiness"))).toEqual(["1", null, null]);
   expect(requests.fields.map(url => [url.searchParams.get("sourceSystemId"), url.searchParams.get("tablePk")]))
     .toEqual([[wide, "pk-TARGET"], ["0", null]]);

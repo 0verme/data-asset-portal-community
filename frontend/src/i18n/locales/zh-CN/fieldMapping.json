@@ -24,6 +24,7 @@
   },
   "context": {
     "targetFilter": "目标表名包含「{{name}}」",
+    "lookupFailed": "源系统名称加载失败",
     "clearSource": "清除源系统筛选",
     "currentOnly": "当前仅查看：{{source}}",
     "defaultSource": "指定源系统",

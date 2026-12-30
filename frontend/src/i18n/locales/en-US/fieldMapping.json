@@ -24,6 +24,7 @@
   },
   "context": {
     "targetFilter": "Target table name contains “{{name}}”",
+    "lookupFailed": "Could not load the source system name",
     "clearSource": "Clear source filter",
     "currentOnly": "Viewing only: {{source}}",
     "defaultSource": "the selected source system",

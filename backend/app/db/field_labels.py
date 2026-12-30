@@ -56,16 +56,31 @@ def _type(element, compiler, **kw):
     return compiler.process(normalized, **kw)
 
 
-@cache
-def _uppercase_forms():
-    # Some letters have several uppercase/titlecase forms. Inverting upper()
-    # would miss e.g. K, ẞ and ǅ. Cache Unicode data only, never query text.
-    forms = {}
-    for char in map(chr, range(sys.maxunicode + 1)):
-        lower = char.lower()
-        if char != lower and len(lower) == 1:
-            forms[lower] = forms.get(lower, "") + char
-    return forms
+# Uppercase and titlecase letters for which lower().upper() is not the
+# original character. Dotted I is handled separately as a two-codepoint result.
+# The test suite checks the complete runtime Unicode range for omissions.
+_EXTRA_UPPER = "ǅǈǋǲϴẞᾈᾉᾊᾋᾌᾍᾎᾏᾘᾙᾚᾛᾜᾝᾞᾟᾨᾩᾪᾫᾬᾭᾮᾯᾼῌῼΩKÅ"
+
+
+def _lower_pairs(keyword):
+    pairs = {"A": "a"}  # Non-empty strings even for ASCII keywords on DWS.
+    for ch in dict.fromkeys(keyword):
+        upper = ch.upper()
+        if len(upper) == 1 and upper != ch and upper.lower() == ch:
+            pairs[upper] = ch
+    for upper in _EXTRA_UPPER:
+        if upper.lower() in keyword:
+            pairs[upper] = upper.lower()
+    return pairs
+
+
+# Blocks containing Cased or Case_Ignorable characters. Only searches for
+# sigma need this pattern. Keep the first such request independent of the
+# large unassigned and ideographic ranges. Checked against Python in CI.
+_SIGMA_BLOCKS = (
+    (0, 0x3100), (0xA000, 0xAC00), (0xFB00, 0x12000), (0x13400, 0x13500),
+    (0x16000, 0x17000), (0x1AF00, 0x1BD00), (0x1CF00, 0x1F400), (0xE0000, 0xE0200),
+)
 
 
 def _character_class(points):
@@ -82,7 +97,7 @@ def _final_sigma_pattern():
     # directions. Derive the two disjoint sets from the runtime lower() rules
     # even on servers where POSIX character classes recognize only ASCII.
     cased, ignored = [], []
-    for code in range(sys.maxunicode + 1):
+    for code in (n for start, end in _SIGMA_BLOCKS for n in range(start, end)):
         char = chr(code)
         if ("AΣ" + char).lower()[1] == "σ":
             cased.append(code)
@@ -126,11 +141,7 @@ class FieldSearchText(FunctionElement):
             value = func.replace(value, "İ", "i\u0307")
         if "σ" in keyword or "ς" in keyword:
             value = _FinalSigma(value)
-        pairs = {"A": "a"}  # Non-empty strings even for ASCII keywords on DWS.
-        forms = _uppercase_forms()
-        for ch in dict.fromkeys(keyword):
-            for upper in forms.get(ch, ""):
-                pairs[upper] = ch
+        pairs = _lower_pairs(keyword)
         super().__init__(value, "".join(pairs), "".join(pairs.values()))
 
 
