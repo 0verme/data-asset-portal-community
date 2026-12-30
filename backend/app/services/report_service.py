@@ -744,7 +744,13 @@ class ReportService(AuditActorMixin):
                     tables.append({**snapshot, **current, "availability": "available"})
                     active_tables += 1
                 else:
-                    tables.append({**snapshot, "assetId": asset_id, "availability": "unknown"})
+                    # A historical snapshot can carry just an ID. Keep the
+                    # required display name a string without inferring identity.
+                    name = snapshot.get("tableName")
+                    tables.append({
+                        **snapshot, "assetId": asset_id, "availability": "unknown",
+                        "tableName": name if isinstance(name, str) else "",
+                    })
                     unknown_tables += 1
             metrics = []
             seen_metrics = set()

@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 from sqlalchemy import insert, update
 
+from backend.app.contracts.models import ReportItem
 from backend.app.db.core import execute_statements_core, next_pk
 from backend.app.db.facade import database_transaction
 from backend.app.db.tables import asset_domain, asset_field, asset_table, indicator_item, report_asset
@@ -308,3 +309,25 @@ class ReportWriteContract:
             _, retained = service._update_report(code, body)
             self.assertEqual(-9000001, retained["relatedTables"][0]["assetId"])
             self.assertEqual("unknown", retained["relatedTables"][0]["availability"])
+
+    def test_report_write_unknown_snapshot_is_a_valid_response_without_a_table_name(self):
+        service = self.report
+        code = self.report_codes[0]
+        with self._report_transaction():
+            refs = [
+                {"assetId": 2**49}, {"assetId": 2**49 + 1, "tableName": None},
+                {"assetId": 2**49 + 2, "tableName": 5}, {"assetId": "²"},
+            ]
+            execute_statements_core(self.profile, [
+                update(report_asset).where(report_asset.c.report_pk == self.report_ids[0]).values(
+                    related_tables_json=json.dumps(refs),
+                ),
+            ])
+            result = ReportItem.model_validate(service.get_report_detail(code))
+            self.assertEqual(4, result.relatedTableUnknownCount)
+            self.assertEqual([2**49, 2**49 + 1, 2**49 + 2, None],
+                             [ref.assetId for ref in result.relatedTables])
+            self.assertTrue(all(ref.tableName == "" and ref.availability == "unknown"
+                                for ref in result.relatedTables))
+            _, cleared = service._update_report(code, self._report_body(code=code))
+            self.assertEqual([], cleared["relatedTables"])
