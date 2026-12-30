@@ -18,6 +18,32 @@ class Refused(RuntimeError):
     """A diagnostic that does not contain deployment configuration values."""
 
 
+IDENTITY_ERROR = 'inode-bound metric catalogs require their identity-aware recovery procedure'
+
+
+def reject_metric_identity(db):
+    # These objects belong to opt-in enrollment, not the ordinary Alembic
+    # schema. Even a partial installation requires operator reconciliation.
+    if db.execute("""
+        SELECT 1 FROM sqlite_schema
+        WHERE lower(name) GLOB 'p_machine_metric_*'
+           OR lower(name) GLOB 'machine_metric_*'
+           OR lower(name) = 'ix_machine_metric_source'
+        LIMIT 1
+    """).fetchone():
+        raise Refused(IDENTITY_ERROR)
+
+
+def check_replaceable(path):
+    identity = database_identity(canonical(path))
+    sidecars(path)
+    # Read through SQLite so an enrollment in the WAL is also visible.
+    with closing(sqlite3.connect(path.as_uri() + '?mode=ro', uri=True)) as db:
+        reject_metric_identity(db)
+    if database_identity(canonical(path)) != identity:
+        raise Refused('authorized database was replaced')
+
+
 def canonical(path):
     if not path.is_absolute() or path != path.resolve(strict=True):
         raise Refused('a noncanonical path was supplied')
@@ -48,6 +74,7 @@ def sidecars(path):
 
 def verify_copy(path):
     with closing(sqlite3.connect(path.as_uri() + '?mode=ro', uri=True)) as reader:
+        reject_metric_identity(reader)
         if reader.execute('PRAGMA integrity_check').fetchall() != [('ok',)]:
             raise Refused('SQLite integrity check failed')
         if not reader.execute("SELECT 1 FROM sqlite_schema WHERE type='table' LIMIT 1").fetchone():
@@ -115,6 +142,7 @@ def restore_sqlite(stack, target, snapshot, *, target_identity, snapshot_identit
     preserve_metadata(fd, original_info)
     os.fsync(fd)
     check_target()
+    check_replaceable(target)
     for entry in sidecars(target):
         entry.unlink()
     check_target()
