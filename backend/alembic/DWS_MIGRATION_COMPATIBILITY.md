@@ -212,3 +212,7 @@ DWS 基线已经使用 `TEXT`。`p_report_asset.related_tables_json`、`related_
 ## `0033_ai_credentials`
 
 `p_ai_credential` 使用 `DISTRIBUTE BY REPLICATION`。按 `kind` 主键保存每类服务的一条密文，迁移不写入数据。模拟 JDBC 测试覆盖新建空表、采纳已有结构、冲突中止及重复执行。在目标 DWS 上按[实际环境验证](REAL_DWS_VALIDATION.md#0033_ai_credentials-preflight)核验部署权限和事务。保留凭据表，避免在诊断日志或导出中包含字段值。
+
+## `0034_upstream_interval`
+
+保留 `p_upstream_system` 的分布方式。JDBC 适配器按 DWS 基线检查可空的 `unload_interval_minutes BIGINT` 和两个 `VARCHAR(5)` 时刻列 `unload_start_time`、`unload_end_time`。已有结构完全一致时直接采纳，部分缺失时仅补列，定义冲突时停止。不修改原有固定时点。离线和模拟 JDBC 校验之外，目标库按[实际环境验证](REAL_DWS_VALIDATION.md#0034_upstream_interval-preflight)核对。

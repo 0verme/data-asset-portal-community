@@ -127,3 +127,13 @@ GaussDB(DWS) 8.1.3 的 catalog reflection 查询直接返回 `pg_constraint.conk
 业务服务使用 `__app__.` 逻辑 schema 或 SQLAlchemy Core；物理 schema、参数风格和连接池由 `backend/app/db/` Provider 统一处理。禁止在服务层写 `dwp.`、数据库类型分支或手工替换占位符。
 
 0019 增加独立对账发布、目标和明细表，保持旧业务快照。参见[发布与兼容策略](../../docs/lineage-reconciliation.md)。
+
+## 上游卸数计划
+
+`0034_upstream_interval` 在 `0033_ai_credentials` 之后向 `p_upstream_system` 增加三个允许为空、无默认值的列。`unload_interval_minutes` 是 BIGINT，`unload_start_time` 和 `unload_end_time` 是 VARCHAR(5)。SQLite 分别使用 INTEGER 和 TEXT。迁移先检查已有列定义，冲突时停止，只补齐缺失的列。新装使用同一结构。
+
+- 历史行的三列均为 NULL。固定时点只存 `p_upstream_unload_time`，不分析时点间距。
+- 间隔分钟非空时，每天从首个时刻开始，结束为空表示次日零点。系统不保存固定明细。服务在同一事务更新规则、清除另一模式的配置并记录变更。`unload_count` 记录每日计划次数，不能用来推断模式或实际执行量。
+- 列表随系统行读取间隔规则，仅批量读取固定系统的时点。按[接口契约](../../docs/api-contract.md#7-上游卸数模块-upstreams)核对切换、回读和旧客户端请求。
+
+在隔离库对比升级前后的固定行数与具体时刻，验证重复 `apply` 无操作。回退应保留列和迁移账本或恢复已验证的完整备份，详见[部署手册](../../DEPLOYMENT.md#5-database-migration)和 [DWS 适配说明](../alembic/DWS_MIGRATION_COMPATIBILITY.md#0034_upstream_interval)。

@@ -21,9 +21,11 @@ import re
 from copy import deepcopy
 from time import perf_counter
 
-from sqlalchemy import delete, func, insert, or_, select, update
+from pydantic import ValidationError
+from sqlalchemy import String, and_, cast, delete, func, insert, or_, select, update
 
 from ..application import AuditActorMixin, actor_aware
+from ..contracts.models import UNLOAD_TIME_PATTERN, UnloadInterval
 from .system_page import system_counts, system_page
 from .business_option_catalog import get_business_option_catalog
 from .common_code_service import (
@@ -59,7 +61,7 @@ from .operation_log_service import (
 
 
 SYSTEM_ID_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
-TIME_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+TIME_RE = re.compile(UNLOAD_TIME_PATTERN)
 DEFAULT_UPSTREAM_STATUS = {"enabled", "disabled"}
 # Keep the service usable while an older installation is waiting for the
 # dictionary migration; an existing catalog still remains the source of truth.
@@ -134,6 +136,53 @@ class UpstreamDataSourceError(Exception):
 
     def to_dict(self):
         return {"code": "UPSTREAM_DATA_SOURCE_ERROR", "message": self.message}
+
+
+def _normalize_schedule(payload, current, details):
+    times = payload.get("unloadTimes", [])
+    interval = payload.get("unloadInterval")
+    # An older client may echo [] or omit times while editing other fields.
+    # Require an explicit null before accepting a switch back to fixed times.
+    if "unloadInterval" not in payload and current and current.get("unloadInterval"):
+        if times != []:
+            details.append({"field": "unloadInterval", "message": "set unloadInterval to null to use fixed times"})
+        return [], current["unloadInterval"]
+
+    if interval is not None:
+        if times != []:
+            details.append({"field": "unloadInterval", "message": "omit unloadTimes or use [] with an interval"})
+        try:
+            interval = UnloadInterval.model_validate(interval).model_dump()
+        except ValidationError as error:
+            for issue in error.errors(include_input=False):
+                # Unknown keys have no input of their own in the editor.
+                field = "unloadInterval"
+                if issue["loc"] and issue["loc"][0] in UnloadInterval.model_fields:
+                    field += "." + issue["loc"][0]
+                details.append({"field": field, "message": issue["msg"]})
+        return [], interval
+
+    if not isinstance(times, list) or not times:
+        details.append({"field": "unloadTimes", "message": "unloadTimes must contain at least one time"})
+        return [], None
+    normalized = set()
+    for index, value in enumerate(times):
+        if not isinstance(value, str) or not TIME_RE.fullmatch(value.strip()):
+            details.append({"field": f"unloadTimes[{index}]", "message": "time format must be HH:mm"})
+        else:
+            normalized.add(value.strip())
+    return sorted(normalized), None
+
+
+def _schedule_columns(item):
+    interval = item["unloadInterval"] or {}
+    count = UnloadInterval.model_validate(interval).daily_count() if interval else len(item["unloadTimes"])
+    return {
+        "unload_count": count,
+        "unload_interval_minutes": interval.get("minutes"),
+        "unload_start_time": interval.get("startTime"),
+        "unload_end_time": interval.get("endTime"),
+    }
 
 
 class UpstreamService(AuditActorMixin):
@@ -265,7 +314,6 @@ class UpstreamService(AuditActorMixin):
         host = str(payload.get("host") or "").strip()
         db_type = str(payload.get("dbType") or "").strip()
         dept = str(payload.get("dept") or "").strip()
-        unload_times = payload.get("unloadTimes")
         status = str(payload.get("status") or "").strip()
         allowed_status = self._get_allowed_status_values()
         allowed_db_types, db_type_aliases = self._get_option_contract(
@@ -295,17 +343,9 @@ class UpstreamService(AuditActorMixin):
             details.append({"field": "dept", "message": f"“{dept}”不是有效选项"})
         if status not in allowed_status:
             details.append({"field": "status", "message": f"status is not allowed: {status}"})
-        normalized_unload_times = unload_times if isinstance(unload_times, list) else []
-        if not normalized_unload_times:
-            details.append({"field": "unloadTimes", "message": "unloadTimes must contain at least one time"})
-        else:
-            for index, value in enumerate(normalized_unload_times):
-                if not isinstance(value, str) or not TIME_RE.fullmatch(value.strip()):
-                    details.append({"field": f"unloadTimes[{index}]", "message": "time format must be HH:mm"})
-
+        unload_times, interval = _normalize_schedule(payload, current, details)
         if details:
             raise UpstreamValidationError(details)
-        unload_times = [value.strip() for value in normalized_unload_times]
 
         return {
             "id": system_id,
@@ -315,7 +355,8 @@ class UpstreamService(AuditActorMixin):
             "host": host,
             "db": str(payload.get("db") or "").strip(),
             "schema": str(payload.get("schema") or "").strip(),
-            "unloadTimes": sorted({value.strip() for value in unload_times}),
+            "unloadTimes": unload_times,
+            "unloadInterval": interval,
             "status": status,
             "owner": str(payload.get("owner") or "").strip(),
             "dept": dept,
@@ -361,6 +402,9 @@ class UpstreamService(AuditActorMixin):
                 upstream_system.c.system_name,
                 upstream_system.c.dept_name,
                 upstream_system.c.system_desc,
+                cast(upstream_system.c.unload_interval_minutes, String),
+                upstream_system.c.unload_start_time,
+                upstream_system.c.unload_end_time,
             ]
             # Person identity and connection locators follow the same public
             # catalog profile as response projection, so a hidden field cannot
@@ -379,6 +423,7 @@ class UpstreamService(AuditActorMixin):
                     for column in columns
                 ],
                 select(1).where(
+                    upstream_system.c.unload_interval_minutes.is_(None),
                     upstream_unload_time.c.system_pk == upstream_system.c.system_pk,
                     upstream_unload_time.c.is_deleted == "N",
                     func.lower(func.coalesce(upstream_unload_time.c.unload_time, "")).like(pattern, escape=escape),
@@ -386,31 +431,61 @@ class UpstreamService(AuditActorMixin):
             ))
         return clauses
 
-    def _load_unload_times(self, system_pks, *, purpose, method):
-        if not system_pks:
-            return {}
-        rows = self._fetch_rows_logged(
-            select(upstream_unload_time.c.system_pk, upstream_unload_time.c.unload_time)
-            .where(
-                upstream_unload_time.c.is_deleted == "N",
-                upstream_unload_time.c.system_pk.in_([
-                    self._coerce_db_integer(value, "system_pk") for value in system_pks
-                ]),
-            )
-            .order_by(upstream_unload_time.c.system_pk, upstream_unload_time.c.unload_time),
-            purpose=purpose,
-            method=method,
+    @staticmethod
+    def _schedule_select():
+        c = upstream_system.c
+        return (c.system_pk, c.system_id, c.data_source_id, c.unload_interval_minutes,
+                c.unload_start_time, c.unload_end_time)
+
+    def _scheduled_rows(self, rows, *, purpose, method):
+        # Intervals are complete in the first read. For fixed systems, read
+        # the mode and its children in ONE statement, even when a concurrent
+        # switch deleted the last child between the two READ COMMITTED reads.
+        systems = {self._coerce_db_integer(row["system_pk"], "system_pk"): row for row in rows}
+        fixed = [pk for pk, row in systems.items() if row["unload_interval_minutes"] is None]
+        if not fixed:
+            return [(row, []) for row in rows]
+        system, point = upstream_system.c, upstream_unload_time.c
+        snapshots = self._fetch_rows_logged(
+            select(*self._schedule_select(), system.status_code, point.unload_time)
+            .select_from(upstream_system.outerjoin(upstream_unload_time, and_(
+                system.system_pk == point.system_pk,
+                system.unload_interval_minutes.is_(None),
+                point.is_deleted == "N",
+            )))
+            .where(system.system_pk.in_(fixed), system.is_deleted == "N")
+            .order_by(system.system_pk, point.unload_time),
+            purpose=purpose, method=method,
         )
-        grouped = {}
-        for row in rows:
-            grouped.setdefault(
-                self._coerce_db_integer(row["system_pk"], "system_pk"),
-                [],
-            ).append(row["unload_time"])
-        return grouped
+        times = {}
+        for snapshot in snapshots:
+            pk = self._coerce_db_integer(snapshot["system_pk"], "system_pk")
+            original = systems[pk]
+            # A concurrent delete/recreate can reuse a numeric key. Do not
+            # attach another system's schedule to the old public projection.
+            if (original["system_id"], original["data_source_id"]) != (
+                snapshot["system_id"], snapshot["data_source_id"]
+            ):
+                continue
+            if pk not in times:
+                systems[pk] = {**original, **snapshot}
+                times[pk] = []
+            if snapshot["unload_time"] is not None:
+                times[pk].append(snapshot["unload_time"])
+        return [
+            (row, times.get(pk, [])) for pk, row in systems.items()
+            if row["unload_interval_minutes"] is not None or pk in times
+        ]
 
     def _row_to_system(self, row, unload_times=None, include_connection=False, include_person=True, option_aliases=None):
         option_aliases = option_aliases or {}
+        interval = None
+        if row.get("unload_interval_minutes") is not None:
+            interval = {
+                "minutes": self._coerce_db_integer(row["unload_interval_minutes"], "unload_interval_minutes"),
+                "startTime": row["unload_start_time"],
+                "endTime": row["unload_end_time"],
+            }
         system = {
             "upstreamSystemId": self._coerce_db_integer(row["system_pk"], "system_pk"),
             "id": row["system_id"],
@@ -418,6 +493,7 @@ class UpstreamService(AuditActorMixin):
             "name": row["system_name"],
             "dbType": self._display_option_value("UPSTREAM_DB_TYPE", row["db_type"], option_aliases.get("dbType")),
             "unloadTimes": list(unload_times or []),
+            "unloadInterval": interval,
             "status": row["status_code"],
             "dept": self._display_option_value("UPSTREAM_DEPT", row.get("dept_name"), option_aliases.get("dept")),
             "desc": row.get("system_desc") or "",
@@ -432,12 +508,11 @@ class UpstreamService(AuditActorMixin):
             })
         return system
 
-    @staticmethod
-    def _system_select(include_connection=False):
+    @classmethod
+    def _system_select(cls, include_connection=False):
         columns = [
-            upstream_system.c.system_pk, upstream_system.c.system_id,
-            upstream_system.c.system_abbr, upstream_system.c.system_name,
-            upstream_system.c.db_type,
+            *cls._schedule_select(), upstream_system.c.system_abbr,
+            upstream_system.c.system_name, upstream_system.c.db_type,
         ]
         if include_connection:
             columns.extend([
@@ -482,11 +557,7 @@ class UpstreamService(AuditActorMixin):
     def _system_items(self, rows, profile, option_aliases=None):
         include_connection = public_field_class_visible(FIELD_CLASS_CONNECTION, profile)
         include_person = public_field_class_visible(FIELD_CLASS_PERSON, profile)
-        unload_times_by_pk = self._load_unload_times(
-            [row["system_pk"] for row in rows],
-            purpose="upstream system unload times",
-            method="_system_items",
-        )
+        scheduled = self._scheduled_rows(rows, purpose="upstream system unload times", method="_system_items")
         if rows and option_aliases is None:
             option_aliases = {
                 "dbType": self._get_option_contract("UPSTREAM_DB_TYPE", set())[1],
@@ -494,23 +565,22 @@ class UpstreamService(AuditActorMixin):
             }
         return [
             self._row_to_system(
-                row,
-                unload_times_by_pk.get(
-                    self._coerce_db_integer(row["system_pk"], "system_pk"), []
-                ),
+                row, times,
                 include_connection=include_connection,
                 include_person=include_person,
                 option_aliases=option_aliases,
             )
-            for row in rows
+            for row, times in scheduled
         ]
 
-    def _get_system_row(self, system_id, include_connection=False):
+    def _get_system_row(self, system_id, include_connection=False, *, for_update=False):
         statement = (
             select(*self._system_select(include_connection))
             .where(upstream_system.c.is_deleted == "N", upstream_system.c.system_id == str(system_id).strip())
             .limit(1)
         )
+        if for_update:
+            statement = self._db.for_update(statement)
         rows = self._fetch_rows_logged(statement, purpose="upstream system detail", method="_get_system_row")
         if not rows:
             raise UpstreamSystemNotFoundError(system_id)
@@ -562,23 +632,21 @@ class UpstreamService(AuditActorMixin):
                 "stats": {"systemCount": system_count},
             }
 
-    def _load_system_detail(self, system_id, *, include_connection=False, include_person=True, purpose="upstream detail unload times", method="get_system_detail"):
+    def _detail_from_row(self, row, *, include_connection, include_person, purpose, method):
+        scheduled = self._scheduled_rows([row], purpose=purpose, method=method)
+        if not scheduled:
+            raise UpstreamSystemNotFoundError(row["system_id"])
+        system, times = scheduled[0]
+        return deepcopy(self._row_to_system(
+            system, times, include_connection=include_connection, include_person=include_person,
+        ))
+
+    def _load_system_detail(self, system_id, *, include_connection=False, include_person=True,
+                            purpose="upstream detail unload times", method="get_system_detail"):
         """Load one system using the current shared transaction (if any)."""
         row = self._get_system_row(system_id, include_connection=include_connection)
-        unload_times = self._load_unload_times(
-            [row["system_pk"]],
-            purpose=purpose,
-            method=method,
-        )
-        return deepcopy(
-            self._row_to_system(
-                row,
-                unload_times.get(
-                    self._coerce_db_integer(row["system_pk"], "system_pk"), []
-                ),
-                include_connection=include_connection,
-                include_person=include_person,
-            )
+        return self._detail_from_row(
+            row, include_connection=include_connection, include_person=include_person, purpose=purpose, method=method,
         )
 
     def get_system_detail(self, system_id, profile=None):
@@ -626,7 +694,6 @@ class UpstreamService(AuditActorMixin):
 
         system_pk = self._next_id(upstream_system, upstream_system.c.system_pk)
         data_source_id = self._next_id(data_source, data_source.c.source_id)
-        time_pk = self._next_id(upstream_unload_time, upstream_unload_time.c.time_pk)
         change_id = self._next_id(upstream_change_log, upstream_change_log.c.change_id)
         statements = [
             insert(data_source).values(
@@ -639,17 +706,11 @@ class UpstreamService(AuditActorMixin):
                 system_abbr=item["abbr"], system_name=item["name"], db_type=item["dbType"],
                 host_name=item["host"], db_name=item["db"], schema_name=item["schema"],
                 status_code=item["status"], owner_name=item["owner"], dept_name=item["dept"],
-                system_desc=item["desc"], unload_count=len(item["unloadTimes"]), is_deleted="N",
+                system_desc=item["desc"], **_schedule_columns(item), is_deleted="N",
                 created_by=self._default_operator, updated_by=self._default_operator,
             ),
         ]
-        statements.extend(
-            insert(upstream_unload_time).values(
-                time_pk=time_pk + index - 1, system_pk=system_pk, unload_time=value,
-                display_order=index, is_deleted="N", created_by=self._default_operator,
-                updated_by=self._default_operator,
-            ) for index, value in enumerate(item["unloadTimes"], start=1)
-        )
+        statements.extend(self._fixed_time_inserts(system_pk, item["unloadTimes"]))
         statements.append(insert(upstream_change_log).values(
             change_id=change_id, system_pk=system_pk, system_id=item["id"],
             change_type="CREATE_SYSTEM", change_summary="create upstream system",
@@ -657,6 +718,18 @@ class UpstreamService(AuditActorMixin):
         ))
         self._execute(statements)
         return item
+
+    def _fixed_time_inserts(self, system_pk, times):
+        if not times:
+            return []
+        time_pk = self._next_id(upstream_unload_time, upstream_unload_time.c.time_pk)
+        return [
+            insert(upstream_unload_time).values(
+                time_pk=time_pk + index - 1, system_pk=system_pk, unload_time=value,
+                display_order=index, is_deleted="N", created_by=self._default_operator,
+                updated_by=self._default_operator,
+            ) for index, value in enumerate(times, start=1)
+        ]
 
     @actor_aware
     def update_system(self, system_id, payload):
@@ -673,41 +746,44 @@ class UpstreamService(AuditActorMixin):
             return item
 
     def _update_system(self, system_id, payload):
-        current = self._load_system_detail(system_id, include_connection=True,
-                                           purpose="upstream admin detail unload times", method="_update_system")
+        row = self._get_system_row(system_id, include_connection=True, for_update=True)
+        current = self._detail_from_row(
+            row, include_connection=True, include_person=True,
+            purpose="upstream admin detail unload times", method="_update_system",
+        )
         item = self._normalize_payload(payload, current=current)
-        rows = self._fetch_rows_logged(
-            select(upstream_system.c.system_pk, upstream_system.c.data_source_id).where(
-                upstream_system.c.system_id == str(system_id), upstream_system.c.is_deleted == "N"
-            ).limit(1), purpose="upstream system id lookup", method="_update_system")
-        if not rows:
-            raise UpstreamSystemNotFoundError(system_id)
         if item["id"] != system_id and self._fetch_rows_logged(
             select(upstream_system.c.system_pk).where(
                 upstream_system.c.system_id == item["id"], upstream_system.c.is_deleted == "N"
             ).limit(1), purpose="upstream uniqueness check", method="_update_system"):
             raise UpstreamSystemAlreadyExistsError(item["id"])
-        system_pk = self._coerce_db_integer(rows[0]["system_pk"], "system_pk")
-        data_source_id = self._coerce_db_integer(rows[0]["data_source_id"], "data_source_id")
-        time_pk = self._next_id(upstream_unload_time, upstream_unload_time.c.time_pk)
+        system_pk = self._coerce_db_integer(row["system_pk"], "system_pk")
         change_id = self._next_id(upstream_change_log, upstream_change_log.c.change_id)
-        statements = [
-            update(data_source).where(data_source.c.source_id == data_source_id).values(
-                source_code=item["id"], source_name=item["name"], source_type=item["dbType"],
-                description_text=item["desc"], status_code=item["status"],
-                updated_by=self._default_operator, updated_at=func.current_timestamp()),
+        statements = []
+        if row["data_source_id"] is not None:
+            source_id = self._coerce_db_integer(row["data_source_id"], "data_source_id")
+            linked = data_source.c.source_id == source_id
+            metadata = dict(
+                source_name=item["name"], source_type=item["dbType"], description_text=item["desc"],
+                status_code=item["status"], updated_by=self._default_operator, updated_at=func.current_timestamp(),
+            )
+            if item["id"] != current["id"]:
+                # Compare exactly, independent of the provider's collation.
+                # Imported systems can have an unrelated source code.
+                sources = self._fetch_rows(self._db.for_update(select(data_source.c.source_code).where(linked)))
+                if sources and sources[0]["source_code"] == current["id"]:
+                    metadata["source_code"] = item["id"]
+            statements.append(update(data_source).where(linked).values(**metadata))
+        statements.extend([
             update(upstream_system).where(upstream_system.c.system_pk == system_pk).values(
                 system_id=item["id"], system_abbr=item["abbr"], system_name=item["name"],
                 db_type=item["dbType"], host_name=item["host"], db_name=item["db"],
                 schema_name=item["schema"], status_code=item["status"], owner_name=item["owner"],
-                dept_name=item["dept"], system_desc=item["desc"], unload_count=len(item["unloadTimes"]),
+                dept_name=item["dept"], system_desc=item["desc"], **_schedule_columns(item),
                 updated_by=self._default_operator, updated_at=func.current_timestamp()),
             delete(upstream_unload_time).where(upstream_unload_time.c.system_pk == system_pk),
-        ]
-        statements.extend(insert(upstream_unload_time).values(
-            time_pk=time_pk + index - 1, system_pk=system_pk, unload_time=value,
-            display_order=index, is_deleted="N", created_by=self._default_operator,
-            updated_by=self._default_operator) for index, value in enumerate(item["unloadTimes"], start=1))
+        ])
+        statements.extend(self._fixed_time_inserts(system_pk, item["unloadTimes"]))
         statements.append(insert(upstream_change_log).values(
             change_id=change_id, system_pk=system_pk, system_id=item["id"], change_type="UPDATE_SYSTEM",
             change_summary="update upstream system", before_json=json.dumps(current, ensure_ascii=False),
@@ -720,7 +796,6 @@ class UpstreamService(AuditActorMixin):
         normalized = str(status or "").strip()
         if normalized not in self._get_allowed_status_values():
             raise UpstreamValidationError([{"field": "status", "message": f"status is not allowed: {normalized}"}])
-        current = self.get_system_detail(system_id)
         operation_type = OPERATION_TYPE_DISABLE if normalized == "disabled" else OPERATION_TYPE_ENABLE
         with operation_log_service.audit(
             module_name="上游系统",
@@ -728,28 +803,27 @@ class UpstreamService(AuditActorMixin):
             operation_object=system_id,
             operation_desc=f"{operation_type}上游系统",
         ) as audit:
-            rows = self._fetch_rows_logged(
-                select(upstream_system.c.system_pk).where(
-                    upstream_system.c.system_id == str(system_id), upstream_system.c.is_deleted == "N"
-                ).limit(1), purpose="upstream status id lookup", method="patch_status")
-            if not rows:
-                raise UpstreamSystemNotFoundError(system_id)
-            system_pk = self._coerce_db_integer(rows[0]["system_pk"], "system_pk")
+            include_connection = public_field_class_visible(FIELD_CLASS_CONNECTION)
+            row = self._get_system_row(system_id, include_connection=include_connection, for_update=True)
+            current = self._detail_from_row(
+                row, include_connection=include_connection, include_person=public_field_class_visible(FIELD_CLASS_PERSON),
+                purpose="upstream detail unload times", method="patch_status",
+            )
+            system_pk = self._coerce_db_integer(row["system_pk"], "system_pk")
             item = {**current, "status": normalized}
             change_id = self._next_id(upstream_change_log, upstream_change_log.c.change_id)
-            self._execute([
-                update(upstream_system).where(upstream_system.c.system_pk == system_pk).values(
-                    status_code=normalized, updated_by=self._default_operator,
-                    updated_at=func.current_timestamp()),
-                update(data_source).where(data_source.c.source_code == str(system_id)).values(
-                    status_code=normalized, updated_by=self._default_operator,
-                    updated_at=func.current_timestamp()),
-                insert(upstream_change_log).values(
-                    change_id=change_id, system_pk=system_pk, system_id=str(system_id),
-                    change_type="UPDATE_STATUS", change_summary="update upstream status",
-                    before_json=json.dumps(current, ensure_ascii=False),
-                    after_json=json.dumps(item, ensure_ascii=False), operator_name=self._default_operator),
-            ])
+            changes = dict(status_code=normalized, updated_by=self._default_operator, updated_at=func.current_timestamp())
+            statements = [update(upstream_system).where(upstream_system.c.system_pk == system_pk).values(**changes)]
+            if row["data_source_id"] is not None:
+                source_id = self._coerce_db_integer(row["data_source_id"], "data_source_id")
+                statements.append(update(data_source).where(data_source.c.source_id == source_id).values(**changes))
+            statements.append(insert(upstream_change_log).values(
+                change_id=change_id, system_pk=system_pk, system_id=str(system_id),
+                change_type="UPDATE_STATUS", change_summary="update upstream status",
+                before_json=json.dumps(current, ensure_ascii=False),
+                after_json=json.dumps(item, ensure_ascii=False), operator_name=self._default_operator,
+            ))
+            self._execute(statements)
             audit.operation_object = item["id"]
             audit.before = current
             audit.after = item

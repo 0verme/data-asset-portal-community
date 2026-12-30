@@ -18,6 +18,9 @@ import React from "react";
 import { Icon } from "../ui.tsx";
 import { Button, IconButton, Input, Select, Textarea } from "../../ui/index.ts";
 import type { PublicUpstreamSystem } from "../../api/upstream.ts";
+import { canonicalTimes } from "../../data/unloadSchedule.ts";
+import { activeSchedule, scheduleDraft, type ScheduleDraft } from "./scheduleDraft.ts";
+import { UnloadScheduleEditor } from "./UnloadScheduleEditor.tsx";
 import type { MockUpstreamSystem } from "../../data/upstreamSystems.ts";
 import {
   normalizeBinaryStatusOptions,
@@ -78,13 +81,15 @@ export interface UpstreamEditorProps {
   onClearSaveError?: ((field?: string) => void) | undefined;
 }
 
+type EditorState = Omit<MockUpstreamSystem, "unloadInterval"> & { draft: ScheduleDraft };
+
 function createDefaultForm(
   initial: UpstreamEditorInitial,
   defaultDbType: string,
   defaultStatus: string,
   dbTypeOptions: readonly OptionInputItem[],
   deptOptions: readonly OptionInputItem[],
-): MockUpstreamSystem {
+): EditorState {
   return {
     upstreamSystemId: initial?.upstreamSystemId ?? 0,
     id: initial?.id ?? "",
@@ -97,7 +102,8 @@ function createDefaultForm(
     host: initial?.host ?? "",
     db: initial?.db ?? "",
     schema: initial?.schema ?? "",
-    unloadTimes: Array.isArray(initial?.unloadTimes)
+    draft: scheduleDraft(initial?.unloadInterval),
+    unloadTimes: initial?.unloadInterval ? [""] : Array.isArray(initial?.unloadTimes)
       ? [...initial.unloadTimes]
       : ["02:00"],
     status: initial?.status ?? defaultStatus,
@@ -143,15 +149,18 @@ export function UpstreamEditor({
   );
   const saveLockRef = React.useRef(false);
   const [saving, setSaving] = React.useState(false);
-  const [form, setForm] = React.useState<MockUpstreamSystem>(() => initialForm);
+  const [state, setForm] = React.useState(() => initialForm);
+  const { draft, ...fields } = state;
+  const schedule = activeSchedule(draft, fields.unloadTimes);
+  const form = { ...fields, ...schedule };
   const [touched, setTouched] = React.useState(false);
-  const initialSnapshotRef = React.useRef(JSON.stringify(form));
+  const initialSnapshotRef = React.useRef(JSON.stringify(state));
   const previousSaveErrorCountRef = React.useRef(saveFieldErrors.length);
-  const isDirty = initialSnapshotRef.current !== JSON.stringify(form);
+  const isDirty = initialSnapshotRef.current !== JSON.stringify(state);
   const sourceIdentity = `${mode}:${initial?.id || ''}`;
   const previousSourceIdentityRef = React.useRef(sourceIdentity);
   const previousInitialFormRef = React.useRef(initialForm);
-  const unloadTimes = Array.isArray(form.unloadTimes) ? form.unloadTimes : [];
+  const unloadTimes = fields.unloadTimes;
 
   React.useEffect(() => {
     // A list metadata response may add global options after detail has loaded.
@@ -168,7 +177,8 @@ export function UpstreamEditor({
     initialSnapshotRef.current = JSON.stringify(initialForm);
   }, [initialForm, sourceIdentity, isDirty]);
 
-  const clientErrors = touched ? validateUpstreamForm(form) : [];
+  const validation = validateUpstreamForm(form);
+  const clientErrors = touched ? validation : [];
   const fieldErrors = mergeUpstreamFieldErrors(clientErrors, saveFieldErrors);
   const getFieldError = (field: string): UpstreamFormError | undefined =>
     fieldErrors.find((item) => item.field === field);
@@ -214,9 +224,9 @@ export function UpstreamEditor({
     </>
   );
 
-  const setValue = <K extends keyof MockUpstreamSystem>(
+  const setValue = <K extends keyof EditorState>(
     key: K,
-    value: MockUpstreamSystem[K],
+    value: EditorState[K],
   ): void => {
     if (saveError || saveFieldErrors.length) onClearSaveError?.(key);
     setForm((previous) => ({ ...previous, [key]: value }));
@@ -258,7 +268,7 @@ export function UpstreamEditor({
           host: form.host.trim(),
           db: form.db.trim(),
           schema: form.schema.trim(),
-          unloadTimes: [...new Set(unloadTimes.map((item) => item.trim()))].sort(),
+          unloadTimes: canonicalTimes(form.unloadTimes),
           status: form.status,
           owner: form.owner.trim() || "未指定",
           dept: normalizeDictValue(deptOptions, form.dept),
@@ -479,81 +489,85 @@ export function UpstreamEditor({
         </div>
       </div>
 
-      <div className="form-card upstream-field" data-form-field="unloadTimes">
-        <div className="form-card-head">
-          <h3>
-            <Icon name="clock" size={14} />
-            {requiredLabel("unloadTimes")}
-          </h3>
-          <span className="form-card-meta">{t("editor.timeTotal", { total: unloadTimes.length })}</span>
-        </div>
-        <div className="time-rows">
-          {unloadTimes.map((item, index) => {
-            const timeError = getFieldError(`unloadTimes[${index}]`);
-            return (
-              <div
-                key={`${item}_${index}`}
-                className="time-row upstream-field"
-                data-form-field={`unloadTimes[${index}]`}
-              >
-                <span className="tr-idx">{index + 1}</span>
-                <div className="upstream-time-control">
-                  <TimeInput
-                    value={item}
-                    invalid={Boolean(timeError)}
-                    onChange={(event) => setTime(index, event.target.value)}
-                    aria-label={t("editor.time", { index: index + 1 })}
-                    data-form-control
-                    aria-required="true"
-                    aria-invalid={Boolean(timeError) || undefined}
-                    aria-describedby={
-                      timeError
-                        ? fieldErrorId(`unloadTimes[${index}]`)
-                        : undefined
-                    }
+      <UnloadScheduleEditor
+        draft={draft}
+        schedule={schedule}
+        errors={[...validation, ...saveFieldErrors]}
+        onChange={patch => {
+          onClearSaveError?.("unloadInterval");
+          if ("interval" in patch) onClearSaveError?.("unloadTimes");
+          setForm(previous => ({ ...previous, draft: { ...previous.draft, ...patch } }));
+        }}
+      >
+        <div className="upstream-field" data-form-field="unloadTimes">
+          <div className="time-rows">
+            {unloadTimes.map((item, index) => {
+              const timeError = getFieldError(`unloadTimes[${index}]`);
+              return (
+                <div
+                  key={index}
+                  className="time-row upstream-field"
+                  data-form-field={`unloadTimes[${index}]`}
+                >
+                  <span className="tr-idx">{index + 1}</span>
+                  <div className="upstream-time-control">
+                    <TimeInput
+                      value={item}
+                      invalid={Boolean(timeError)}
+                      onChange={(event) => setTime(index, event.target.value)}
+                      aria-label={t("editor.time", { index: index + 1 })}
+                      data-form-control
+                      aria-required="true"
+                      aria-invalid={Boolean(timeError) || undefined}
+                      aria-describedby={
+                        timeError
+                          ? fieldErrorId(`unloadTimes[${index}]`)
+                          : undefined
+                      }
+                    />
+                    {renderFieldError(`unloadTimes[${index}]`)}
+                  </div>
+                  <IconButton
+                    aria-label={t("editor.removeTime", { index: index + 1 })}
+                    className="icon-btn danger"
+                    disabled={unloadTimes.length === 1}
+                    icon={<Icon name="trash" size={14} />}
+                    onClick={() => {
+                      onClearSaveError?.("unloadTimes");
+                      setForm((previous) => ({
+                        ...previous,
+                        unloadTimes: previous.unloadTimes.filter(
+                          (_, current) => current !== index,
+                        ),
+                      }));
+                    }}
+                    size="sm"
+                    type="button"
+                    variant="danger"
                   />
-                  {renderFieldError(`unloadTimes[${index}]`)}
                 </div>
-                <IconButton
-                  aria-label={t("editor.removeTime", { index: index + 1 })}
-                  className="icon-btn danger"
-                  disabled={unloadTimes.length === 1}
-                  icon={<Icon name="trash" size={14} />}
-                  onClick={() => {
-                    onClearSaveError?.("unloadTimes");
-                    setForm((previous) => ({
-                      ...previous,
-                      unloadTimes: previous.unloadTimes.filter(
-                        (_, current) => current !== index,
-                      ),
-                    }));
-                  }}
-                  size="sm"
-                  type="button"
-                  variant="danger"
-                />
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
+          <Button
+            className="add-field"
+            size="sm"
+            type="button"
+            variant="tertiary"
+            onClick={() => {
+              onClearSaveError?.("unloadTimes");
+              setForm((previous) => ({
+                ...previous,
+                unloadTimes: [...previous.unloadTimes, "00:00"],
+              }));
+            }}
+          >
+            <Icon name="plus" size={14} />
+            {t("editor.addTime")}
+          </Button>
+          {renderFieldError("unloadTimes")}
         </div>
-        <Button
-          className="add-field"
-          size="sm"
-          type="button"
-          variant="tertiary"
-          onClick={() => {
-            onClearSaveError?.("unloadTimes");
-            setForm((previous) => ({
-              ...previous,
-              unloadTimes: [...previous.unloadTimes, "00:00"],
-            }));
-          }}
-        >
-          <Icon name="plus" size={14} />
-          {t("editor.addTime")}
-        </Button>
-        {renderFieldError("unloadTimes")}
-      </div>
+      </UnloadScheduleEditor>
 
       <FormActionBar
         note={

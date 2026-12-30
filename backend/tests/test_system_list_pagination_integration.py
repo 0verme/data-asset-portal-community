@@ -22,7 +22,9 @@ from backend.app.db.core import execute_statements_core, fetch_all_core, next_pk
 from backend.app.db.facade import (
     active_transaction_connection, clear_engine_cache, connect_with_profile, database_transaction, get_db_profile,
 )
-from backend.app.db.tables import operation_log, push_change_log, push_job, push_job_field, push_system, upstream_system
+from backend.app.db.tables import (
+    operation_log, push_change_log, push_job, push_job_field, push_system, upstream_system, upstream_unload_time,
+)
 from backend.app.migrations.schema import initialize
 from backend.app.services.common_code_service import common_code_service
 from backend.app.services.push_service import (
@@ -447,6 +449,73 @@ class _SystemPaginationContract:
         result = svc.get_assets_page(downstream_system_id=str(unsafe), view="summary")
         self.assertEqual((1, str(unsafe)), (result["total"], result["items"][0]["systemId"]))
 
+    def test_upstream_interval_is_stored_as_one_rule_and_switches_in_one_transaction(self):
+        code = f"{self.prefix}SCHEDULE"
+        base = dict(id=code, abbr="UP", name="Fixture", dbType="PostgreSQL",
+                    host="fixture.demo.invalid", status="enabled")
+        rule = dict(minutes=10, startTime="08:00", endTime="22:00")
+        with self.assertRaisesRegex(RuntimeError, "rollback interval sample"), database_transaction():
+            self.upstream._create_system(dict(base, unloadTimes=["01:15"]))
+            self.upstream._update_system(code, dict(base, unloadInterval=rule))
+            stored = fetch_all_core(self.profile, select(
+                upstream_system.c.unload_count, upstream_system.c.unload_interval_minutes,
+                upstream_system.c.unload_start_time, upstream_system.c.unload_end_time,
+            ).where(upstream_system.c.system_id == code))[1]
+            self.assertEqual([(84, 10, "08:00", "22:00")], [tuple(row) for row in stored])
+            _, legacy = self.upstream._update_system(code, dict(base, unloadTimes=[]))
+            self.assertEqual(rule, legacy["unloadInterval"])
+            self.upstream._update_system(code, dict(base, unloadInterval=None, unloadTimes=["01:00"]))
+            fixed = self.upstream._load_system_detail(code)
+            self.assertEqual((None, ["01:00"]), (fixed["unloadInterval"], fixed["unloadTimes"]))
+            raise RuntimeError("rollback interval sample")
+        self.assertEqual([], self.upstream.get_systems(keyword=code))
+
+    def test_concurrent_interval_switch_cannot_split_schedule_across_reads(self):
+        original = self.upstream._fetch_rows_logged
+        for index, read in enumerate(("detail", "page", "collection", "admin")):
+            pk, code = self.up_ids[index], self.up_codes[index]
+            rule = {"minutes": 5, "startTime": "00:03", "endTime": None}
+            execute_statements_core(self.profile, [
+                insert(upstream_unload_time).values(
+                    time_pk=next_pk(self.profile, upstream_unload_time, upstream_unload_time.c.time_pk),
+                    system_pk=pk, unload_time="01:15",
+                ),
+                update(upstream_system).where(upstream_system.c.system_pk == pk).values(unload_count=1, status_code="enabled"),
+            ])
+            switch = [
+                update(upstream_system).where(upstream_system.c.system_pk == pk).values(
+                    unload_interval_minutes=5, unload_start_time="00:03", unload_count=288, status_code="disabled",
+                ),
+                delete(upstream_unload_time).where(upstream_unload_time.c.system_pk == pk),
+            ]
+            commits = []
+
+            def interleave(*args, **kwargs):
+                rows = original(*args, **kwargs)
+                if kwargs["purpose"] in {"upstream system list", "upstream system detail"} and not commits:
+                    with ThreadPoolExecutor(max_workers=1) as executor:
+                        executor.submit(execute_statements_core, self.profile, switch).result(timeout=10)
+                    commits.append(True)
+                return rows
+
+            with self.subTest(read=read), patch.object(self.upstream, "_fetch_rows_logged", side_effect=interleave):
+                if read == "detail":
+                    item = self.upstream.get_system_detail(code)
+                elif read == "admin":
+                    item = self.upstream.get_system_admin_detail(code)
+                elif read == "page":
+                    item = self.upstream.get_system_page(keyword=code, page=1)["items"][0]
+                else:
+                    item = self.upstream.get_systems(keyword=code)[0]
+                self.assertEqual([True], commits)
+                self.assertEqual(code, item["id"])
+                # MySQL can retain the old, consistent snapshot under REPEATABLE READ.
+                self.assertIn(
+                    (item["status"], item["unloadInterval"], item["unloadTimes"]),
+                    [("disabled", rule, []), ("enabled", None, ["01:15"])],
+                )
+            self.assertEqual(rule, self.upstream.get_system_detail(code)["unloadInterval"])
+
     def test_upstream_real_filter_count_stable_pages_and_legacy(self):
         ids = []
         for page, count in ((1, 3), (2, 3), (3, 1), (4, 0)):
@@ -501,6 +570,12 @@ class _SystemPaginationContract:
                 self.executed_sql.clear()
                 result = fetch(page=1, page_size=1, **filters)
                 statements = [sql for sql, _, _ in self.executed_sql if table in sql]
+                if table == "p_upstream_system":
+                    # One joined schedule read for a fixed system, none for an
+                    # interval; the page and facet predicates still run once.
+                    schedules = [sql for sql in statements if "p_upstream_unload_time" in sql]
+                    self.assertEqual(int(result["items"][0]["unloadInterval"] is None), len(schedules))
+                    statements = [sql for sql in statements if sql not in schedules]
                 self.assertEqual(3 if table == "p_push_system" else 2, len(statements), statements)
                 self.assertEqual(1, len(result["items"]))
                 if table == "p_push_system":

@@ -12,8 +12,8 @@ const upstreamDetailPath = fileURLToPath(
 const upstreamEditorPath = fileURLToPath(
   new URL("./upstream/UpstreamEditor.tsx", import.meta.url),
 );
-const upstreamFormErrorsPath = fileURLToPath(
-  new URL("./upstream/upstreamFormErrors.ts", import.meta.url),
+const upstreamScheduleValidationPath = fileURLToPath(
+  new URL("../data/unloadSchedule.ts", import.meta.url),
 );
 const upstreamPartsPath = fileURLToPath(
   new URL("./upstream/UpstreamParts.tsx", import.meta.url),
@@ -43,15 +43,15 @@ test("upstream cards preserve detail and row actions", async () => {
 });
 
 test("upstream unload times use the shared time input", async () => {
-  const [source, formErrorsSource] = await Promise.all([
+  const [source, validationSource] = await Promise.all([
     readFile(upstreamEditorPath, "utf8"),
-    readFile(upstreamFormErrorsPath, "utf8"),
+    readFile(upstreamScheduleValidationPath, "utf8"),
   ]);
 
   assert.match(source, /<TimeInput/);
   assert.match(source, /unloadTimes\.map/);
   assert.match(source, /editor\.addTime/);
-  assert.match(formErrorsSource, /error\.noTimes/);
+  assert.match(validationSource, /error\.noTimes/);
 });
 
 test("upstream editor submits canonical dictionary values and normalizes edit values", async () => {
@@ -70,12 +70,14 @@ test("upstream detail renders one dynamic schedule stepper", async () => {
     readFile(upstreamStylesPath, "utf8"),
   ]);
 
-  assert.match(detailSource, /t\("schedule\.frequency", \{ total: unloadTimes\.length \}\)/);
-  assert.match(
-    detailSource,
-    /<ScheduleStepper times=\{unloadTimes\} muted=\{!enabled\} now=\{scheduleNow\} \/>/,
-  );
-  assert.match(detailSource, /schedule\.empty/);
+  assert.match(detailSource, /<ScheduleCard [^>]*times=\{system\.unloadTimes\} interval=\{system\.unloadInterval\} enabled=\{enabled\}/);
+  assert.match(partsSource, /t\("schedule\.frequency", \{ total: plan\.total \}\)/);
+  assert.match(partsSource, /intervalSummary\(t, interval\)/);
+  assert.match(partsSource, /scheduleTimeline\(plan, now, enabled\)/);
+  assert.match(partsSource, /<ScheduleStepper steps=\{steps\}/);
+  assert.match(partsSource, /<HourlySchedule plan=\{plan\}/);
+  assert.match(partsSource, /schedule\.empty/);
+  assert.doesNotMatch(partsSource, /✓|completed/);
   assert.doesNotMatch(
     detailSource,
     /ScheduleTimeline|time-chip|sched-hours|next-pill/,
@@ -83,7 +85,7 @@ test("upstream detail renders one dynamic schedule stepper", async () => {
   assert.match(partsSource, /steps\.map\(\(step, index\) =>/);
   assert.match(partsSource, /schedule-step-\$\{step\.status\}/);
   assert.match(styles, /\.schedule-stepper-scroll[\s\S]*overflow-x: auto/);
-  assert.match(styles, /\.schedule-step-(?:completed|next|pending)/);
+  assert.match(styles, /\.schedule-step-(?:reached|next|pending)/);
   assert.doesNotMatch(styles, /\.sched-(?:track|hours|mark)|\.sm-(?:flag|dot)/);
 });
 

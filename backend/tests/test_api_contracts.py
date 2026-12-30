@@ -108,6 +108,22 @@ class ApiContractTests(unittest.TestCase):
             UpstreamDataResponse.model_validate({"data": response.data}).data.id,
         )
 
+    def test_upstream_interval_schema_and_explicit_clear_survive_request_serialization(self):
+        schema = self.app.openapi()["components"]["schemas"]["UpstreamSystemRequest"]
+        choices = schema["properties"]["unloadInterval"]["anyOf"]
+        rule = next(choice for choice in choices if choice["type"] == "object")
+        self.assertEqual({"minutes", "startTime"}, set(rule["required"]))
+        self.assertFalse(rule["additionalProperties"])
+        self.assertEqual("integer", rule["properties"]["minutes"]["type"])
+        self.assertIn({"type": "null"}, choices)
+        for schedule in (
+            {"unloadTimes": []},
+            {"unloadTimes": ["01:00"], "unloadInterval": None},
+            {"unloadInterval": {"minutes": 5, "startTime": "00:03"}},
+        ):
+            request = UpstreamSystemRequest.model_validate(schedule)
+            self.assertEqual(schedule, request.model_dump(by_alias=True, exclude_unset=True))
+
     def test_native_upstream_route_passes_canonical_payload_to_service(self):
         upstream_service = MagicMock()
         upstream_service.create_system.return_value = {

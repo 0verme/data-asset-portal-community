@@ -34,7 +34,11 @@ test("retail demo keeps root records database-backed instead of hardcoding busin
     assert.equal(item.upstreamSystemId, item.sourceSystemId);
     assert.ok(item.systemCode);
   });
-  assert.equal(UPSTREAM_SYSTEMS.length, 8);
+  assert.equal(UPSTREAM_SYSTEMS.length, 9);
+  assert.equal(UPSTREAM_SYSTEMS.filter(item => !item.unloadInterval && item.unloadTimes.length).length, 8);
+  const events = UPSTREAM_SYSTEMS.find(item => item.id === "up_stock_events");
+  assert.deepEqual(events?.unloadInterval, { minutes: 5, startTime: "00:00", endTime: null });
+  assert.deepEqual(events?.unloadTimes, []);
   assert.equal(PUSH_SYSTEMS.length, 6);
   assert.equal(REPORTS.length, 8);
   assert.equal(API_ASSETS.length, 10);

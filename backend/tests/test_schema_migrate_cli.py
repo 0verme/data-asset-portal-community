@@ -175,6 +175,57 @@ class SchemaMigrateCliContractTests(unittest.TestCase):
                 demo_departments,
             )
 
+    def test_upstream_interval_upgrade_preserves_fixed_times_and_resumes_after_partial_ddl(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        database = root / "upstream.sqlite"
+        config = root / "database.yaml"
+        config.write_text(f"profiles:\n  test:\n    type: sqlite\n    database: {database.as_posix()}\n")
+        options = ["--profile", "test", "--config", str(config)]
+        previous = "0033_ai_credentials"
+        profile = {"type": "sqlite", "database": str(database)}
+        with closing(connect(profile)) as db:
+            initialize(db, profile, "sqlite", initial_revision=previous)
+            db.executescript("""
+                ALTER TABLE dwp.p_upstream_system DROP COLUMN unload_interval_minutes;
+                ALTER TABLE dwp.p_upstream_system DROP COLUMN unload_start_time;
+                ALTER TABLE dwp.p_upstream_system DROP COLUMN unload_end_time;
+                INSERT INTO dwp.p_upstream_system
+                    (system_pk, system_id, system_abbr, system_name, db_type, host_name, unload_count)
+                    VALUES (7, 'old', 'OLD', 'Old', 'PostgreSQL', 'fixture.invalid', 3);
+                INSERT INTO dwp.p_upstream_unload_time (time_pk, system_pk, unload_time) VALUES
+                    (1, 7, '00:15'), (2, 7, '00:30'), (3, 7, '00:45');
+            """)
+        for command in ("plan", "apply", "apply", "verify"):
+            result = _run_cli([command, *options])
+            self.assertEqual(0, result.returncode, result.stderr)
+        with closing(sqlite3.connect(database)) as db:
+            self.assertEqual((None, None, None, 3), db.execute(
+                "SELECT unload_interval_minutes, unload_start_time, unload_end_time, unload_count "
+                "FROM p_upstream_system"
+            ).fetchone())
+            # Existing fixed-time readers keep their original join after the forward upgrade.
+            self.assertEqual([("old", "00:15"), ("old", "00:30"), ("old", "00:45")], db.execute(
+                "SELECT s.system_id, t.unload_time FROM p_upstream_system s "
+                "JOIN p_upstream_unload_time t ON s.system_pk=t.system_pk ORDER BY t.unload_time"
+            ).fetchall())
+            db.executescript("""
+                UPDATE alembic_version SET version_num = '0033_ai_credentials';
+                ALTER TABLE p_upstream_system DROP COLUMN unload_interval_minutes;
+                ALTER TABLE p_upstream_system DROP COLUMN unload_end_time;
+                ALTER TABLE p_upstream_system ADD COLUMN unload_end_time TEXT NOT NULL DEFAULT '22:00';
+            """)
+        failed = _run_cli(["apply", *options])
+        self.assertNotEqual(0, failed.returncode)
+        self.assertIn("Incompatible p_upstream_system.unload_end_time", failed.stderr)
+        with closing(sqlite3.connect(database)) as db:
+            self.assertEqual((previous,), db.execute("SELECT version_num FROM alembic_version").fetchone())
+            columns = {row[1] for row in db.execute("PRAGMA table_info(p_upstream_system)")}
+            self.assertNotIn("unload_interval_minutes", columns)
+            db.execute("ALTER TABLE p_upstream_system DROP COLUMN unload_end_time")
+        for command in ("apply", "verify"):
+            result = _run_cli([command, *options])
+            self.assertEqual(0, result.returncode, result.stderr)
+
     def test_ai_credentials_upgrade_starts_empty_and_preserves_opaque_values_on_retry(self):
         with tempfile.TemporaryDirectory() as directory:
             database = Path(directory) / "credentials.sqlite"
@@ -258,7 +309,7 @@ class SchemaMigrateCliContractTests(unittest.TestCase):
                 result = _run_cli([command, *options])
                 self.assertEqual(0, result.returncode, result.stderr)
             with closing(sqlite3.connect(database)) as db:
-                self.assertEqual(("0033_ai_credentials",), db.execute(
+                self.assertEqual(("0034_upstream_interval",), db.execute(
                     "SELECT version_num FROM alembic_version"
                 ).fetchone())
                 self.assertEqual([(3,), (0,)], db.execute(

@@ -65,7 +65,7 @@ PUBLIC_FRONTEND_FILES = (
 
 MINIMUM_COUNTS = {
     "systems.json": 8,
-    "data_sources.json": 8,
+    "data_sources.json": 9,
     "assets.json": 30,
     "fields.json": 150,
     "roots.json": 40,
