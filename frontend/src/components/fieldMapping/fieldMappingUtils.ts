@@ -1,5 +1,6 @@
 export interface FieldMappingRoute {
   sourceSystemId?: string | number | null | undefined;
+  sourceSystemPk?: string | undefined;
   upstreamSystemId?: string | number | null | undefined;
   sourceTable?: string | null | undefined;
   dwfTable?: string | null | undefined;
@@ -77,10 +78,16 @@ export function getSourceSystemId(system: unknown): string | number | "" {
   );
 }
 
+// A negative PK would be interpreted as a legacy technical ID on the old parameter.
+export function mappingSourceRoute(pk: unknown) {
+  const id = String(pk ?? "");
+  return /^-\d+$/.test(id) ? { sourceSystemPk: id, sourceSystemId: "" } : { sourceSystemPk: "", sourceSystemId: id };
+}
+
 export function getRouteSourceSystemId(
   route: FieldMappingRoute | null | undefined,
 ): string {
-  return String(route?.sourceSystemId ?? "").trim() || String(route?.upstreamSystemId ?? "").trim();
+  return route?.sourceSystemPk?.trim() || String(route?.sourceSystemId ?? "").trim() || String(route?.upstreamSystemId ?? "").trim();
 }
 
 export function formatSystemLabel(system: unknown, code?: unknown): string {
@@ -123,7 +130,8 @@ export function buildFieldMappingRequestFilters(
 ): Partial<FieldMappingFilters> {
   const { srcSystem: _legacySourceSystemName, ...rest } = filters || {};
   const routeOwnsSourceSystem = Boolean(route && (
-    Object.prototype.hasOwnProperty.call(route, "sourceSystemId")
+    Object.prototype.hasOwnProperty.call(route, "sourceSystemPk")
+    || Object.prototype.hasOwnProperty.call(route, "sourceSystemId")
     || Object.prototype.hasOwnProperty.call(route, "upstreamSystemId")
   ));
   return {

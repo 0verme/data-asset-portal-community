@@ -295,11 +295,13 @@ export function parseInitialLocation(): LocationSnapshot {
   }
   if (top === "field-mapping" && segments.length > 1) return notFound;
   if (top === "field-mapping") {
+    const sourceSystemPk = searchParams.get("sourceSystemPk")?.trim();
     return {
       ...base,
       module: "mapping",
       mappingRoute: {
         tab: searchParams.get("tab") === "field" ? "field" : "table",
+        ...(sourceSystemPk ? { sourceSystemPk } : {}),
         // sourceSystemId is canonical; old upstreamSystemId URLs are read
         // and normalized without changing the underlying identity.
         sourceSystemId: searchParams.get("sourceSystemId")?.trim()
@@ -621,7 +623,8 @@ export function buildNavigationLocation({
 
   if (module === "mapping") {
     const sourceSystemId = mappingRoute.sourceSystemId?.trim() || mappingRoute.upstreamSystemId?.trim();
-    if (sourceSystemId) params.set("sourceSystemId", sourceSystemId);
+    if (mappingRoute.sourceSystemPk?.trim()) params.set("sourceSystemPk", mappingRoute.sourceSystemPk.trim());
+    else if (sourceSystemId) params.set("sourceSystemId", sourceSystemId);
     if (mappingRoute.sourceTable) params.set("sourceTable", mappingRoute.sourceTable);
     if (mappingRoute.dwfTable) params.set("dwfTable", mappingRoute.dwfTable);
     if (String(mappingRoute.tablePk ?? "").trim()) params.set("tablePk", String(mappingRoute.tablePk));

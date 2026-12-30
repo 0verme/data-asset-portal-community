@@ -213,6 +213,7 @@ function enrichRow(row: Partial<FieldMappingRow> & Record<string, unknown>): Enr
 }
 
 export interface FieldMappingQueryParams {
+  sourceSystemPk?: string | undefined;
   keyword?: string | undefined;
   sourceSystemId?: string | number | undefined;
   upstreamSystemId?: string | number | undefined;
@@ -236,7 +237,8 @@ export function filterFieldMappingRows(
   params: FieldMappingQueryParams = {},
 ): EnrichedFieldMappingRow[] {
   const keyword = String(params.keyword || '').trim().toLowerCase();
-  const sourceSystemId = String(params.sourceSystemId ?? '').trim() || String(params.upstreamSystemId ?? '').trim();
+  const sourceSystemId = params.sourceSystemPk?.trim() || String(params.sourceSystemId ?? '').trim()
+    || String(params.upstreamSystemId ?? '').trim();
   const tablePk = String(params.tablePk ?? '').trim();
   const srcSystem = String(params.srcSystem || '').trim();
   const srcTable = String(params.srcTable || '').trim().toLowerCase();
@@ -246,7 +248,9 @@ export function filterFieldMappingRows(
   const targetField = String(params.targetField || '').trim().toLowerCase();
 
   return rows.filter((row) => {
-    if (sourceSystemId && String(row.sourceSystemId ?? row.upstreamSystemId ?? '') !== sourceSystemId) return false;
+    const id = row.sourceSystemId ?? row.upstreamSystemId ?? '';
+    if (params.sourceSystemPk?.trim() ? !matchesMappingSource(sourceSystemId, id, true)
+      : sourceSystemId && String(id) !== sourceSystemId) return false;
     if (tablePk && String(row.tablePk ?? '') !== tablePk) return false;
     if (srcSystem && row.srcSystem !== srcSystem) return false;
     if (srcTable && !includesValue(row.srcTable, srcTable)) return false;
@@ -470,22 +474,29 @@ export interface FieldMappingSourceSystemOption {
 
 function isSourceId(value: unknown): value is string | number {
   if (value === 0 || value === '0') return true;
+  if (typeof value === 'number') return Number.isSafeInteger(value);
+  if (typeof value === 'string' && /^-[1-9]\d{0,18}$/.test(value)) {
+    return value.length < 20 || value.slice(1) <= '9223372036854775808';
+  }
   const id = positiveCatalogId(value);
   return id !== null && String(id) === String(value);
 }
 
-export function matchesMappingSource(source: string, id: unknown): boolean {
+export function matchesMappingSource(source: string, id: unknown, explicitPk = false): boolean {
   // Legacy technical identifiers are resolved on the server. Decimal keys can
   // be zero-padded in the URL and must never be compared as floating point.
-  if (!/^\p{Decimal_Number}+$/u.test(source)) return true;
-  const decimal = source.replace(/[^\d]/gu, digit => {
+  const negative = explicitPk && source.startsWith('-');
+  const raw = negative ? source.slice(1) : source;
+  if (!/^\p{Decimal_Number}+$/u.test(raw)) return !explicitPk;
+  const decimal = raw.replace(/[^\d]/gu, digit => {
     // Decimal digits come in contiguous sets of ten, sometimes adjacent.
     const code = digit.codePointAt(0)!;
     let start = code;
     while (/\p{Decimal_Number}/u.test(String.fromCodePoint(start - 1))) start--;
     return String((code - start) % 10);
   });
-  return decimal.replace(/^0+(?=\d)/, '') === String(id);
+  const key = decimal.replace(/^0+(?=\d)/, '');
+  return (negative && key !== '0' ? '-' + key : key) === String(id);
 }
 
 function validSourceOption(item: unknown): item is FieldMappingSourceSystemOption {
@@ -497,7 +508,7 @@ function validSourceOption(item: unknown): item is FieldMappingSourceSystemOptio
 }
 
 export async function getFieldMappingSourceSystems(
-  params: { page: number; pageSize: number; keyword?: string; sourceSystemId?: string },
+  params: { page: number; pageSize: number; keyword?: string; sourceSystemId?: string; sourceSystemPk?: string },
   signal?: AbortSignal,
 ): Promise<PagedFieldMappingResult<FieldMappingSourceSystemOption>> {
   if (API_MODE === 'remote') {
@@ -511,20 +522,23 @@ export async function getFieldMappingSourceSystems(
         || !items.every(validSourceOption) || new Set(items.map(row => String(row.id))).size !== items.length) {
       throw new FieldMappingResponseError('page');
     }
-    const target = params.sourceSystemId;
+    const target = params.sourceSystemPk || params.sourceSystemId;
     if (target && (total > 1
-        || items.some(item => !matchesMappingSource(target, item.sourceSystemId)))) {
+        || items.some(item => !matchesMappingSource(target, item.sourceSystemId, !!params.sourceSystemPk)))) {
       throw new FieldMappingResponseError('page');
     }
     return { items, total, page, pageSize };
   }
 
-  const { page, pageSize, sourceSystemId } = params;
+  const { page, pageSize } = params;
+  const sourceSystemId = params.sourceSystemPk || params.sourceSystemId;
   const keyword = params.keyword?.trim().toLowerCase();
   const sources = new Map<string, FieldMappingSourceSystemOption>();
   for (const row of FIELD_MAPPING_ROWS) {
     const id = row.sourceSystemId ?? row.upstreamSystemId;
-    if (id == null || sources.has(String(id)) || (sourceSystemId && String(id) !== sourceSystemId)) continue;
+    if (id == null || sources.has(String(id))) continue;
+    if (params.sourceSystemPk ? !matchesMappingSource(params.sourceSystemPk, id, true)
+      : sourceSystemId && String(id) !== sourceSystemId) continue;
     const name = row.srcSystem;
     const systemCode = row.systemCode || '';
     if (keyword && !(name.trim() + ' ' + systemCode.trim()).toLowerCase().includes(keyword)) continue;

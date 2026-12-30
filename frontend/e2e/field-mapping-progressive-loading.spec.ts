@@ -307,6 +307,11 @@ test("mapping navigation isolates in-flight list and readiness across a signed-o
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
   let signedIn = true;
+  const finished: string[] = [];
+  page.on("requestfinished", request => {
+    const kind = new URL(request.url()).pathname.match(/\/field-mappings\/(tables|stats)$/)?.[1];
+    if (kind) finished.push(kind);
+  });
   const requests = await installApiFixtures(page, {
     onStats: async route => {
       const total = signedIn ? 123 : 9;
@@ -332,6 +337,10 @@ test("mapping navigation isolates in-flight list and readiness across a signed-o
   } finally {
     release();
   }
+  await expect.poll(() => [...finished].sort()).toEqual(["stats", "stats", "tables", "tables"]);
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  await expect(page.locator(".module-readiness[data-module=mapping]")).toContainText("9 / 9");
+  await expect(page.getByText("AFTER_LOGOUT", { exact: true })).toBeAttached();
   await expect(page.locator(".module-readiness[data-module=mapping]")).not.toContainText("123 / 123");
   await expect(page.getByText("BEFORE_LOGOUT", { exact: true })).toHaveCount(0);
 });
@@ -361,6 +370,9 @@ test("mapping navigation keeps one global snapshot and the exact source across l
   };
   const requests = await installApiFixtures(page, {
     onFields: async (route, url) => {
+      if (url.searchParams.get("srcField") === "MISSING") {
+        return route.fulfill({ json: { items: [], total: 0, page: 1, pageSize: 50 } });
+      }
       const id = url.searchParams.get("sourceSystemId");
       const row = { ...fieldRow, sourceSystemId: id, upstreamSystemId: id,
         srcSystem: id === "0" ? "Zero updated" : "Wide", systemCode: id === "0" ? "Z" : "W" };
@@ -409,6 +421,10 @@ test("mapping navigation keeps one global snapshot and the exact source across l
   expect(requests.fields.map(url => [url.searchParams.get("sourceSystemId"), url.searchParams.get("tablePk")]))
     .toEqual([[wide, "pk-TARGET"], ["0", null]]);
   expect(requests.fields[1]?.searchParams.get("srcTable")).toBe("TARGET");
+  await page.getByLabel("源字段名").fill("MISSING");
+  await page.getByRole("button", { name: "查询", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "暂无匹配记录" })).toBeVisible();
+  await expect(page.locator(".fm-context-title")).toContainText("Zero updated · Z");
   expect(sources.map(url => url.searchParams.get("view"))).toEqual(["options"]);
   expect(standalone).toBe(0);
 });

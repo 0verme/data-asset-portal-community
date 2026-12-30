@@ -14,6 +14,7 @@
 
 import { Trans, useTranslation } from "react-i18next";
 import type { PublicUpstreamSystem } from "../../api/upstream.ts";
+import { mappingSourceRoute } from "../fieldMapping/fieldMappingUtils.ts";
 import type { MappingRoute } from "../../routing/types.ts";
 import { CardGridView, EmptyState, RowActions, StatusBadge, ViewModeSwitcher, WideTableScroll } from "../common/index.ts";
 import type { ViewMode } from "../common/ViewModeSwitcher.tsx";
@@ -171,7 +172,7 @@ export function UpstreamList({
                     key: "view-tables",
                     label: t("list.tables"),
                     icon: "link",
-                    onClick: () => onViewTables?.({ sourceSystemId: String(item.upstreamSystemId ?? ""), tab: "table" }),
+                    onClick: () => onViewTables?.({ ...mappingSourceRoute(item.upstreamSystemId), tab: "table" }),
                   },
                 ]}
                 toggle={canEdit ? {
@@ -237,7 +238,7 @@ export function UpstreamList({
                             key: "view-tables",
                             label: t("list.tables"),
                             icon: "link",
-                            onClick: () => onViewTables?.({ sourceSystemId: String(item.upstreamSystemId ?? ""), tab: "table" }),
+                            onClick: () => onViewTables?.({ ...mappingSourceRoute(item.upstreamSystemId), tab: "table" }),
                           },
                         ]}
                         toggle={canEdit ? {

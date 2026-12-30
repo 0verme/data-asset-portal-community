@@ -175,6 +175,7 @@ def _register_field_mapping_routes(app: FastAPI, service: Any) -> None:
         data_source_id: str | None = Query(default=None, alias="dataSourceId"),
         upstream_system_id: str | None = Query(default=None, alias="upstreamSystemId"),
         source_system_id: str | None = Query(default=None, alias="sourceSystemId"),
+        source_system_pk: str | None = Query(default=None, alias="sourceSystemPk"),
         source_system_id_snake: str | None = Query(
             default=None, alias="source_system_id"
         ),
@@ -190,7 +191,7 @@ def _register_field_mapping_routes(app: FastAPI, service: Any) -> None:
         sort_key: str | None = Query(default=None, alias="sortKey"),
         sort_direction: str | None = Query(default=None, alias="sortDirection"),
     ) -> dict[str, str | None]:
-        return build_params(
+        params = build_params(
             keyword,
             data_source_id,
             upstream_system_id,
@@ -208,6 +209,9 @@ def _register_field_mapping_routes(app: FastAPI, service: Any) -> None:
             sort_key,
             sort_direction,
         )
+        if source_system_pk is not None:
+            params["sourceSystemPk"] = source_system_pk
+        return params
 
     @router.post("/import", response_model=None)
     def import_field_mappings(
@@ -228,6 +232,7 @@ def _register_field_mapping_routes(app: FastAPI, service: Any) -> None:
         page: str | None = Query(default=None),
         page_size: str | None = Query(default=None, alias="pageSize"),
         source_id: str | None = Query(default=None, alias="sourceSystemId"),
+        source_pk: str | None = Query(default=None, alias="sourceSystemPk"),
         source_id_snake: str | None = Query(default=None, alias="source_system_id"),
         upstream_id: str | None = Query(default=None, alias="upstreamSystemId"),
         current_service: Any = Depends(get_service),
@@ -239,7 +244,7 @@ def _register_field_mapping_routes(app: FastAPI, service: Any) -> None:
                 profile = profile_for_request(context, authorization)
                 params = {
                     "keyword": keyword, "page": page, "pageSize": page_size,
-                    "sourceSystemId": source_id, "source_system_id": source_id_snake,
+                    "sourceSystemPk": source_pk, "sourceSystemId": source_id, "source_system_id": source_id_snake,
                     "upstreamSystemId": upstream_id,
                 }
                 result = current_service.get_source_options(params, profile=profile)

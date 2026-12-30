@@ -42,6 +42,18 @@ def _identifier(column, raw):
 
 
 def _upstream_filter(params):
+    # A historical signed BIGINT can look exactly like a legacy technical
+    # identifier. Explicit PK lookup must never fall through to another scope.
+    raw_pk = params.get("sourceSystemPk")
+    signed = "" if raw_pk is None else str(raw_pk).strip()
+    if signed:
+        if not signed.removeprefix("-").isdecimal():
+            return false()
+        try:
+            key = int(signed)
+        except ValueError:
+            return false()
+        return _U.system_pk == literal(key, BigInteger()) if -(2**63) <= key < 2**63 else false()
     # Old links can carry the technical system_id, including hyphens.
     for key in ("sourceSystemId", "source_system_id", "upstreamSystemId"):
         raw = params.get(key)

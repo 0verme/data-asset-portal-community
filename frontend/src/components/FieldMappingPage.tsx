@@ -68,6 +68,7 @@ import {
   isLinkedRoute,
   formatSystemLabel,
   getRouteSourceSystemId,
+  mappingSourceRoute,
   isTransformRule,
   sortMarker,
   type FieldMappingFilters as FieldMappingFilterState,
@@ -306,28 +307,34 @@ function sortMappingRows<T extends MappingRow>(rows: readonly T[], sort: FieldMa
   return nextRows;
 }
 
-function useSourceLabel(source: string, current: string, loading: boolean) {
-  const [lookup, setLookup] = useState<{ id: string; label: string | null } | null>(null);
-  // A linked table normally supplies the label. If other filters leave it
-  // empty, resolve just the source in the URL, including a technical ID.
-  const missing = !current && !loading && source !== "" && lookup?.id !== source;
+function useSourceLabel(source: string, explicitPk: boolean, row: string, selected: string, loading: boolean) {
+  const [lookup, setLookup] = useState<{ key: string; label: string | null } | null>(null);
+  const key = JSON.stringify([source, explicitPk]);
+  const resolved = lookup?.key === key ? lookup.label : undefined;
+  // Keep the latest observed name if later filters leave this source empty.
+  const label = row || resolved || selected;
+  const missing = !label && !loading && source !== "" && resolved === undefined;
   useEffect(() => {
+    if (row && source && row !== resolved) {
+      setLookup({ key, label: row });
+      return;
+    }
     if (!missing) return;
     const controller = new AbortController();
     const { signal } = controller;
-    void getFieldMappingSourceSystems({ page: 1, pageSize: 1, sourceSystemId: source }, signal)
+    const target = explicitPk ? { sourceSystemPk: source } : { sourceSystemId: source };
+    void getFieldMappingSourceSystems({ page: 1, pageSize: 1, ...target }, signal)
       .then(({ items }) => {
-        if (!signal.aborted) setLookup({ id: source, label: formatSystemLabel(items[0]) });
+        if (!signal.aborted) setLookup({ key, label: formatSystemLabel(items[0]) });
       })
       .catch(() => {
-        if (!signal.aborted) setLookup({ id: source, label: null });
+        if (!signal.aborted) setLookup({ key, label: null });
       });
     return () => controller.abort();
-  }, [missing, source]);
-  const resolved = lookup?.id === source ? lookup.label : undefined;
+  }, [missing, source, explicitPk, key, row, resolved]);
   return {
-    label: source ? current || resolved : "",
-    failed: !current && resolved === null,
+    label: source ? label : "",
+    failed: !label && resolved === null,
     retry: () => setLookup(null),
   };
 }
@@ -365,12 +372,13 @@ export function FieldMappingPage({
   const routeFilters = useMemo(
     () => ({
       sourceSystemId: route.sourceSystemId,
+      sourceSystemPk: route.sourceSystemPk,
       upstreamSystemId: route.upstreamSystemId,
       sourceTable: route.sourceTable,
       dwfTable: route.dwfTable,
       tablePk: route.tablePk,
     }),
-    [route.sourceSystemId, route.upstreamSystemId, route.sourceTable, route.dwfTable, route.tablePk],
+    [route.sourceSystemId, route.sourceSystemPk, route.upstreamSystemId, route.sourceTable, route.dwfTable, route.tablePk],
   );
   const tab: MappingTab = route.tab === "field" ? "field" : "table";
   const initialFilters = isLinkedRoute(routeFilters)
@@ -430,10 +438,12 @@ export function FieldMappingPage({
   const baseParams = useMemo<FieldMappingQueryParams>(
     () => ({
       ...requestFilters,
-      sourceSystemId: requestFilters.sourceSystemId ?? "",
+      ...(route.sourceSystemPk
+        ? { sourceSystemPk: route.sourceSystemPk, sourceSystemId: "" }
+        : { sourceSystemId: requestFilters.sourceSystemId ?? "" }),
       keyword: keyword || "",
     }),
-    [requestFilters, keyword],
+    [requestFilters, route.sourceSystemPk, keyword],
   );
   const fieldSortKey = tab === "field" ? fieldOrder.key : "";
   const fieldSortDirection = tab === "field" ? fieldOrder.direction : "";
@@ -584,12 +594,14 @@ export function FieldMappingPage({
   const fieldPageRows = tab === "field" && listIsCurrent ? sortedFieldRows : [];
   const tablePageRows = tab === "table" && listIsCurrent ? sortedTableRows : [];
   const firstRow = fieldPageRows[0] ?? tablePageRows[0];
-  const rowLabel = firstRow && matchesMappingSource(routeSourceSystemId, firstRow.sourceSystemId ?? firstRow.upstreamSystemId)
-    ? formatSystemLabel(firstRow) : "";
+  const explicitPk = !!route.sourceSystemPk;
+  const rowMatches = firstRow && matchesMappingSource(
+    routeSourceSystemId, firstRow.sourceSystemId ?? firstRow.upstreamSystemId, explicitPk,
+  );
+  const selected = selectedSource?.id === routeSourceSystemId && (explicitPk || !routeSourceSystemId.startsWith("-"));
   const currentSource = useSourceLabel(
-    routeSourceSystemId,
-    rowLabel || (selectedSource?.id === routeSourceSystemId ? selectedSource.label : ""),
-    currentListLoading,
+    routeSourceSystemId, explicitPk, rowMatches ? formatSystemLabel(firstRow) : "",
+    selected ? selectedSource.label : "", currentListLoading,
   );
 
   const tableColumns: TableColumn[] = [
@@ -675,7 +687,9 @@ export function FieldMappingPage({
   const handleViewFieldMapping = (row: FieldMappingTableSummary) => {
     setRoute({
       tab: "field",
-      sourceSystemId: routeSourceSystemId || String(row.sourceSystemId ?? row.upstreamSystemId ?? ""),
+      ...(routeSourceSystemId && !explicitPk
+        ? { sourceSystemId: routeSourceSystemId }
+        : mappingSourceRoute(routeSourceSystemId || (row.sourceSystemId ?? row.upstreamSystemId))),
       sourceTable: row.srcTable || "",
       dwfTable: row.targetTable || "",
       tablePk: row.tablePk ?? "",
@@ -825,7 +839,7 @@ export function FieldMappingPage({
               {t("context.back")}
             </Button>}
             <Button className="btn" variant="secondary" type="button" onClick={linkedView ? handleClearLinkedFilters
-              : () => setRoute(current => ({ ...current, sourceSystemId: "", upstreamSystemId: "" }))}>
+              : () => setRoute(current => ({ ...current, sourceSystemId: "", sourceSystemPk: "", upstreamSystemId: "" }))}>
               <Icon name="close" size={14} />
               {linkedView ? t("context.clear") : t("context.clearSource")}
             </Button>

@@ -7,7 +7,7 @@ import type { MappingRoute } from "../../routing/types.ts";
 import { Button, IconButton, Input } from "../../ui/index.ts";
 import { Icon } from "../ui.tsx";
 import { mappingErrorMessage } from "../fieldMapping/mappingErrorMessage.ts";
-import { formatSystemLabel, getRouteSourceSystemId } from "../fieldMapping/fieldMappingUtils.ts";
+import { formatSystemLabel, getRouteSourceSystemId, mappingSourceRoute } from "../fieldMapping/fieldMappingUtils.ts";
 
 interface MappingSidebarProps {
   catalogAccessReady: boolean;
@@ -33,12 +33,13 @@ export function MappingSidebar({ catalogAccessReady, route, setRoute, onSelect }
   const selectSourceSystem = (sourceSystemId: string, label = "") => {
     onSelect(sourceSystemId, label);
     setRoute((current) => {
-      const currentSourceSystemId = getRouteSourceSystemId(current);
+      const selected = mappingSourceRoute(sourceSystemId);
       const hasRouteTableFilter = Boolean(current.sourceTable || current.dwfTable || String(current.tablePk ?? ""));
-      if (currentSourceSystemId === sourceSystemId && !hasRouteTableFilter) return current;
+      if (getRouteSourceSystemId(current) === sourceSystemId
+          && (current.sourceSystemPk ?? "") === selected.sourceSystemPk && !hasRouteTableFilter) return current;
       return {
         ...current,
-        sourceSystemId,
+        ...selected,
         upstreamSystemId: "",
         // A table-detail deep link is narrower than the navigator selection.
         // Keep the visible table-name conditions in the query form, but remove
@@ -112,7 +113,8 @@ export function MappingSidebar({ catalogAccessReady, route, setRoute, onSelect }
               const code = system.systemCode?.trim();
               const name = system.name.trim() || code;
               const label = formatSystemLabel(system);
-              const selected = selectedSourceSystemId === sourceSystemId;
+              const selected = selectedSourceSystemId === sourceSystemId
+                && (!sourceSystemId.startsWith("-") || !!route.sourceSystemPk);
               return (
                 <button
                   key={sourceSystemId}

@@ -251,6 +251,12 @@ test("source lookup keeps padded decimal IDs exact and delegates technical alias
   assert.ok(matchesMappingSource("００٢٧", 27));
   assert.ok(matchesMappingSource("𝟎𝟐𝟕", 27));
   assert.ok(matchesMappingSource("legacy-source", 27));
+  const signed = "-9223372036854775808";
+  const rows = [{ sourceSystemId: signed }, { sourceSystemId: 1 }];
+  assert.deepEqual(filterFieldMappingRows(rows, { sourceSystemPk: signed, sourceSystemId: 1 }), [rows[0]]);
+  assert.deepEqual(filterFieldMappingRows(rows, { sourceSystemPk: "not-a-number" }), []);
+  assert.ok(matchesMappingSource("-２７", -27, true));
+  assert.ok(!matchesMappingSource("-27", 27, true));
   assert.ok(!matchesMappingSource("٠٠٢٧", 28));
   assert.ok(!matchesMappingSource("9007199254740993", "9007199254740992"));
 });

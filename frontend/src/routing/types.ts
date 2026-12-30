@@ -91,6 +91,7 @@ export interface UpstreamRoute extends Route {
 export interface MappingRoute extends Route {
   tab: string;
   sourceSystemId: string;
+  sourceSystemPk?: string;
   sourceTable: string;
   dwfTable: string;
 }

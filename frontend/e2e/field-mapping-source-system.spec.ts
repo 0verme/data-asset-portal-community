@@ -176,6 +176,42 @@ async function expectQuery(
   return match;
 }
 
+test("mapping navigation distinguishes signed keys from old aliases without losing other choices", async ({ page }) => {
+  test.skip(!remoteFixturesEnabled);
+  const requests = createRequestLog();
+  await installRemoteFixtures(page, requests);
+  const key = "-9223372036854775808";
+  const item = { id: key, sourceSystemId: key, name: "历史来源", systemCode: "SIGNED" };
+  const normal = remoteSourceSystems[0];
+  await page.route("**/api/field-mappings/source-systems*", async route => {
+    const query = new URL(route.request().url()).searchParams;
+    const items = query.has("sourceSystemPk") ? [item] : [item, normal];
+    const payload = { items, page: 1, pageSize: Number(query.get("pageSize")), total: items.length };
+    await route.fulfill({ contentType: "application/json", body: JSON.stringify(payload).replaceAll('"' + key + '"', key) });
+  });
+  await page.goto("/field-mapping");
+  const other = page.getByRole("button", { name: "源系统 01 · SYS-01" });
+  const signed = page.getByRole("button", { name: "历史来源 · SIGNED" });
+  await expect(other).toBeVisible();
+  await signed.click();
+  await expect(page).toHaveURL(url => url.searchParams.get("sourceSystemPk") === key);
+  const signedRequest = (url: URL) => url.searchParams.get("sourceSystemPk") === key && !url.searchParams.has("sourceSystemId");
+  await expectQuery(requests.stats, 0, signedRequest);
+  await expectQuery(requests.tables, 0, signedRequest);
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "导出 CSV" }).click();
+  expect(await (await download).failure()).toBeNull();
+  await expectQuery(requests.exports, 0, signedRequest);
+  await page.reload();
+  await expect(page.locator(".fm-context-title")).toContainText("历史来源 · SIGNED");
+  await expect(signed).toHaveAttribute("aria-pressed", "true");
+  await other.click();
+  await expectQuery(requests.tables, 0, url => !url.searchParams.has("sourceSystemPk") && url.searchParams.get("sourceSystemId") === "1");
+  await page.goto("/field-mapping?sourceSystemId=" + key);
+  await expect(signed).toHaveAttribute("aria-pressed", "false");
+  await expectQuery(requests.tables, 0, url => !url.searchParams.has("sourceSystemPk") && url.searchParams.get("sourceSystemId") === key);
+});
+
 test("mapping navigation identifies an off-page source on an empty direct link", async ({ page }) => {
   test.skip(!remoteFixturesEnabled);
   const requests = createRequestLog();

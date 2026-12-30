@@ -19,14 +19,14 @@ from backend.app.services.upstream_service import UpstreamService
 
 
 class MappingReadContract:
-    def _mapping_fixture(self):
+    def _mapping_fixture(self, *, negative=False):
         service = FieldMappingService()
         db = service._db
         # Keys are unique to this transaction, including in shared provider tests.
         base = 2**54 + randbits(53) * 256
         tables = [base + i for i in range(8)]
         source = base + 31
-        system = base + 41
+        system = -(base + 41) if negative else base + 41
         # Seed the physical BIGINT columns independently of the service's
         # inferred bind types, so a 32-bit read regression reaches the query.
         source_pk = literal(source, BigInteger())
@@ -66,7 +66,7 @@ class MappingReadContract:
         return service, tables[:6], source, system
 
     @contextmanager
-    def _mapping_query(self, service, row_limit):
+    def _mapping_query(self, service, row_limit, *, invalid_pk=False):
         reads = []
         fetch = service._db.fetch_rows
 
@@ -87,7 +87,11 @@ class MappingReadContract:
             jdbc, params, _ = _compile_for_jdbc(
                 "offline", statement, config={"type": "gaussdb", "schema": "dap"},
             )
-            self.assertIn("dap.p_field_mapping", jdbc)
+            if invalid_pk:
+                self.assertIn("FROM dap.p_upstream_system", jdbc)
+                self.assertIn("WHERE false", jdbc)
+            else:
+                self.assertIn("dap.p_field_mapping", jdbc)
             self.assertNotIn("POSTCOMPILE", jdbc)
             self.assertNotIn(self.prefix, jdbc)
             self.assertEqual(jdbc.count("?"), len(params))
@@ -182,6 +186,46 @@ class MappingReadContract:
                 ).values(is_deleted="Y"))
             with self._mapping_query(service, 0):
                 self.assertEqual(0, options()["total"])
+
+    def test_mapping_navigation_signed_key_and_legacy_identifier_are_distinct(self):
+        service, _, _, system = self._mapping_fixture(negative=True)
+        with patch.object(self, "prefix", self.prefix + "B"):
+            _, _, _, other = self._mapping_fixture()
+        with database_transaction():
+            service._db.execute(upstream_system.update().where(
+                upstream_system.c.system_pk == literal(other, BigInteger()),
+            ).values(system_id=str(system)))
+
+        app = create_fastapi_app(identity_resolver=lambda _: None, field_mapping_service_instance=service)
+        with TestClient(app) as client:
+            def get(endpoint, query):
+                result = client.get("/api/field-mappings/" + endpoint, params=query)
+                self.assertEqual(200, result.status_code, result.text)
+                return result.json()
+
+            with self._mapping_query(service, 2):
+                choices = get("source-systems", dict(view="options", keyword=self.prefix))
+                self.assertEqual({system, other}, {item["id"] for item in choices["items"]})
+            for query, expected in (
+                ({"sourceSystemPk": str(system)}, system),
+                ({"sourceSystemId": str(system)}, other),
+                ({"sourceSystemPk": str(other), "sourceSystemId": str(system)}, other),
+                ({"sourceSystemPk": str(-(2**63) - 1)}, None),
+                ({"sourceSystemPk": "invalid", "sourceSystemId": str(system)}, None),
+            ):
+                with self.subTest(query=query):
+                    keys = set() if expected is None else {expected}
+                    with self._mapping_query(service, len(keys), invalid_pk=expected is None):
+                        exact = get("source-systems", dict(query, view="options"))
+                    self.assertEqual(keys, {item["id"] for item in exact["items"]})
+                    for endpoint in ("fields", "tables"):
+                        items = get(endpoint, query)["items"]
+                        self.assertEqual(keys, {item["sourceSystemId"] for item in items})
+                    stats = get("stats", dict(query, includeReadiness=1))
+                    self.assertNotIn("readiness", stats)
+                    self.assertEqual(12 * len(keys), stats["data"]["fieldCount"])
+                    for export in (service.iter_field_mapping_export_batches, service.iter_table_mapping_export_batches):
+                        self.assertEqual(keys, {item["sourceSystemId"] for batch in export(query) for item in batch})
 
     def test_mapping_navigation_only_global_stats_include_readiness(self):
         service, tables, _, _ = self._mapping_fixture()
