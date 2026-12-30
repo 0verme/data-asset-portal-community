@@ -707,3 +707,42 @@ test("field catalog retries from the first page after a changed binding or overl
   await expect(catalog.locator("li strong").last()).toHaveText("column_26");
   expect(pages).toEqual([1, 2, 1, 2, 1, 2]);
 });
+
+
+test("snapshot details distinguish current graph from totals and confirmed wide catalog links survive retries", async ({ page }) => {
+  const assetId = "9007199254740993";
+  const fieldId = "9007199254740995";
+  const asset = { name: "DIM_WIDE", schema: "sales", assetId };
+  let reads = 0;
+  await page.route("**/api/lineage/initial-view?*", async route => {
+    const body = await (await route.fetch()).json();
+    const { graph, bootstrap } = body.data;
+    bootstrap.snapshotName = "Fixture-wide-snapshot";
+    bootstrap.nodeCount = 327;
+    graph.nodes[0] = { ...graph.nodes[0], name: asset.name, schema: asset.schema,
+      displayName: asset.name, attributes: { assetId } };
+    await route.fulfill({ json: body });
+  });
+  await page.route(url => url.pathname === "/api/assets/" + assetId + "/catalog", route => {
+    if (++reads === 1) return route.fulfill({ status: 503, json: { error: { message: "retry fixture" } } });
+    const fields = new URL(route.request().url()).searchParams.get("view") === "lineage";
+    const data = fields ? { ...asset, page: 1, pageSize: 25, total: 1, items: [
+      { assetId, fieldId, name: "sku", cn: "商品", type: "INTEGER" },
+    ] } : { ...asset, fieldCount: 1 };
+    return route.fulfill({ contentType: "application/json", body: JSON.stringify(data).replace(/"(9\d{15})"/g, "$1") });
+  });
+  await page.goto(location);
+  await page.locator(".lineage-snapshot-trigger").click();
+  const dialog = page.getByRole("dialog", { name: "快照信息" });
+  await expect(dialog).toContainText("Fixture-wide-snapshot");
+  await expect(dialog.locator(".lineage-snapshot-facts")).toContainText("327");
+  await expect(dialog.locator(".lineage-snapshot-scope")).toContainText("当前子图");
+  await page.keyboard.press("Escape");
+  await page.locator("[aria-controls=lineage-inspector]").click();
+  await page.locator(".lineage-detail").getByRole("button", { name: "重新加载" }).click();
+  const catalog = page.locator(".lineage-catalog");
+  await catalog.locator("summary").click();
+  await expect(catalog.getByRole("link", { name: "sku", exact: true })).toHaveAttribute(
+    "href", "/data-warehouse/DIM_WIDE?assetId=" + assetId + "&fieldId=" + fieldId);
+  expect(reads).toBe(3);
+});

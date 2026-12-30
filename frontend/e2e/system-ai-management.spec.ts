@@ -168,7 +168,7 @@ async function installFixtures(page: Page, mode: PermissionMode, language = "zh-
           externalBlockReason: reason, indexConsistency: {
             reason, indexGeneration: "gen-3319d1c40fa3ca8c1ea84d69", sourceRevision: "a39de28c".repeat(8),
             indexedTables: 1, sourceTables: 1, indexedFields: 2, sourceFields: 2,
-            modelId: "BAAI/bge-small-zh-v1.5", verifiedAt: reason ? undefined : "2026-12-01T12:00:00Z",
+            modelId: "BAAI/bge-small-zh-v1.5", modelDimension: 512, verifiedAt: reason ? undefined : "2026-12-01T12:00:00Z",
           },
         } } });
       }
@@ -272,7 +272,11 @@ test("AI management shows emergency and storage states while preserving the save
   await page.reload();
   await expect(panel.getByRole("alert")).toContainText("AI 配置存储不可用");
   await expect(master).toBeDisabled();
-  await expect(panel.getByRole("button")).toBeDisabled();
+  await expect(panel.getByRole("button", { name: "保存 AI 配置" })).toBeDisabled();
+  unavailable = false;
+  await panel.getByRole("button", { name: "重新读取" }).click();
+  await expect(master).toBeEnabled();
+  await expect(master).toBeChecked();
 });
 
 test("the LLM panel saves the child switch and preserves it when Ask AI is turned off", async ({ page }) => {
@@ -281,7 +285,7 @@ test("the LLM panel saves the child switch and preserves it when Ask AI is turne
   const panel = page.locator(".llm-quota-panel");
   const master = panel.getByRole("checkbox", { name: "启用 AI 问答服务" });
   const child = panel.getByRole("checkbox", { name: "启用指标研发辅助" });
-  const save = panel.getByRole("button");
+  const save = panel.getByRole("button", { name: "保存 AI 配置" });
   // The fixture initially returns a legacy response without either switch.
   await expect(child).toBeDisabled();
   await expect(child).not.toBeChecked();
@@ -313,10 +317,10 @@ test("admin migrates a retired Hybrid row while keeping the remote strategy and 
   const screenshot = testInfo.outputPath("hybrid-settings.png");
   await panel.screenshot({ path: screenshot });
   await testInfo.attach("hybrid-settings", { path: screenshot, contentType: "image/png" });
-  await panel.getByRole("combobox", { name: "AI 问答检索模式" }).click();
-  await expect(page.getByRole("option", { name: "混合检索（Hybrid）" })).toHaveCount(0);
-  await expect(page.getByRole("option", { name: "外部 RAG Search Service" })).toBeVisible();
-  await page.getByRole("option", { name: "内置本地检索（DAP 目录）" }).click();
+  const modes = panel.getByRole("radiogroup", { name: "AI 问答检索模式" });
+  await expect(modes.getByRole("radio", { name: "混合检索（Hybrid）" })).toHaveCount(0);
+  await expect(modes.getByRole("radio", { name: "外部 RAG Search Service" })).toBeVisible();
+  await modes.getByRole("radio", { name: "内置本地检索（DAP 目录）" }).click();
   await panel.getByRole("button", { name: "保存配置" }).click();
   await expect(panel).not.toContainText("检测到旧 Hybrid 配置");
   const body = requests.find(({ path, method }) => path === "/system/rag-search-config" && method === "PUT")?.body;
@@ -339,8 +343,8 @@ test("enabled legacy settings require verified External and leave Local as a del
   await expect(panel.getByRole("alert")).toContainText("请管理员检查");
   await expect(panel).not.toContainText("当前账号已通过索引核验");
   expect(calls.filter(({ method }) => method === "PUT")).toHaveLength(0);
-  await panel.getByRole("combobox", { name: "AI 问答检索模式" }).click();
-  await page.getByRole("option", { name: "内置本地检索（DAP 目录）" }).click();
+  const modes = panel.getByRole("radiogroup", { name: "AI 问答检索模式" });
+  await modes.getByRole("radio", { name: "内置本地检索（DAP 目录）" }).click();
   await panel.getByRole("button", { name: "保存配置" }).click();
   await expect(panel).not.toContainText("检测到旧 Hybrid 配置");
   const request = calls.find(({ method, path }) => method === "PUT" && path === "/system/rag-search-config");
@@ -380,6 +384,7 @@ test("published index shows coverage and a stale recheck closes External", async
   await expect(panel).toContainText("索引一致性 · 一致");
   await expect(panel).toContainText("表 1 / 1 · 字段 2 / 2");
   await expect(panel).toContainText("BAAI/bge-small-zh-v1.5");
+  await expect(panel.locator(".rag-index-status")).toContainText("模型向量维度512");
   await panel.evaluate((el) => el.scrollIntoView({ block: "center" }));
   await panel.screenshot({ path: testInfo.outputPath("verified-index.png") });
   await panel.getByRole("button", { name: "检查 RAG Service" }).click();
@@ -472,6 +477,7 @@ test("footer link visibility follows saved branding and ignores failed changes",
   await save.click();
   await expect(footer.getByRole("link")).toHaveCount(0);
   await page.getByRole("button", { name: "Restore all defaults" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Confirm restore" }).click();
   await expect(toggle).toBeChecked();
   await expect(footer.getByRole("link")).toHaveCount(2);
 });
@@ -529,7 +535,14 @@ test("restoring all branding defaults uses the portal name in both locales", asy
   await page.goto("/system-management/branding");
 
   await expect(page.getByRole("textbox", { name: "浏览器标题与站点标题 (zh-CN)" })).toHaveValue("测试站点");
-  await page.getByRole("button", { name: "恢复全部默认" }).click();
+  const restore = page.getByRole("button", { name: "恢复全部默认" });
+  await restore.click();
+  const dialog = page.getByRole("alertdialog");
+  await expect(dialog).toContainText("未保存的修改也会丢失");
+  await dialog.getByRole("button", { name: "取消", exact: true }).click();
+  expect(requests.some(({ path }) => path === "/system/branding-config/reset")).toBe(false);
+  await restore.click();
+  await dialog.getByRole("button", { name: "确认恢复", exact: true }).click();
   await expect(page.getByRole("status").filter({ hasText: "站点文案与资源已恢复默认值" })).toBeVisible();
 
   for (const field of ["浏览器标题与站点标题", "产品展示名称", "首页主标题"]) {
@@ -575,4 +588,369 @@ test("retrying a failed branding read enables editing only after the persisted c
   const updates = requests.filter(({ path, method }) => path === "/system/branding-config" && method === "PUT");
   expect(updates).toHaveLength(1);
   expect(updates[0]?.body).toMatchObject({ site: { title: { "zh-CN": "Recovered QA Portal" } } });
+});
+
+test("AI drafts are independent, checks use saved settings and invalid edits never reach the server", async ({ page }, testInfo) => {
+  const requests = await installFixtures(page, "admin");
+  await page.setViewportSize({ width: 1440, height: 1050 });
+  await page.goto("/system-management/ai");
+  const rag = page.locator(".rag-config-panel").filter({ hasText: "AI 检索与 RAG 配置" });
+  const llm = page.locator(".llm-quota-panel");
+  const local = rag.getByRole("radio", { name: /内置本地检索/ });
+  const external = rag.getByRole("radio", { name: /外部 RAG/ });
+  const limit = llm.getByRole("spinbutton", { name: "每日 AI 问答上限" });
+  const meter = llm.getByRole("progressbar");
+  await expect(local).toBeEnabled();
+  await expect(meter).toHaveAttribute("value", "4");
+  await expect(meter).toHaveAttribute("max", "50");
+  const left = await rag.boundingBox();
+  const right = await llm.boundingBox();
+  expect(left!.x + left!.width).toBeLessThan(right!.x);
+  await page.screenshot({ path: testInfo.outputPath("ai-settings-wide.png"), animations: "disabled" });
+
+  await limit.fill("0");
+  await llm.getByRole("button", { name: "保存 AI 配置" }).click();
+  await expect(limit).toBeFocused();
+  await expect(limit).toHaveAttribute("aria-invalid", "true");
+  await limit.fill("75");
+  await expect(meter).toHaveAttribute("max", "50");
+
+  await local.focus();
+  await local.press("ArrowRight");
+  await expect(external).toBeChecked();
+  await rag.getByRole("checkbox").check();
+  await rag.getByRole("button", { name: "保存配置" }).click();
+  const service = rag.getByRole("textbox", { name: "RAG Service URL" });
+  await expect(service).toBeFocused();
+  await expect(service).toHaveAttribute("aria-invalid", "true");
+  await service.fill("https://example.test");
+  const topK = rag.getByRole("spinbutton", { name: /topK/ });
+  await topK.fill("21");
+  await rag.getByRole("button", { name: "保存配置" }).click();
+  await expect(topK).toBeFocused();
+  const check = page.waitForRequest("**/api/system/rag-search-config/diagnostics");
+  await rag.getByRole("button", { name: "检查 RAG Service" }).click();
+  await check;
+  await expect(rag).toContainText("已保存的 DAP 模式 local");
+  await expect(external).toBeChecked();
+  await expect(topK).toHaveValue("21");
+  await rag.getByRole("button", { name: "撤销修改" }).click();
+  await expect(local).toBeChecked();
+  await expect(topK).toHaveValue("5");
+  await expect(limit).toHaveValue("75");
+  await llm.locator("summary").first().click();
+  await expect(limit).toBeHidden();
+  await llm.locator("summary").first().click();
+  await expect(limit).toHaveValue("75");
+  await llm.getByRole("button", { name: "撤销修改" }).click();
+  await expect(limit).toHaveValue("50");
+  expect(requests.filter(({ method }) => method === "PUT")).toEqual([]);
+});
+
+test("the narrow AI view stacks panels and recovers from a failed config read without dropping a quota draft", async ({ page }, testInfo) => {
+  const options: FixtureOptions = { ragReadFailure: "config" };
+  const requests = await installFixtures(page, "admin", "en-US", options);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/system-management/ai");
+  const rag = page.locator(".rag-config-panel").filter({ hasText: "AI retrieval and RAG settings" });
+  const llm = page.locator(".llm-quota-panel");
+  const limit = llm.getByRole("spinbutton", { name: "Daily AI question limit" });
+  const save = rag.getByRole("button", { name: "Save settings" });
+  await expect(rag.getByRole("alert")).toBeVisible();
+  await expect(save).toBeDisabled();
+  await limit.fill("83");
+  delete options.ragReadFailure;
+  await rag.getByRole("button", { name: "Reload settings" }).click();
+  await expect(save).toBeEnabled();
+  await expect(limit).toHaveValue("83");
+  const top = await rag.boundingBox();
+  const bottom = await llm.boundingBox();
+  expect(top!.y + top!.height).toBeLessThan(bottom!.y);
+  for (const panel of [rag, llm]) {
+    expect(await panel.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+  }
+  await rag.evaluate((node) => node.scrollIntoView({ block: "start" }));
+  await page.screenshot({ path: testInfo.outputPath("ai-settings-narrow-en.png"), animations: "disabled" });
+  expect(requests.filter(({ method }) => method === "PUT")).toEqual([]);
+});
+
+test("RAG keeps a rejected draft and distinguishes a saved configuration from a failed diagnostic refresh", async ({ page }) => {
+  const options: FixtureOptions = {};
+  const requests = await installFixtures(page, "admin", "zh-CN", options);
+  await page.goto("/system-management/ai");
+  const rag = page.locator(".rag-config-panel").filter({ hasText: "AI 检索与 RAG 配置" });
+  const topK = rag.getByRole("spinbutton", { name: /topK/ });
+  const save = rag.getByRole("button", { name: "保存配置" });
+  await expect(topK).toHaveValue("5");
+  await page.route("**/api/system/rag-search-config", (route) =>
+    route.fulfill({ status: 503, json: { error: { message: "RAG settings unavailable" } } }), { times: 1 });
+  await topK.fill("13");
+  await save.click();
+  await expect(rag.getByRole("alert")).toBeVisible();
+  await expect(topK).toHaveValue("13");
+  await expect(rag.getByRole("button", { name: "撤销修改" })).toBeEnabled();
+  options.ragReadFailure = "diagnostics";
+  await save.click();
+  await expect(rag).toContainText("AI 问答检索与 RAG 配置已保存");
+  await expect(rag.getByRole("alert")).toContainText("RAG 服务诊断失败");
+  await expect(rag.getByRole("button", { name: "撤销修改" })).toHaveCount(0);
+  delete options.ragReadFailure;
+  await rag.getByRole("button", { name: "检查 RAG Service" }).click();
+  await expect(rag.getByRole("alert")).toHaveCount(0);
+  await expect(rag).toContainText("已保存的 DAP 模式 local");
+  await topK.fill("8");
+  await rag.getByRole("button", { name: "撤销修改" }).click();
+  await expect(topK).toHaveValue("13");
+  const writes = requests.filter(({ method }) => method === "PUT");
+  expect(writes).toHaveLength(1);
+  expect(writes[0]?.body).toMatchObject({ topK: 13, retrievalMode: "local" });
+});
+
+test("branding preview switches languages independently and discards an unsaved draft", async ({ page }, testInfo) => {
+  const requests = await installFixtures(page, "admin");
+  await page.setViewportSize({ width: 1440, height: 1024 });
+  await page.goto("/system-management/branding");
+  const preview = page.getByRole("region", { name: "站点预览" });
+  const name = page.getByRole("textbox", { name: "首页主标题 (zh-CN)" });
+  await expect(name).toHaveValue("测试首页");
+  await name.fill("首页预览草稿");
+  await expect(preview).toContainText("首页预览草稿");
+  await page.screenshot({ path: testInfo.outputPath("branding-draft.png"), animations: "disabled" });
+  await preview.getByRole("button", { name: "English" }).click();
+  await expect(preview).toContainText("Test home");
+  await expect(page.locator("html")).toHaveAttribute("lang", "zh-CN");
+  await page.getByRole("button", { name: "撤销修改" }).click();
+  await expect(name).toHaveValue("测试首页");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await preview.getByRole("button", { name: "简体中文" }).click();
+  await expect(preview).toContainText("测试首页");
+  expect(await preview.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  expect(requests.filter(({ method }) => method !== "GET")).toEqual([]);
+});
+
+test("model settings validate known empty values while independent quota updates omit model fields", async ({ page }) => {
+  const requests = await installFixtures(page, "admin");
+  await page.route("**/api/system/ai-llm-daily-quota", route => {
+    if (route.request().method() !== "GET") return route.fallback();
+    return route.fulfill({ json: { data: { ...quota, enabled: false, baseUrl: "", model: "", availability: "disabled" } } });
+  });
+  await page.goto("/system-management/ai");
+  const panel = page.locator(".llm-quota-panel");
+  const save = panel.getByRole("button", { name: "保存 AI 配置" });
+  const puts = () => requests.filter(({ method }) => method === "PUT");
+  await panel.getByRole("checkbox", { name: "启用 AI 问答服务" }).check();
+  await save.click();
+  const url = panel.getByRole("textbox", { name: /模型接口地址/ });
+  await expect(url).toBeFocused();
+  await url.fill("https://example.invalid/v1");
+  await save.click();
+  const model = panel.getByRole("textbox", { name: /模型名称/ });
+  await expect(model).toBeFocused();
+  await expect(model).toHaveAttribute("aria-invalid", "true");
+  expect(puts()).toHaveLength(0);
+  await panel.getByRole("button", { name: "撤销修改" }).click();
+  await panel.getByRole("spinbutton", { name: /每日 AI 问答上限/ }).fill("75");
+  await save.click();
+  await expect.poll(() => puts().length).toBe(1);
+  expect(puts()[0]?.body).toEqual({ dailyLimit: 75 });
+});
+
+test("bad diagnostic payloads do not crash RAG settings and readiness is skipped after a failed health check", async ({ page }) => {
+  const requests = await installFixtures(page, "admin");
+  let failed = false;
+  await page.route("**/api/system/rag-search-config/diagnostics", route => route.fulfill({ json: { data: failed
+    ? { status: "unavailable", health: "unavailable", reasonCode: "service_unavailable", ready: false }
+    : { status: "ready", dapMode: "external", eligibleBranches: true } } }));
+  await page.goto("/system-management/ai");
+  const panel = page.locator(".rag-config-panel").filter({ hasText: "AI 检索与 RAG 配置" });
+  await expect(panel.getByRole("alert")).toContainText("RAG 服务诊断失败");
+  await panel.getByRole("spinbutton", { name: /topK/ }).fill("12");
+  failed = true;
+  await panel.getByRole("button", { name: "检查 RAG Service" }).click();
+  await expect(panel.locator(".ai-probes span").filter({ hasText: "/healthz" })).toContainText("异常");
+  await expect(panel.locator(".ai-probes span").filter({ hasText: "/readyz" })).toContainText("未探测");
+  await expect(panel.getByRole("spinbutton", { name: /topK/ })).toHaveValue("12");
+  expect(requests.some(({ method }) => method === "PUT")).toBe(false);
+});
+
+test("recommendations retry failed reads without showing an empty catalog or invented visibility", async ({ page }) => {
+  const requests = await installFixtures(page, "admin");
+  let listReads = 0;
+  let groupReads = 0;
+  await page.route("**/api/system/search-hot-keywords", route => {
+    if (!listReads++) return route.fulfill({ status: 503, json: {} });
+    return route.fulfill({ json: { items: [{
+      id: 31, itemType: "ai_example", keyword: "线上销售", category: "ai_example", status: "enabled", sortOrder: 10,
+    }] } });
+  });
+  await page.route("**/api/system/search-hot-keywords/groups", route => {
+    if (!groupReads++) return route.fulfill({ status: 503, json: {} });
+    return route.fulfill({ json: { groups: [
+      { itemType: "ai_example", sortOrder: 10, visible: false },
+      { itemType: "indicator_development", sortOrder: 20, visible: true },
+      { itemType: "hot_keyword", sortOrder: 30, visible: true },
+    ] } });
+  });
+  await page.goto("/system-management/search-recommendations");
+  await page.getByRole("button", { name: "重新加载推荐项" }).click();
+  await expect(page.locator("tbody")).toContainText("线上销售");
+  const switches = page.locator(".recommendation-group-setting [role=switch]");
+  await expect(switches).toHaveCount(0);
+  await page.getByRole("button", { name: "重新加载分组" }).click();
+  await expect(switches).toHaveCount(3);
+  await expect(switches.first()).not.toBeChecked();
+  expect(listReads).toBe(2);
+  expect(groupReads).toBe(2);
+  expect(requests.filter(({ method }) => method !== "GET")).toHaveLength(0);
+});
+test.describe("Encrypted AI connections", () => {
+
+  async function configure(page: Page, role: PermissionMode = "admin", language = "zh-CN") {
+    await installFixtures(page, role, language);
+    const calls: { action: string; fields: string[] }[] = [];
+    const model = { ...quota, credentialEditable: true, apiKeyConfigured: false, enabled: false,
+      baseUrl: "", model: "", availability: "disabled" };
+    const rag = { ...ragConfig, credentialEditable: true };
+    let fail = false;
+    await page.route(/\/api\/system\/(ai-llm-daily-quota|rag-search-config)(\/test)?$/, async route => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      const target = path.includes("rag-search") ? rag : model;
+      if (request.method() === "GET") return route.fulfill({ json: { data: target } });
+      const body = request.postDataJSON();
+      calls.push({ action: body.action || request.method(), fields: Object.keys(body).sort() });
+      if (request.method() === "POST") {
+        if (fail) return route.fulfill({ status: 422, json: { code: "AUTH_FAILED", error: "rejected" } });
+        const data = { ok: true, latencyMs: 24, models: body.action === "models" ? ["catalog-model"] : undefined };
+        return route.fulfill({ json: { data } });
+      }
+      const { credential, ...rest } = body;
+      Object.assign(target, rest);
+      if (credential !== undefined) {
+        if (target === model) model.apiKeyConfigured = credential !== null;
+        else rag.tokenConfigured = credential !== null;
+      }
+      model.availability = model.enabled ? "enabled" : "disabled";
+      return route.fulfill({ json: { data: target } });
+    });
+    await page.goto("/system-management/ai");
+    const llm = page.locator(".ai-model-panel");
+    const usage = page.locator(".ai-usage-panel");
+    const retrieval = page.locator(".rag-config-panel").filter({ has: page.locator(".ai-modes") });
+    await expect(llm).toBeVisible();
+    await expect(retrieval).toBeVisible();
+    await expect(usage).toBeVisible();
+    return { calls, llm, usage, retrieval, model, rag, reject: (value: boolean) => { fail = value; } };
+  }
+
+  test("saves separately, tests a draft, loads models and enables only by explicit switch", async ({ page }, info) => {
+    await page.setViewportSize({ width: 1760, height: 1220 });
+    const { calls, llm, model, usage, reject } = await configure(page);
+    await expect(page.getByRole("button", { name: "保存并启用" })).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath("ai-wide.png"), animations: "disabled" });
+    const toggle = llm.getByRole("checkbox", { name: "启用 AI 问答服务" });
+    const fields = llm.locator(".ai-credential input");
+    const url = llm.getByRole("textbox", { name: /模型接口地址/ });
+    const save = llm.getByRole("button", { name: "保存配置" });
+    const probe = llm.getByRole("button", { name: "测试连接" });
+    await expect(toggle).toBeDisabled();
+    await url.fill("https://example.invalid/v1");
+    await save.click();
+    await expect(llm).toContainText("模型配置已保存");
+    expect(calls[0]?.fields).toEqual(["baseUrl"]);
+    await fields.fill("synthetic-" + "x".repeat(15));
+    await llm.getByRole("button", { name: "获取模型" }).click();
+    await llm.getByLabel("选择模型").selectOption("catalog-model");
+    reject(true);
+    await probe.click();
+    await expect(llm.getByRole("alert")).toContainText("认证失败");
+    reject(false);
+    await probe.click();
+    await expect(llm).toContainText("24 ms");
+    expect(model.enabled).toBe(false);
+    expect(model.model).toBe("");
+    expect(model.apiKeyConfigured).toBe(false);
+    await usage.getByRole("spinbutton").fill("100");
+    await usage.getByRole("button", { name: "保存额度" }).click();
+    await expect(usage).toContainText("每日额度已保存");
+    expect(calls.at(-1)?.fields).toEqual(["dailyLimit"]);
+    expect(await page.evaluate(() => JSON.stringify([sessionStorage, localStorage]))).not.toContain("synthetic-");
+    await save.click();
+    await expect(llm).toContainText("已加密");
+    await expect(fields).toHaveCount(0);
+    expect(calls.at(-1)?.fields).toEqual(["baseUrl", "credential", "model"]);
+    await expect(toggle).toBeEnabled();
+    await expect(toggle).not.toBeChecked();
+    const modelField = llm.getByRole("textbox", { name: /模型名称/ });
+    const savedCalls = calls.length;
+    await modelField.fill("catalog-model ");
+    await save.click();
+    await expect(modelField).toHaveValue("catalog-model");
+    await expect(save).toBeDisabled();
+    await expect(toggle).toBeEnabled();
+    expect(calls).toHaveLength(savedCalls);
+    await toggle.click();
+    await expect(toggle).toBeChecked();
+    expect(calls.at(-1)?.fields).toEqual(["enabled"]);
+    await expect(llm.getByRole("button", { name: "移除" })).toBeDisabled();
+    await url.fill("https://new.example.invalid/v1");
+    await toggle.click();
+    await expect(toggle).not.toBeChecked();
+    expect(calls.at(-1)?.fields).toEqual(["enabled"]);
+    await expect(url).toHaveValue("https://new.example.invalid/v1");
+    await expect(probe).toBeDisabled();
+    await expect(save).toBeDisabled();
+    await llm.getByRole("button", { name: "移除" }).click();
+    await save.click();
+    await expect(fields).toHaveValue("");
+    expect(model.apiKeyConfigured).toBe(false);
+  });
+
+  test("keeps non-sensitive drafts across reload and separates saved RAG diagnostics from tests", async ({ page }, info) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const { retrieval, llm, usage, rag, calls } = await configure(page);
+    const url = retrieval.getByRole("textbox", { name: "RAG Service URL" });
+    const model = llm.getByRole("textbox", { name: /模型名称/ });
+    const limit = usage.getByRole("spinbutton");
+    await url.fill("https://example.invalid");
+    await model.fill("preview-model");
+    await limit.fill("88");
+    await llm.getByRole("textbox", { name: /模型接口地址/ }).fill("https://user:synthetic@example.invalid?token=dummy");
+    await page.reload();
+    await expect(url).toHaveValue("https://example.invalid");
+    await expect(model).toHaveValue("preview-model");
+    await expect(limit).toHaveValue("88");
+    await expect(llm.getByRole("textbox", { name: /模型接口地址/ })).toHaveValue("");
+    await page.screenshot({ path: info.outputPath("ai-mobile.png"), animations: "disabled" });
+    const field = retrieval.locator(".ai-credential input");
+    await field.fill("synthetic-" + "z".repeat(11));
+    await retrieval.getByRole("button", { name: "测试连接" }).click();
+    await expect(retrieval).toContainText("24 ms");
+    expect(rag.tokenConfigured).toBe(false);
+    expect(calls.at(-1)?.fields).toEqual(["credential", "serviceUrl"]);
+    await retrieval.getByRole("button", { name: "保存配置" }).click();
+    await expect(retrieval).toContainText("已加密");
+    expect(rag.enabled).toBe(false);
+    expect(calls.at(-1)?.fields).not.toContain("enabled");
+    await retrieval.getByRole("button", { name: "刷新诊断" }).click();
+    await retrieval.getByRole("checkbox").click();
+    await expect(retrieval.getByRole("checkbox")).toBeChecked();
+    expect(calls.at(-1)?.fields).toEqual(["enabled"]);
+    await expect(model).toHaveValue("preview-model");
+    await expect(limit).toHaveValue("88");
+    for (const panel of [retrieval, llm, usage]) expect(await panel.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+  });
+
+  test("read-only accounts cannot edit or probe either credential", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 760 });
+    await page.emulateMedia({ colorScheme: "dark" });
+    const { llm, retrieval, calls } = await configure(page, "readonly", "en-US");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    for (const panel of [llm, retrieval]) {
+      await expect(panel.locator('input[type="password"]')).toHaveCount(0);
+      await expect(panel.getByRole("button", { name: "Test connection" })).toHaveCount(0);
+      await expect(panel.getByRole("button", { name: "Save settings" })).toBeDisabled();
+    }
+    expect(calls).toEqual([]);
+  });
 });

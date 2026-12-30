@@ -202,3 +202,13 @@ DWS 基线已经使用 `TEXT`。`p_report_asset.related_tables_json`、`related_
 资产绑定和体检报告分别按 `binding_id` 和 `report_id` 做 HASH 分布。发现明细同时关联这两类对象，跟踪表同时约束问题键与待办，回执按请求去重并关联报告。这三张表使用复制分布。明细保留与报告一致的检查时间，按 `(finding_key, checked_at, report_id)` 建索引以查询最近一次发现。六条新增关系由应用维护，见[逻辑关系检查](../../docs/dws/app-dws-healthcheck.sql)。JDBC 增量检查列、主键、唯一约束和索引。缺失表或普通索引可重试补齐，冲突则阻止版本推进。
 
 离线基线和模拟 JDBC 测试覆盖新装、增量、部分安装、冲突与重复执行。真实 DWS 仍需核对唯一约束、复制开销、索引计划和事务一致性。迁移不启用机器写入。回退按[部署手册](../../DEPLOYMENT.md#5-database-migration)在隔离副本恢复并验证。
+
+## `0032_account_activity`
+
+`p_account_activity` 按账号 ID 做 `DISTRIBUTE BY HASH (user_id)`，复合主键包含分布键。用户表沿用复制分布，新增 `session_version INTEGER NOT NULL DEFAULT 0`。JDBC 适配器先核对活动表的列、主键、唯一约束和账号版本列，缺哪一项就补哪一项。缺少原用户表或已有定义冲突会中止，保留原迁移记录。原有用户和已写入的会话版本不会被覆盖。
+
+离线验证及模拟 JDBC 测试覆盖补齐、采纳、冲突与重复应用。目标 DWS 上的 DDL、账号写入并发和事务仍需按[实际环境验证](REAL_DWS_VALIDATION.md#0032_account_activity-preflight)执行。
+
+## `0033_ai_credentials`
+
+`p_ai_credential` 使用 `DISTRIBUTE BY REPLICATION`。按 `kind` 主键保存每类服务的一条密文，迁移不写入数据。模拟 JDBC 测试覆盖新建空表、采纳已有结构、冲突中止及重复执行。在目标 DWS 上按[实际环境验证](REAL_DWS_VALIDATION.md#0033_ai_credentials-preflight)核验部署权限和事务。保留凭据表，避免在诊断日志或导出中包含字段值。

@@ -1,4 +1,6 @@
 import React from "react";
+import { Database, Function as Formula, Eye, CaretDown } from "@phosphor-icons/react";
+import "./metricMaintenance.css";
 
 import type { FieldOption, TableOption } from "../api/assets.ts";
 import { type CatalogId, positiveCatalogId } from "../utils/catalogId.ts";
@@ -17,6 +19,7 @@ import { ActionErrorBanner, BinaryStatusToggle, ConfirmDialog, DangerZone, FormA
 import IndicatorPathCascader, { type IndicatorPathChangeMeta } from "./IndicatorPathCascader.tsx";
 import { Icon } from "./ui.tsx";
 import {
+  Button,
   FormErrorSummary,
   FormField,
   focusFirstFormError,
@@ -396,7 +399,19 @@ export function IndicatorEditor({
         getFieldLabel={(field) => fieldLabels[field] || t("editor.fieldFallback")}
       />
 
-      <div className="form-card">
+      <div className="metric-editor-jump" role="group" aria-label={t("workspace.toSection")}>
+        {([
+          ["metric-basic", t("section.basic")], ["metric-definition", t("section.definition")],
+          ["metric-source", t("workspace.references")], ["metric-rules", t("workspace.rules")],
+        ] as const).map(([id, label], index) => (
+          <Button key={id} variant="tertiary" size="sm" type="button" onClick={() => {
+            const section = document.getElementById(id);
+            section?.scrollIntoView({ block: "start" });
+            section?.focus({ preventScroll: true });
+          }}><span>{index + 1}</span>{label}</Button>
+        ))}
+      </div>
+      <div className="form-card" tabIndex={-1} id="metric-basic">
         <h3><Icon name="hash" size={14} />{t("section.basic")}</h3>
         <div className="form-grid">
           <FormField className="fl" formId={INDICATOR_FORM_ID} name="id" label={t("fields.id")} error={errors["id"]}>
@@ -418,13 +433,19 @@ export function IndicatorEditor({
         </div>
       </div>
 
-      <div className="form-card">
+      <div className="form-card" tabIndex={-1} id="metric-definition">
         <h3><Icon name="info" size={14} />{t("section.definition")}</h3>
         <div className="form-grid">
           <div className="fl full">
             <label>{t("fields.meaning")}</label>
             <Textarea aria-label={t("fields.meaning")} className="ta" value={form.meaning} onChange={(event) => setValue("meaning", event.target.value)} placeholder={t("placeholder.meaning")} />
           </div>
+        </div>
+      </div>
+
+      <div className="form-card" tabIndex={-1} id="metric-source">
+        <h3><Database size={16} aria-hidden />{t("workspace.references")}</h3>
+        <div className="form-grid">
           <div className="fl full">
             <label>{t("fields.sourceReferences")}</label>
             {form.sources.length > 0 && <div className="match-hint">{t("source.searchHint")}</div>}
@@ -554,6 +575,12 @@ export function IndicatorEditor({
               <Input aria-label={t("fields.fieldSnapshot")} className="inp mono" value={form.resultFieldName} onChange={(event) => setValue("resultFieldName", event.target.value)} placeholder={t("placeholder.field")} />
             </div>
           </> : null}
+        </div>
+      </div>
+
+      <div className="form-card" tabIndex={-1} id="metric-rules">
+        <h3><Formula size={16} aria-hidden />{t("workspace.rules")}</h3>
+        <div className="form-grid">
           <div className="fl">
             <label>{t("fields.aggregation")}</label>
             <Select<string> aria-label={t("fields.aggregation")} className="inp mono" placeholder={t("placeholder.aggregation")} items={[{ label: t("placeholder.aggregation"), value: "" }, ...INDICATOR_AGGREGATION_OPTIONS.map((value) => ({ label: value, value }))]} value={form.aggregation || ""} onValueChange={(value) => setValue("aggregation", value || "")} />
@@ -611,6 +638,21 @@ export function IndicatorEditor({
           </div>
         </div>
       </div>
+
+      <details className="metric-preview" onToggle={event => {
+        const panel = event.currentTarget;
+        if (panel.open) panel.scrollIntoView({ block: "nearest" });
+      }}>
+        <summary><Eye size={17} aria-hidden />{t("workspace.definitionPreview")}<CaretDown size={15} aria-hidden /></summary>
+        <p>{t("workspace.previewNote")}</p>
+        <dl>
+          <dt>{t("fields.name")}</dt><dd>{form.name || "—"}</dd>
+          <dt>{t("fields.definition")}</dt><dd>{form.caliber || "—"}</dd>
+          <dt>{t("fields.formula")}</dt><dd>{form.caliberFormula || "—"}</dd>
+          <dt>{t("fields.aggregation")}</dt><dd>{form.aggregation || "—"}</dd>
+          <dt>{t("fields.path")}</dt><dd>{form.path || "—"}</dd>
+        </dl>
+      </details>
 
       <FormActionBar
         note={isEdit ? t("editor.saveEditHint") : t("editor.saveNewHint")}

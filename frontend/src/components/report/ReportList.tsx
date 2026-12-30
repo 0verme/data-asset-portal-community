@@ -23,6 +23,7 @@ interface ReportCardLayoutProps {
 function ReportCardLayout({ reports, query, onView, onEdit, canEdit }: ReportCardLayoutProps) {
   const { t } = useTranslation("report");
   return <CardGridView
+    icon="file" titleButton
     items={reports}
     getKey={(item) => item.code}
     onItemClick={(item) => onView(item.code)}
@@ -62,6 +63,7 @@ interface ReportGroupLayoutProps {
 function ReportGroupLayout({ reports, query, onView }: ReportGroupLayoutProps) {
   const { t } = useTranslation("report");
   return <GroupView
+    nameButton
     items={reports}
     getKey={(item) => item.code}
     onItemClick={(item) => onView(item.code)}

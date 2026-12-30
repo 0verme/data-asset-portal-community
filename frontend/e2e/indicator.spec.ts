@@ -102,3 +102,42 @@ test("form error presenter blocks invalid indicator saves and focuses fields aft
     await expect(page.locator("#indicator-editor-form [role='alert']")).toHaveCount(0);
   }
 });
+
+test("compare visible indicator definitions and preview an unsaved definition", async ({ page }, testInfo) => {
+  await setMockAuth(page, "admin");
+  await page.setViewportSize({ width: 1600, height: 960 });
+  await page.goto("/indicator-maintenance");
+  const panel = page.locator(".metric-compare");
+  await panel.locator("summary").click();
+  const left = panel.getByRole("combobox", { name: "指标一" });
+  const right = panel.getByRole("combobox", { name: "指标二" });
+  await expect(left).toBeVisible();
+  const previous = await left.innerText();
+  await left.click();
+  await page.getByRole("option").nth(1).click();
+  await expect(left).not.toHaveText(previous);
+  await expect(left).not.toHaveText(await right.innerText());
+  const picks = [await left.innerText(), await right.innerText()];
+  await panel.getByRole("button", { name: "交换左右指标" }).click();
+  await expect(left).toHaveText(picks[1]!);
+  await expect(right).toHaveText(picks[0]!);
+  const toggle = panel.getByRole("button", { name: "仅看差异" });
+  await toggle.click();
+  await expect(panel.locator(".mc-row[data-different=false]")).toHaveCount(0);
+  await page.screenshot({ path: testInfo.outputPath("indicator-maintenance.png") });
+  await panel.locator("#metric-left").click();
+  await expect(page.locator(".indicator-detail-drawer")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(panel.locator("#metric-left")).toBeFocused();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(() => panel.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await page.goto("/indicator-maintenance/new");
+  await page.getByLabel("指标中文名", { exact: true }).fill("复购率");
+  await page.getByRole("button", { name: /计算规则/ }).click();
+  await expect(page.locator("#metric-rules")).toBeFocused();
+  await page.getByLabel("口径公式", { exact: true }).fill("a / b");
+  await page.locator(".metric-preview summary").click();
+  await expect(page.locator(".metric-preview")).toContainText("复购率");
+  await expect(page.locator(".metric-preview")).toContainText("a / b");
+  await page.screenshot({ path: testInfo.outputPath("indicator-editor.png") });
+});

@@ -286,8 +286,11 @@ test.describe("Mock UX navigation and layout", () => {
           element.scrollLeft = element.scrollWidth;
           return { left: element.scrollLeft, overflows: element.scrollWidth > element.clientWidth };
         });
-        expect(scrolling.overflows).toBe(true);
-        expect(scrolling.left).toBeGreaterThan(0);
+        // On widescreens the system tabs moved above the table, freeing
+        // horizontal space. Keep the overflow and scrolling contract at 1024.
+        if (width === 1024) expect(scrolling.overflows).toBe(true);
+        if (scrolling.overflows) expect(scrolling.left).toBeGreaterThan(0);
+        else expect(scrolling.left).toBe(0);
       }
       const detail = logTable.locator("tbody tr").first().getByRole("button").last();
       await detail.scrollIntoViewIfNeeded();
@@ -715,6 +718,12 @@ test.describe("Remote UX lineage", () => {
     const initial = await width();
     const neighbor = viewer.locator('[data-node-id="task:0"] [part~="node-surface"]');
     await expect(neighbor).toBeInViewport({ ratio: 1 });
+    // The first two hops fit at reading size. A one-hop fit crops the second task.
+    await expect(viewer.locator('[data-node-id="task:3"] [part~="node-surface"]')).toBeInViewport({ ratio: 1 });
+    const overview = page.locator(".lineage-minimap-slot details");
+    await expect(overview).toHaveJSProperty("open", false);
+    await overview.locator("summary").click();
+    await expect(overview).toHaveJSProperty("open", true);
     expect((await neighbor.boundingBox())!.x).toBeGreaterThan((await surface.boundingBox())!.x + initial);
     for (const part of ["node-icon", "node-context", "node-emphasis", "node-badge"]) {
       await expect(card.locator(`[part~="${part}"]`)).toBeVisible();
@@ -726,6 +735,7 @@ test.describe("Remote UX lineage", () => {
     await expect(workbench.locator('input[type="color"]')).toHaveCount(0);
     await page.locator("[aria-controls=lineage-inspector]").click();
     await expect(page.locator(".lineage-detail")).toBeVisible();
+    await expect(overview).toHaveJSProperty("open", true);
     await expect(surface).toBeInViewport({ ratio: 1 });
     expect(await width()).toBeCloseTo(initial);
     await page.getByRole("button", { name: "Fit entire graph" }).click();
@@ -826,11 +836,14 @@ test.describe("Remote UX lineage", () => {
       expect(await page.locator(".lineage-detail-content").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 
       if (width === 1440) {
+        await page.locator(".topbar .hamburger").click();
         const table = page.locator(".lineage-table-item").filter({ hasText: "long_table_identifier_" });
         await expect(table).toHaveAttribute("title", rootName);
         const snapshot = page.locator(".lineage-snapshot-info");
         await snapshot.locator("summary").click();
         await expect(snapshot).toContainText("2026-07-20 10:00:00 +08:00");
+        await page.keyboard.press("Escape");
+        await expect(page.locator("#mobile-sidebar")).toBeHidden();
       }
       await page.locator(".lineage-card").screenshot({ path: testInfo.outputPath(`lineage-${width}-${language}-${theme}.png`) });
     });

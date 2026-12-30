@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { catalogComment, getAssetCatalog, getAssetFieldPage, type AssetCatalog, type CatalogColumn } from "../../api/assets.ts";
 import type { LineageNode } from "../../api/lineage.ts";
 import { buildNavigationLocation } from "../../routing/location.ts";
+import { positiveCatalogId, warehouseReferencePath, type CatalogId } from "../../utils/catalogId.ts";
 import { Button, Input } from "../../ui/index.ts";
 import { resolveLineageNodeSchema } from "./lineageAssetNavigation.ts";
 import { describeLineageNode } from "./lineageNodePresentation.ts";
@@ -11,8 +12,10 @@ import "./lineageCatalog.css";
 
 const FIELD_BATCH = 25;
 
-function validAssetId(value: unknown): value is number {
-  return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+function validAssetId(value: unknown): value is CatalogId {
+  // Only accept canonical, exact identities. A rounded JSON number must never
+  // be used as a fallback to another table or a name-only lookup.
+  return value != null && positiveCatalogId(value) === value;
 }
 
 interface LoadedFields {
@@ -72,11 +75,16 @@ function CatalogMatches({ asset, keyword, onTotal }: CatalogFieldProps & { keywo
   return <>
     {result && (result.fields.length ? (
       <ul aria-label={t("catalog.title")} tabIndex={0}>
-        {result.fields.map(field => <li key={field.fieldId}>
-          <strong className="mono">{field.name}</strong>
-          {field.type && <code>{field.type}</code>}
-          {catalogComment(field) && <span>{catalogComment(field)}</span>}
-        </li>)}
+        {result.fields.map(field => {
+          const link = field.assetId === asset.assetId && warehouseReferencePath(asset.name, asset.assetId, field.fieldId);
+          return <li key={field.fieldId}>
+            <strong className="mono">
+              {link ? <a href={link} className="lineage-catalog-field">{field.name}</a> : field.name}
+            </strong>
+            {field.type && <code>{field.type}</code>}
+            {catalogComment(field) && <span>{catalogComment(field)}</span>}
+          </li>;
+        })}
         {result.fields.length < result.total && <li>
           <Button size="sm" disabled={pending} onClick={() => load(result)}>{t("catalog.more")}</Button>
         </li>}
@@ -100,7 +108,7 @@ function CatalogFields({ asset, count, onTotal }: CatalogFieldProps & { count: n
 interface TableProps {
   tableName: string;
   schema: string | null;
-  assetId: number | undefined;
+  assetId: CatalogId | undefined;
   showMapping: boolean;
 }
 
@@ -109,6 +117,7 @@ function TableCatalog({ tableName, schema, assetId, showMapping }: TableProps) {
   const [result, setResult] = useState<AssetCatalog | "catalogError" | "ambiguousBinding" | "noBinding" | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [fieldCount, setFieldCount] = useState<number>();
+  const [retry, setRetry] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
@@ -128,8 +137,12 @@ function TableCatalog({ tableName, schema, assetId, showMapping }: TableProps) {
       setResult(code === 404 ? "noBinding" : code === 409 ? "ambiguousBinding" : "catalogError");
     });
     return () => controller.abort();
-  }, [assetId, schema, tableName]);
+  }, [assetId, schema, tableName, retry]);
 
+  if (result === "catalogError") return <p role="alert">
+    {t("catalogError")}{" "}
+    <Button size="sm" type="button" onClick={() => { setResult(null); setRetry(n => n + 1); }}>{t("retry")}</Button>
+  </p>;
   if (!result || typeof result === "string") return <p role="status">{t(result ?? "catalog.loading")}</p>;
   const name = encodeURIComponent(result.name);
   const count = fieldCount ?? result.fieldCount;

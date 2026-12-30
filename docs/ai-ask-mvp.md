@@ -32,7 +32,7 @@
 | 普通搜索 | `GET /api/search` 保持确定性搜索、分类、部分失败 `partial/failedGroups` 和稳定资产导航；最近 #512 合并了搜索模块事务故障隔离。 | 保留原接口和 Enter 默认行为，不将关键词搜索自动交给模型。 |
 | 搜索 UI / RAG | #503 的中文 PR #505 已合并（`e70eaa38141f72aedf2212a2380a647a3093b8c4`）：单搜索框、普通资产搜索、默认关闭的 `GET /api/search/recommendations` 和可选 RAG 分组。#508 已合并（`450ddeeb13cbdef05babb061169611c4cc83a97e`）：DAP HTTP Search Service v1 客户端/契约与匿名目录投影。 | 在原页面旁增加显式“问 AI”入口、无精确匹配引导和同页单轮回答区域；RAG 建议与 AI 问答继续分离。 |
 | 权威身份与可信边界 | `RagSearchService` 调用后端 RAG HTTP v1，并根据每个请求的 catalog profile，从当前 DAP 资产目录回查 table `assetId`、field `fieldId` 及字段父表；只从 DAP 元数据构造浏览器响应，不信任远端返回的名称/分数。 | 复用现有 RAG HTTP Client 与目录校验。LLM 只能选择本次允许的候选键；候选卡片由 DAP 结构化数据生成。 |
-| Provider / 配置 | 存在受保护的管理员 RAG 搜索配置及后端 `RAG_SEARCH_SERVICE_TOKEN`，不存在通用 LLM Provider、DeepSeek/OpenAI Client 或问答 API。 | 新增服务端可选 OpenAI-compatible provider 与 `AI_ASK_*` 环境配置，不向浏览器返回 URL、模型名或密钥。 |
+| Provider / 配置 | 存在受保护的管理员 RAG 搜索配置及服务端 RAG 凭据，不存在通用 LLM Provider、DeepSeek/OpenAI Client 或问答 API。 | 新增服务端可选 OpenAI-compatible provider 与 `AI_ASK_*` 环境配置，不向浏览器返回 URL、模型名或密钥。 |
 | 详情导航 / 布局 | 搜索结果通过已有 `module=dwm` 与 stable `assetId` 进入 DAP 资产详情；结果区域上限 1200px，现有 860px / 600px 响应式规则。 | 字段来源卡使用父表 `assetId` 和字段 `fieldId` 定位字段行，表来源卡按 `assetId` 打开表详情；压缩搜索后的 Hero，增加字段/证据卡布局。 |
 | 外部 RAG / 内网版本 | DAP #508 提供 HTTP v1 客户端契约；当时未执行目标环境的外部服务联调。 | 以 GitHub main 为唯一代码基线；未访问内网机器/服务，不把内网临时改动、DeepSeek Flash 部署或未合并 dap-rag-lab 工作假定为正式能力。 |
 
@@ -222,8 +222,8 @@ External 对单个含下划线或数字的技术标识符要求精确名称。�
 ## 内网 DeepSeek 联调（待外部环境执行）
 
 1. 在隔离测试部署中同步本 PR 的 DAP 后端/前端代码；确认 `dap-rag-lab` 的 HTTP Search Service v1 已实现、可用、且与 DAP #508 客户端契约匹配（按目标服务的实际版本核验）。
-2. 使用测试元数据和明确批准的目录访问 profile 配置现有 RAG Search；服务端注入 RAG Token，验证 `/api/search/recommendations` 本身能返回 DAP 回查后的真实 synthetic test assetId/fieldId。
-3. 在 DAP 后端 Secret 中配置 LLM API Key，在 AI 管理保存 HTTPS Base URL、模型名、超时和 token 上限，按部署资源配置并发。串测准备阶段保持 `AI_LLM_FORCE_DISABLED=true`。
+2. 使用测试元数据和明确批准的目录访问 profile 配置现有 RAG Search；在 AI 管理保存 RAG Token，验证 `/api/search/recommendations` 本身能返回 DAP 回查后的真实 synthetic test assetId/fieldId。
+3. 在 AI 管理保存 LLM API Key、HTTPS Base URL、模型名、超时和 token 上限，按部署资源配置并发。串测准备阶段保持 `AI_LLM_FORCE_DISABLED=true`。
 4. 在隔离部署准备就绪后，解除应急停用并更新测试进程。用测试账户启用后台模型开关及 RAG，然后验证 `GET /api/ai/status` 返回 `{enabled:true}`；通过 UI 显式提问，检查浏览器只访问 DAP `/api/ai/*`，不会请求 Provider URL，响应卡片 ID 与 DAP 详情接口一致。
 5. 依次对正常候选、空检索、错误/失效 ID、含 prompt-injection 的合成描述、RAG 超时、LLM 超时/错误注入验证拒答与显式降级；确认 GET `/api/search` 在上述故障下仍可用。
 6. 保存脱敏日志、精确 SHA、RAG/LLM 版本和实际检查结果；任何没有实际运行的项记 `NOT RUN`。本 PR 的外网 Mock CI 不替代这些证据。

@@ -177,6 +177,27 @@ class Reset:
                     raise Refused("could not restore the seeded global AI usage row")
         log("AI_USAGE: current business-day count preserved")
 
+    def carry_forward_credentials(self):
+        """Copy only address-bound envelopes within this authorized reset."""
+        if database_identity(self.backup) != self.backup_identity:
+            raise Refused("backup file was replaced")
+        with closing(sqlite3.connect(self.backup.as_uri() + "?mode=ro", uri=True)) as source:
+            if not source.execute(
+                "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'p_ai_credential'"
+            ).fetchone():
+                return
+            rows = source.execute("SELECT kind, ciphertext FROM p_ai_credential LIMIT 3").fetchall()
+        if not rows:
+            return
+        if len(rows) > 2 or any(
+            kind not in ("llm", "rag") or not isinstance(value, str)
+            or not value.startswith("v1.") or len(value) > 6000 for kind, value in rows
+        ):
+            raise Refused("invalid provider credential store in snapshot")
+        self.check_target(self.replacement_identity)
+        with closing(sqlite3.connect(self.database.as_uri() + "?mode=rw", uri=True)) as db, db:
+            db.executemany("INSERT INTO p_ai_credential(kind, ciphertext) VALUES (?, ?)", rows)
+
     def rebuild(self):
         env = {
             **os.environ, "ASSET_DB_PROFILE": PROFILE,
@@ -196,6 +217,8 @@ class Reset:
         ], env=env)
         self.stage = "restore-ai-usage"
         self.carry_forward_usage()
+        self.stage = "restore-credentials"
+        self.carry_forward_credentials()
         self.stage = "restore-personal-overrides"
         self.check_target(self.replacement_identity)
         run_command([

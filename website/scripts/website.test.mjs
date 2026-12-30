@@ -63,7 +63,10 @@ test('Product archive facts remain consistent with the current public seed, with
  assert.match(copies[1].gallerySource,/v1\.0\.1.*60520582/);
  for(const c of copies) {
   assert.match(c.catalogEvidence,/v0\.2\.8/);
-  assert.match(c.ragCaption,/v0\.2\.7/);assert.match(c.docAI,/RAG_SEARCH_SERVICE_TOKEN/);assert.match(c.docAI,/Hybrid/);
+  assert.match(c.ragCaption,/v0\.2\.7/);assert.match(c.docAI,/Hybrid/);
+  assert.match(c.docAI,/AI 管理|AI management/);assert.match(c.docAI,/API Key/);
+  assert.match(c.docAI,/Token/);assert.match(c.docAI,/加密|encrypt/);
+  assert.doesNotMatch(c.docAI,/AI_LLM_API_KEY|RAG_SEARCH_SERVICE_TOKEN/);
   assert.match(c.galleryTabs[0].facts[0][1],/SUM\(gross_sales_amount\)/);
  }
 });

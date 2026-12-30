@@ -1,5 +1,12 @@
 {
   "canvasCurrent": "当前",
+  "workspace": {
+    "toHorizontal": "横向布局",
+    "toVertical": "纵向布局",
+    "reset": "撤销更改",
+    "vertical": "切换为纵向布局",
+    "horizontal": "切换为横向布局"
+  },
   "v2": {
     "map": "小地图",
     "keys": "方向键平移，加减键缩放，Home 适配画布，Esc 收起。",

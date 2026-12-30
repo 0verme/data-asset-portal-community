@@ -24,7 +24,7 @@ from datetime import datetime
 
 # pi-lens-ignore: python-hallucinated-import
 from pydantic import ValidationError
-from sqlalchemy import delete, func, insert, or_, select, update
+from sqlalchemy import case, delete, func, insert, or_, select, update
 
 from ..application import AuditActorMixin, actor_aware
 from ..contracts.parameter_dictionary import PORTAL_PARAM_CATEGORIES, RESERVED_PARAM_CATEGORY_CODES
@@ -44,11 +44,9 @@ from ..contracts.ai_llm_quota import (
 )
 from ..authorization import permissions as permission_contract
 from ..db.service import CoreAccess
-from ..settings import (
-    get_ai_llm_api_key,
-    get_rag_search_service_token,
-)
+from . import ai_credentials
 from ..db.tables import (
+    account_activity,
     admin_user,
     code_category,
     code_item,
@@ -57,7 +55,7 @@ from ..db.tables import (
     rbac_role_permission,
 )
 from ..utils.catalog_id import decimal_catalog_id
-from .auth_service import build_password_hash
+from .auth_service import build_password_hash, new_session_version
 from .portal_categories import category_payload, headers, ownership_check, portal_categories
 from .write_conflicts import ConcurrentWriteError, key_write, resolve_write_conflicts
 from .role_options import ENABLED_ROLE_FLAGS, role_options_statement
@@ -84,6 +82,15 @@ MAX_USERNAME_LENGTH = 64
 DICT_CODE_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,63}$")
 MENU_CODE_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{1,31}$")
 ROLE_CODE_RE = re.compile(r"^[a-z][a-z0-9_-]{0,63}$")
+
+
+def _rotate_session_version():
+    # Rotate without fetching any credential state in the directory queries.
+    candidate = new_session_version()
+    return case(
+        (admin_user.c.session_version == candidate, 1 if candidate != 1 else 2),
+        else_=candidate,
+    )
 
 
 class SystemManagementError(Exception):
@@ -830,6 +837,7 @@ class SystemManagementService(AuditActorMixin):
                 id=self._core_next_pk(),
                 username=user["username"],
                 password_hash=build_password_hash(password),
+                session_version=new_session_version(),
                 display_name=user["displayName"],
                 status=self._user_status_to_db_status("enabled"),
                 role="admin",
@@ -852,6 +860,7 @@ class SystemManagementService(AuditActorMixin):
                 id=next_id,
                 username=user["username"],
                 password_hash=build_password_hash(user["username"]),
+                session_version=new_session_version(),
                 display_name=user["displayName"],
                 status=self._user_status_to_db_status(user["status"]),
                 role=user["role"],
@@ -893,6 +902,8 @@ class SystemManagementService(AuditActorMixin):
             .where(admin_user.c.id == int(row["id"]), admin_user.c.username == username)
             .values(
                 username=user["username"],
+                session_version=(_rotate_session_version() if user["username"] != username
+                                 else admin_user.c.session_version),
                 display_name=user["displayName"],
                 status=self._user_status_to_db_status(user["status"]),
                 role=user["role"],
@@ -950,6 +961,7 @@ class SystemManagementService(AuditActorMixin):
                 .where(admin_user.c.id == target_id, admin_user.c.username == username)
                 .values(
                     password_hash=build_password_hash(current_username),
+                    session_version=_rotate_session_version(),
                     updated_at=func.current_timestamp(),
                 )
             ])
@@ -984,6 +996,9 @@ class SystemManagementService(AuditActorMixin):
         ])
         if changed != 1:
             raise SystemUserNotFoundError(f"User not found: {username}")
+        # IDs may be reused after deletion. This runs in the same audited
+        # transaction as the user deletion, before any new owner can see it.
+        self._core_execute([delete(account_activity).where(account_activity.c.user_id == int(row["id"]))])
         sync_assignee(self._core, username, None)
         return before
 
@@ -1137,6 +1152,20 @@ class SystemManagementService(AuditActorMixin):
         except DailyLLMQuotaUnavailable:
             raise SystemDataSourceError("AI 配置存储不可用，模型调用已停用。") from None
 
+    @staticmethod
+    def _split_credential(payload, field):
+        try:
+            return ai_credentials.split_credential(payload, field)
+        except ai_credentials.CredentialError as error:
+            raise SystemValidationError(str(error)) from None
+
+    @staticmethod
+    def _effective_credential(kind, old_url, new_url, change):
+        try:
+            return ai_credentials.effective(kind, old_url, new_url, change)
+        except ai_credentials.CredentialError as error:
+            raise SystemValidationError(str(error)) from None
+
     def get_ai_llm_daily_quota(self, *, transaction=None):
         settings = self._read_ai_llm_settings()
         try:
@@ -1148,16 +1177,18 @@ class SystemManagementService(AuditActorMixin):
             **settings.preferences.model_dump(by_alias=True),
             "configurationSource": settings.source,
             "availability": settings.availability,
-            "apiKeyConfigured": bool(get_ai_llm_api_key()),
+            "apiKeyConfigured": bool(ai_credentials.lookup("llm", settings.preferences.base_url)),
+            "credentialEditable": True,
         }
 
     @actor_aware
-    def update_ai_llm_daily_quota(self, payload, *, transaction=None):
+    def update_ai_llm_daily_quota(self, payload, *, transaction=None, backfill_missing_child=False):
         if not isinstance(payload, dict):
             raise SystemValidationError(
                 "AI Ask configuration validation failed",
                 [{"field": "body", "message": "Request body must be a JSON object"}],
             )
+        payload, credential = self._split_credential(payload, "baseUrl")
         try:
             patch = AiAskLlmConfigUpdate.model_validate(payload)
         except ValidationError as error:
@@ -1174,7 +1205,7 @@ class SystemManagementService(AuditActorMixin):
             ) from None
 
         supplied_fields = patch.model_fields_set
-        if not supplied_fields:
+        if not supplied_fields and credential is ai_credentials.UNCHANGED:
             raise SystemValidationError(
                 "AI Ask configuration validation failed",
                 [{"field": "body", "message": "At least one configuration field is required"}],
@@ -1192,7 +1223,7 @@ class SystemManagementService(AuditActorMixin):
             # Read after locking the shared row so concurrent partial updates compose.
             before_settings = self._read_ai_llm_settings().preferences.model_dump(by_alias=True, exclude_unset=True)
             merged_settings_dict = before_settings
-            if llm_patch:
+            if llm_patch or credential is not ai_credentials.UNCHANGED:
                 try:
                     validated_settings = AiAskLlmStoredConfig.model_validate(before_settings | llm_patch)
                 except ValidationError as error:
@@ -1207,11 +1238,25 @@ class SystemManagementService(AuditActorMixin):
                         "AI Ask configuration validation failed",
                         details or None,
                     ) from None
-                if validated_settings.enabled and not get_ai_llm_api_key():
+                available = self._effective_credential(
+                    "llm", before_settings.get("baseUrl", ""), validated_settings.base_url, credential,
+                )
+                if ai_credentials.exposed_in(available, validated_settings.base_url, validated_settings.model):
+                    raise SystemValidationError("请勿将密钥填入地址或模型名称。")
+                # Only the migration CLI can fill a missing child before key
+                # rotation. Recheck the locked row and never change credentials.
+                child_backfill = (
+                    backfill_missing_child
+                    and supplied_fields == {"indicator_development_enabled"}
+                    and "indicatorDevelopmentEnabled" not in before_settings
+                    and credential is ai_credentials.UNCHANGED
+                )
+                if validated_settings.enabled and not available and not child_backfill:
                     raise SystemValidationError(
-                        "启用 AI 问答前必须在后端部署 Secret 中配置 AI_LLM_API_KEY",
-                        [{"field": "enabled", "message": "AI_LLM_API_KEY is required before enabling AI Q&A"}],
+                        "请先保存 API Key 再启用 AI 问答。移除密钥前请关闭 AI 问答。",
+                        [{"field": "enabled", "message": "A saved API key is required for AI Q&A"}],
                     )
+                ai_credentials.write(self._core, "llm", validated_settings.base_url, credential)
                 merged_settings_dict = validated_settings.model_dump(by_alias=True, exclude_unset=True)
             try:
                 before_limit = daily_llm_quota_service.get_daily_limit()
@@ -1248,6 +1293,8 @@ class SystemManagementService(AuditActorMixin):
                 "dailyLimit": effective_limit,
                 **merged_settings_dict,
             }
+            if credential is not ai_credentials.UNCHANGED:
+                audit.after["keyAction"] = "replace" if credential else "remove"
         common_code_service.invalidate([AI_LLM_QUOTA_CATEGORY_CODE])
         return self.get_ai_llm_daily_quota(transaction=transaction)
 
@@ -1295,13 +1342,18 @@ class SystemManagementService(AuditActorMixin):
         """Return browser-safe config; never include the server-side token."""
         config = self.get_rag_search_config()
         retrieval_mode = resolve_retrieval_mode(config)
+        # Never expose unvalidated legacy URLs from Local or retired Hybrid.
+        try:
+            address = RagSearchConfig(serviceUrl=config.get("serviceUrl", "")).service_url
+        except ValidationError:
+            address = ""
         payload = {
             **config,
             "retrievalMode": retrieval_mode,
-            "serviceUrl": config.get("serviceUrl", "") if retrieval_mode == "external" else "",
+            "serviceUrl": address if retrieval_mode == "external" or config.get("retrievalMode") != "hybrid" else "",
             "legacyHybrid": config.get("retrievalMode") == "hybrid",
             "requireIndexProof": config.get("retrievalMode") == "hybrid" or config.get("requireIndexProof", False),
-            "tokenConfigured": bool(get_rag_search_service_token()),
+            "tokenConfigured": bool(ai_credentials.lookup("rag", address)),
         }
         return RagSearchConfigView.model_validate(payload).model_dump(by_alias=True)
 
@@ -1311,6 +1363,7 @@ class SystemManagementService(AuditActorMixin):
             payload.get(key) == "hybrid" for key in ("retrievalMode", "retrieval_mode")
         ):
             raise SystemValidationError("Hybrid 已退役。请升级管理客户端并选择 Local 或 External。")
+        payload, credential = self._split_credential(payload, "serviceUrl")
         try:
             config = RagSearchConfigUpdate.model_validate(payload)
         except ValidationError as error:
@@ -1343,6 +1396,14 @@ class SystemManagementService(AuditActorMixin):
             config.service_url if "service_url" in supplied_fields
             else str(before.get("serviceUrl") or "")
         )
+        if "service_url" in supplied_fields:
+            try:
+                effective_service_url = RagSearchConfig(serviceUrl=effective_service_url).service_url
+            except ValidationError:
+                raise SystemValidationError("请填写无凭据、无路径的有效 RAG 服务地址。") from None
+        token = self._effective_credential("rag", before.get("serviceUrl", ""), effective_service_url, credential)
+        if ai_credentials.exposed_in(token, effective_service_url):
+            raise SystemValidationError("请勿将认证 Token 填入服务地址。")
         if effective_enabled and effective_mode in {"external", "hybrid"}:
             try:
                 RagSearchConfig.model_validate({
@@ -1352,12 +1413,13 @@ class SystemManagementService(AuditActorMixin):
                 })
             except ValidationError:
                 raise SystemValidationError("启用 External 检索前必须配置有效的 RAG Service URL") from None
-            if not get_rag_search_service_token():
+            if not token:
                 raise SystemValidationError(
-                    "启用 External 检索前必须在后端部署 Secret 中配置 RAG_SEARCH_SERVICE_TOKEN"
+                    "请先保存 RAG Token 再启用 External 检索。移除前请关闭外部服务。"
                 )
 
         after = config.model_dump(by_alias=True)
+        after["serviceUrl"] = effective_service_url
         aliases = {
             "enabled": "enabled",
             "retrieval_mode": "retrievalMode",
@@ -1386,7 +1448,10 @@ class SystemManagementService(AuditActorMixin):
         if legacy and explicit_mode and effective_enabled and effective_mode == "external":
             # Verify the proposed endpoint with the current administrator's scope.
             # The conditional write below still protects against a concurrent edit.
-            reason = check_migration(proposed) if check_migration else "index_review_required"
+            reason = "index_review_required"
+            if check_migration:
+                reason = (check_migration(proposed) if credential is ai_credentials.UNCHANGED
+                          else check_migration(proposed, token))
             if reason is not None:
                 raise SystemValidationError(
                     "未能核验旧 Hybrid 配置的外部索引。请管理员检查服务、授权和索引，或主动选择 Local。",
@@ -1423,6 +1488,11 @@ class SystemManagementService(AuditActorMixin):
             ])
             if changed != 1:
                 raise RagConfigConflictError("检索配置已变化，请刷新页面后重新确认。")
+            # The conditional write owns the parent row now. A key-only
+            # change may have happened concurrently without changing ext_json.
+            if credential is ai_credentials.UNCHANGED and token != ai_credentials.lookup("rag", effective_service_url):
+                raise RagConfigConflictError("检索凭据已变化，请刷新页面后重新确认。")
+            ai_credentials.write(self._core, "rag", effective_service_url, credential)
             audit.before = {
                 **{key: before[key] for key in safe_fields},
                 "retrievalMode": before.get("retrievalMode") or resolve_retrieval_mode(before),
@@ -1435,6 +1505,8 @@ class SystemManagementService(AuditActorMixin):
                 "requireIndexProof": effective_mode == "hybrid" or after.get("requireIndexProof", False),
                 "serviceUrlConfigured": bool(after.get("serviceUrl")),
             }
+            if credential is not ai_credentials.UNCHANGED:
+                audit.after["keyAction"] = "replace" if credential else "remove"
         common_code_service.invalidate(["RAG_SEARCH_CONFIG"])
         return self.get_rag_search_config_public()
 

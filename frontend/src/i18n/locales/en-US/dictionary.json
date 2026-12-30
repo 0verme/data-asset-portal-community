@@ -1,4 +1,23 @@
 {
+  "importTools": {
+    "template": "Download CSV template",
+    "drop": "Drop a file or press Enter to choose one",
+    "all": "All {{total}}",
+    "filter": "Filter preview by import action",
+    "scope": "Filtering only affects the preview. All {{total}} new or updated roots will be submitted.",
+    "changed": "Previously “{{before}}”",
+    "noValue": "Empty",
+    "find": "Find related assets",
+    "fileType": "Choose a CSV, TSV, or TXT file."
+  },
+  "workspace": {
+    "category": "Filter roots by category {{name}}",
+    "clearRoots": "Clear category and keyword",
+    "clearTables": "Clear category and status",
+    "clearEntries": "Clear entry filters",
+    "rootRange": "{{visible}} on this page · {{matched}} matched",
+    "categoryHint": "Choose a category to filter roots. Select it again to clear it."
+  },
   "library": {
     "categoryCounts": "Category counts ({{count}})",
     "title": "Root Library",

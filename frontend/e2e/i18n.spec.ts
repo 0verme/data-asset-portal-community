@@ -6,7 +6,11 @@ async function expectCurrentWarehouseInEnglish(page: Page) {
   const more = navigation.getByRole("button", { name: "More", exact: true });
   await expect(warehouse.or(more).first()).toBeVisible();
   if (await warehouse.isVisible()) {
-    await expect(warehouse).toHaveClass(/active/);
+    if ((page.viewportSize()?.width ?? 0) >= 1200) {
+      await expect(warehouse).toHaveAttribute("aria-current", "page");
+    } else {
+      await expect(warehouse).toHaveClass(/active/);
+    }
     return;
   }
   await expect(more).toHaveClass(/active/);

@@ -3,6 +3,7 @@ import test from "node:test";
 
 import {
   createOperationLogQueryState,
+  hasReversedLogRange,
   resolveOperationLogPageSize,
   resolveOperationLogRequestPage,
   withOperationLogFilter,
@@ -25,4 +26,14 @@ test("operation log respects returned page size and infers legacy server caps on
   assert.equal(resolveOperationLogPageSize(2, 100, { items: Array(50), total: 201 }), 100);
   assert.equal(resolveOperationLogPageSize(1, 100, { items: Array(20), total: 20 }), 100);
   assert.equal(resolveOperationLogPageSize(1, 100, { items: Array(50), total: 201, pageSize: 40 }), 40);
+});
+
+test("operation log allows open-ended filters and inclusive same-minute bounds", () => {
+  const filter = createOperationLogQueryState().filter;
+  const startTime = "2026-10-01 09:30:00";
+  const endTime = "2026-10-01 09:30:59";
+  assert.equal(hasReversedLogRange({ ...filter, startTime }), false);
+  assert.equal(hasReversedLogRange({ ...filter, endTime }), false);
+  assert.equal(hasReversedLogRange({ ...filter, startTime, endTime }), false);
+  assert.equal(hasReversedLogRange({ ...filter, startTime, endTime: "2026-10-01 09:29:59" }), true);
 });

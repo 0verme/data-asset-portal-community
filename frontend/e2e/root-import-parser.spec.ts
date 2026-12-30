@@ -389,3 +389,27 @@ test("Remote root import keeps a previous draft blocked after the replacement fi
   expect(reads.batches).toEqual([["base"], ["base"]]);
   expect(imports).toEqual([]);
 });
+
+
+test("root template, row changes and preview filters preserve the full valid submission", async ({ page }) => {
+  const imports = await installRootApiFixtures(page);
+  await openRootImport(page);
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "下载 CSV 模板" }).click();
+  expect((await download).suggestedFilename()).toBe("word-roots.csv");
+  await page.getByLabel("批量导入内容").fill([
+    "abbr,en,cn,cat,desc,example",
+    "base,base,新版基础词根,公共词根,fixture,base_id",
+    "amt,amount,金额,公共词根,,",
+    "bad,invalid,,公共词根,,",
+  ].join("\n"));
+  const rows = page.locator(".fields tbody tr");
+  await page.getByRole("button", { name: "更新 1", exact: true }).click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows.locator(".std-import-diff")).toContainText("更新前为「基础词根」");
+  await page.getByRole("button", { name: "错误 1", exact: true }).click();
+  await expect(rows).toContainText("缺少中文名");
+  await expect(page.getByText(/筛选只影响预览.*共 2 条/)).toBeVisible();
+  await page.getByRole("button", { name: "确认导入" }).click();
+  await expect.poll(() => imports[0]?.map(item => item.abbr)).toEqual(["base", "amt"]);
+});

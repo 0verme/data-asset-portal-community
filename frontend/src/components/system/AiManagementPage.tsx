@@ -1,7 +1,9 @@
 import { useTranslation } from "react-i18next";
+import { ShieldCheck } from "@phosphor-icons/react";
 
 import { AiLlmDailyQuotaPanel } from "./AiLlmDailyQuotaPanel.tsx";
 import { RagSearchConfigPanel } from "./RagSearchConfigPanel.tsx";
+import "./aiManagement.css";
 
 export function AiManagementPage({ canEdit }: { canEdit: boolean }) {
   const { t } = useTranslation("common");
@@ -14,13 +16,15 @@ export function AiManagementPage({ canEdit }: { canEdit: boolean }) {
           <div className="page-sub">{t("aiManagement.description")}</div>
         </div>
       </div>
-      {!canEdit ? (
-        <div className="rag-config-message" role="status">
-          {t("aiManagement.readOnly")}
+      {!canEdit && (
+        <div className="rag-config-message ai-readonly" role="status">
+          <ShieldCheck size={17} aria-hidden />{t("aiManagement.readOnly")}
         </div>
-      ) : null}
-      <AiLlmDailyQuotaPanel canEdit={canEdit} />
-      <RagSearchConfigPanel canEdit={canEdit} />
+      )}
+      <div className="ai-settings-grid">
+        <RagSearchConfigPanel canEdit={canEdit} />
+        <AiLlmDailyQuotaPanel canEdit={canEdit} />
+      </div>
     </div>
   );
 }

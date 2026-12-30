@@ -73,10 +73,12 @@ test("warehouse field types meet AA contrast in light mode without changing down
     const color = getComputedStyle(element).color;
     const probe = document.createElement("span");
     probe.style.color = "var(--ink-2)";
-    document.body.append(probe);
+    // Resolve the theme token inside the same workspace as the field table.
+    const panel = element.closest(".asset-detail-panel")!;
+    panel.append(probe);
     const ink = getComputedStyle(probe).color;
     probe.remove();
-    const surface = getComputedStyle(document.querySelector(".asset-detail-panel")!).backgroundColor;
+    const surface = getComputedStyle(panel).backgroundColor;
     const rgb = (value: string) => {
       const match = value.match(/(?:rgb\()?\s*(\d+)\D+(\d+)\D+(\d+)/i);
       return match ? match.slice(1).map(Number) : null;

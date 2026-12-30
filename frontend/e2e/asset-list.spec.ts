@@ -97,7 +97,15 @@ test("asset filter, list/card/group modes, URL state, and browser history remain
   await group.click();
   await expect(group).toHaveAttribute("aria-pressed", "true");
   await expect(page).toHaveURL(/layout=group/);
-  await expect(page.locator(".asset-page .group-sec").first()).toBeVisible();
+  const section = page.locator(".asset-page .group-sec").first();
+  const disclosure = section.locator(".catalog-disclosure");
+  await expect(section).toBeVisible();
+  await disclosure.press("Enter");
+  await expect(disclosure).toHaveAttribute("aria-expanded", "false");
+  await expect(section.locator(".group-grid")).toBeHidden();
+  await disclosure.press("Space");
+  await expect(section.locator(".gcard").first()).toBeVisible();
+  await expect(page).toHaveURL(/layout=group/);
 
   const domainGroup = page.locator("#mobile-sidebar .asset-sidebar-filter-group")
     .filter({ has: page.getByText("主题域", { exact: true }) });

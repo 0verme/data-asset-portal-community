@@ -1,0 +1,203 @@
+.lineage-page .lineage-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-block: 0 14px;
+}
+.lineage-toolbar .page-head { flex: 1 1 235px; min-width: 0; margin: 0; }
+.lineage-toolbar .page-title { margin: 0; }
+.lineage-page .lineage-toolbar .page-sub { display: flex; align-items: center; gap: 6px; }
+.lineage-toolbar .page-sub svg { flex-shrink: 0; }
+.lineage-toolbar .page-head > div { min-width: 0; max-width: 100%; }
+.lineage-page .lineage-toolbar .lineage-snapshot-trigger {
+  padding: 0;
+  color: var(--ink-2);
+  border: none;
+  background: transparent;
+  height: auto;
+  min-height: 0;
+  min-width: 0;
+  max-width: 100%;
+  font-size: 12px;
+  font-weight: 400;
+}
+.lineage-toolbar .lineage-snapshot-trigger:hover { color: var(--accent); }
+.lineage-snapshot-trigger span { text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+.lineage-snapshot-facts {
+  display: grid;
+  grid-template-columns: minmax(96px, 28%) minmax(0, 1fr);
+  gap: 12px;
+  margin: 0 0 18px;
+  font-size: 14px;
+  dt { color: var(--ink-2); }
+  dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+}
+.lineage-snapshot-scope {
+  margin: 0;
+  padding: 12px 14px;
+  font-size: 14px;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-radius: 10px;
+}
+.lineage-toolbar .lineage-query { flex: 1 1 500px; min-width: 0; max-width: 600px; }
+.lineage-toolbar .lineage-query input { font: 13px var(--sans); }
+.lineage-toolbar .lineage-impact-action { flex-shrink: 0; }
+.lineage-control-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 10px 18px;
+  padding: 8px 12px;
+  margin-bottom: 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--catalog-radius, 14px);
+  box-shadow: var(--catalog-shadow, var(--shadow-sm));
+}
+.lineage-control-strip .lineage-actions {
+  padding: 0;
+  margin: 0;
+  border: 0;
+  gap: 14px;
+  min-width: 0;
+}
+.lineage-actions[data-changed="true"] > button { border-color: var(--accent-line); color: var(--accent); background: var(--accent-soft); }
+.lineage-page .lineage-direction input:checked + span { background: var(--surface); box-shadow: var(--shadow-sm); }
+.lineage-modes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin: 0 0 14px;
+  gap: 4px;
+}
+.lineage-control-strip .lineage-modes { margin: 0; }
+.lineage-modes .dap-ui-button {
+  gap: 6px;
+  padding: 0 10px;
+  min-height: 34px;
+  border-radius: 8px;
+  background: transparent;
+  box-shadow: none;
+  border-color: transparent;
+  color: var(--ink-2);
+  font-weight: 500;
+  font-size: 13px;
+}
+.lineage-modes .dap-ui-button:is(:hover,[aria-pressed="true"]),
+.lineage-panel-actions .dap-ui-button[aria-expanded="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: transparent;
+}
+.lineage-modes .dap-ui-button[aria-pressed="true"] { font-weight: 650; }
+.lineage-page .lineage-card,
+.lineage-page .lineage-detail,
+.impact-panel :is(.impact-inventory,.impact-witness,.impact-summary),
+.lineage-coverage {
+  border: 1px solid var(--line);
+  border-radius: var(--catalog-radius, 14px);
+  box-shadow: var(--catalog-shadow, var(--shadow-sm));
+}
+.lineage-page .lineage-card-head { padding: 11px 15px; gap: 8px 12px; }
+.lineage-page .lineage-card-head > .lineage-root:first-child { flex: 1 1 225px; min-width: 0; }
+.lineage-root-identity { display: flex; align-items: center; gap: 10px; }
+.lineage-root-icon {
+  display: grid;
+  flex-shrink: 0;
+  place-content: center;
+  color: var(--info);
+  background: var(--info-soft);
+  width: 35px;
+  height: 35px;
+  border-radius: 10px;
+}
+.lineage-root-identity strong { color: var(--ink); font-size: 14px; }
+.lineage-root-identity small { display: block; margin-top: 3px; font-size: 12px; }
+.lineage-root-identity .mono { font-size: 11px; }
+.lineage-filter-state { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 6px; }
+.lineage-filter-state .lineage-applied { margin: 0; }
+.lineage-page .lineage-panel-actions { gap: 6px; margin-inline-start: auto; }
+.lineage-page .lineage-panel-actions button { height: 31px; border-color: var(--line); box-shadow: none; }
+.lineage-page .lineage-view-tools { gap: 7px; padding: 8px 14px; background: var(--surface); border-bottom: 1px solid var(--line); }
+.lineage-page .lineage-view-tools .lineage-view-tool {
+  border-color: var(--line);
+  box-shadow: none;
+  min-height: 32px;
+}
+.lineage-view-tools .lineage-rotate { display: inline-flex; align-items: center; gap: 6px; }
+.lineage-view-tools .lineage-view-tool:enabled:hover { background: var(--accent-soft); color: var(--accent); }
+.lineage-page .lineage-detail .lineage-card-head { color: var(--ink); font-size: 14px; }
+.lineage-page .lineage-detail h2 { margin-block: 16px 0; font-weight: 650; }
+.lineage-detail-content > dl:not(.lineage-relation) {
+  padding: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  border-radius: 9px;
+  gap: 8px;
+}
+.lineage-detail-content > p[role="status"] { font-size: 12px; color: var(--ink-2); }
+.lineage-detail .lineage-picker select { min-width: 0; padding: 8px; }
+.lineage-detail .lineage-neighbors h3 { font-size: 14px; }
+.lineage-detail .lineage-peer-group h4 { padding: 5px 9px; border-radius: 6px; color: var(--accent); background: var(--accent-soft); }
+.lineage-detail .lineage-evidence { align-items: center; }
+.lineage-detail .lineage-evidence strong { white-space: nowrap; }
+.lineage-detail .lineage-tech { padding-block: 8px; }
+.lineage-page .lineage-candidates { max-height: min(32dvh,320px); overflow: auto; gap: 5px; padding: 3px; }
+.lineage-page .lineage-candidate { border-color: var(--line); font-size: 13px; }
+.lineage-page .lineage-candidate:is(:hover,:focus-visible) { color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft); }
+.impact-panel .impact-header h2 { font-size: 22px; font-weight: 650; }
+.impact-header .impact-controls button[aria-pressed="true"], .impact-toolbar button[aria-pressed="true"] {
+  background: var(--accent-soft);
+  border-color: transparent;
+  color: var(--accent);
+}
+.impact-panel .impact-summary > div:first-child strong { color: var(--accent); }
+.impact-panel .rec-table th { background: var(--surface-2); }
+.impact-panel .rec-table tbody tr:hover { background: var(--accent-soft); }
+
+/* Give the viewer the remaining scrollport, including on 2K monitors. */
+@media (min-width: 1101px) {
+  .main-inner:has(.lineage-page) { height: 100%; }
+  .lineage-page { display: flex; flex-direction: column; height: 100%; }
+  .lineage-page > * { flex-shrink: 0; }
+  .lineage-page .lineage-layout:not(:fullscreen):has(.lineage-canvas) { flex: 1 0 445px; grid-template-rows: minmax(0,1fr); }
+  .lineage-layout .lineage-card:has(.lineage-canvas),
+  .lineage-layout .lineage-canvas-shell,
+  .lineage-layout .lineage-surface { display: flex; flex-direction: column; }
+  .lineage-layout .lineage-card:has(.lineage-canvas) { align-self: stretch; }
+  .lineage-layout .lineage-canvas-shell, .lineage-layout .lineage-surface { flex: 1; min-height: 0; }
+  .lineage-page .lineage-layout:not(:fullscreen) .lineage-surface .lineage-canvas { flex: 1; height: auto; min-height: 285px; }
+}
+/* Keep the viewer's own zoom controls inside short desktop viewports. */
+@media (min-width: 1101px) and (max-height: 800px) {
+  .main-inner:has(.lineage-page) { padding-block: 14px 10px; }
+  .lineage-page .lineage-toolbar, .lineage-page .lineage-control-strip { margin-bottom: 9px; }
+  .lineage-page .lineage-control-strip { gap: 7px 10px; padding: 6px 10px; }
+  .lineage-page .lineage-modes .dap-ui-button { padding-inline: 8px; }
+  .lineage-control-strip .lineage-actions { gap: 8px; }
+  .lineage-page .lineage-card-head, .lineage-page .lineage-view-tools { padding-block: 7px; }
+  .lineage-page .lineage-layout:not(:fullscreen):has(.lineage-canvas) { flex-basis: 390px; }
+}
+@media (max-width: 1099px) {
+  .lineage-page .lineage-toolbar { gap: 10px; }
+  .lineage-toolbar .lineage-query { flex-basis: 450px; max-width: none; }
+  .lineage-control-strip .lineage-actions { gap: 8px; }
+}
+@media (max-width: 767px) {
+  .lineage-control-strip .lineage-actions { width: 100%; }
+  .lineage-page .lineage-toolbar .lineage-query { order: 1; flex-basis: 100%; }
+  .lineage-page .lineage-card-head { gap: 9px; padding: 11px; }
+  .lineage-page .lineage-panel-actions { margin: 0; }
+  .lineage-page .lineage-view-tools { padding: 9px 10px; }
+  .lineage-toolbar .lineage-query > button { min-width: 0; }
+  .lineage-modes .dap-ui-button { padding: 0 8px; }
+}
+@media (max-width: 480px) {
+  .lineage-page .lineage-control-strip { padding: 9px; }
+  .lineage-modes .dap-ui-button { font-size: 12px; min-height: 34px; gap: 4px; }
+  .lineage-control-strip .lineage-direction { gap: 6px; }
+  .lineage-page .lineage-card-head > .lineage-root:first-child { flex-basis: 100%; }
+}

@@ -14,6 +14,7 @@ from fastapi import (  # pyright: ignore[reportAttributeAccessIssue]
     Body,
     Depends,
     FastAPI,
+    Request,
 )
 from fastapi.responses import JSONResponse  # pyright: ignore[reportMissingImports]
 
@@ -27,10 +28,16 @@ from ...services.auth_service import AuthError, AuthValidationError
 from ...services.operation_log_service import (
     OPERATION_TYPE_LOGIN,
     OPERATION_TYPE_LOGOUT,
+    OPERATION_TYPE_UPDATE,
 )
 from ...security.login_protection import LoginAttemptLimiter
 from ..auth import clear_native_session_cookie, set_native_session_cookie
-from ..dependencies import get_authorization_service, get_request_context
+from ..dependencies import (
+    get_authorization_service,
+    get_request_context,
+    require_authenticated,
+    verify_account_header,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -114,7 +121,9 @@ def _register_auth_routes(
             )
 
         login_protection.record_success(username, _context.client_address)
-        identity = identity_for_session(user)
+        user = dict(user)
+        version = user.pop("_session_version", 0)
+        identity = replace(identity_for_session(user), session_version=version)
         user = _auth_payload(identity, authorization, user)
         set_current_request_identity(identity)
         operation_logs.record_best_effort_audit(
@@ -124,7 +133,7 @@ def _register_auth_routes(
             operation_desc="管理员登录系统",
         )
         response = JSONResponse(content={"message": "登录成功", "data": user})
-        set_native_session_cookie(response, user, bool(data.get("remember")))
+        set_native_session_cookie(response, user, bool(data.get("remember")), session_version=version)
         return response
 
     @auth_router.get("/me")
@@ -160,6 +169,49 @@ def _register_auth_routes(
             data["role"] = current.role_code
         data["permissions"] = list(authorization.get_permissions(context.identity))
         return JSONResponse(content={"data": data})
+
+    @auth_router.post("/change-password")
+    def change_password(
+        request: Request,
+        payload: dict[str, Any] | None = Body(default=None),
+        context: RequestContext = Depends(require_authenticated),
+    ):
+        identity = context.identity
+        assert identity is not None and identity.user  # require_authenticated
+        username = identity.user
+        verify_account_header(request, username)
+        if request.headers.get("content-type", "").partition(";")[0].strip().lower() != "application/json":
+            return JSONResponse(status_code=415, content={
+                "error": {"code": "INVALID_PASSWORD_CHANGE", "message": "请使用 JSON 提交密码。"},
+            })
+
+        def failure(status: int, error: dict) -> JSONResponse:
+            operation_logs.record_best_effort_audit(
+                module_name="用户管理",
+                operation_type=OPERATION_TYPE_UPDATE,
+                operation_object=username,
+                operation_desc="自助修改密码失败",
+                result_status="failure",
+                error_message=error["message"],
+            )
+            return JSONResponse(status_code=status, content={"error": error}, headers={"Cache-Control": "no-store"})
+
+        decision = login_protection.check(username, context.client_address)
+        if not decision.allowed:
+            response = failure(429, {"code": LOGIN_RATE_LIMIT_CODE, "message": LOGIN_RATE_LIMIT_MESSAGE})
+            response.headers["Retry-After"] = str(decision.retry_after_seconds)
+            return response
+        try:
+            auth_service.change_password(identity, payload, operation_logs=operation_logs)
+        except AuthError as error:
+            if error.code == "CURRENT_PASSWORD_INCORRECT":
+                login_protection.record_failure(username, context.client_address)
+            return failure(error.status_code, error.to_dict())
+        login_protection.record_success(username, context.client_address)
+        set_current_request_identity(None)
+        response = JSONResponse(content={"message": "密码已修改，请重新登录。"}, headers={"Cache-Control": "no-store"})
+        clear_native_session_cookie(response)
+        return response
 
     @auth_router.post("/logout")
     def logout(

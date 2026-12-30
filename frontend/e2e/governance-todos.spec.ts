@@ -19,6 +19,32 @@ test("Mock: governance direct access and navigation respect private grants", asy
   await expect(page.locator('[data-nav-measure-item="governanceTodos"]')).toHaveCount(0);
 });
 
+test("Mock: the homepage checks governance read access and opens the assigned list", async ({ page }) => {
+  await mockSession(page, ["governance_todo:write"]);
+  await page.goto("/");
+  await expect(page.locator(".sp-stat-card").first()).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(page.locator(".workspace-tools")).toBeVisible();
+  await expect(page.locator(".workspace-tools").getByRole("button", { name: "分配给我" })).toHaveCount(0);
+  const mine = page.getByRole("region", { name: "分配给我" });
+  await expect(mine).toHaveCount(0);
+  const reader = await page.context().newPage();
+  await reader.setViewportSize({ width: 1280, height: 900 });
+  await mockSession(reader, ["governance_todo:read"]);
+  await reader.goto("/");
+  const assigned = reader.getByRole("region", { name: "分配给我" });
+  await expect(assigned.locator("h3 small")).toHaveText("0");
+  await assigned.getByRole("button", { name: "全部" }).click();
+  await expect(reader).toHaveURL(/\/governance-todos$/);
+  await expect(reader.locator("[aria-selected=true] [data-view=mine]")).toBeVisible();
+  await expect(reader.getByRole("heading", { name: "暂无待办" })).toBeVisible();
+  await expect(reader.getByRole("button", { name: "新建待办" })).toHaveCount(0);
+  await reader.locator(".workspace-rail").getByRole("button", { name: "首页" }).click();
+  await reader.locator(".workspace-tools").getByRole("button", { name: "通知中心" }).click();
+  await reader.getByRole("dialog", { name: "通知中心" }).getByRole("button", { name: "分配给我" }).click();
+  await expect(reader.locator("[aria-selected=true] [data-view=mine]")).toBeVisible();
+});
+
 test("Mock: a reader opens the English mobile to-do list without maintenance controls", async ({ page }) => {
   await mockSession(page, ["governance_todo:read"]);
   await page.setViewportSize({ width: 390, height: 844 });
@@ -78,8 +104,7 @@ test("Mock: governance links open all four typed assets and incomplete lists", a
   await mockSession(page);
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("/data-warehouse");
-  await page.getByRole("button", { name: "更多", exact: true }).click();
-  await page.getByRole("menuitem", { name: "资产治理" }).click();
+  await page.locator("#workspace-rail").getByRole("button", { name: "资产治理" }).click();
   await expect(page.getByRole("navigation", { name: "资产治理" }).getByRole("button", { name: "治理待办" }))
     .toHaveAttribute("aria-current", "page");
 

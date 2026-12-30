@@ -112,6 +112,7 @@ export function UpstreamList({
         <EmptyState title={t("list.empty")} desc={t("list.emptyHint")} />
       ) : view === "card" ? (
         <CardGridView
+          icon="server"
           items={systems}
           getKey={(item) => item.id}
           getAccessibleLabel={(item) => t("list.open", { name: item.name })}

@@ -10,7 +10,8 @@
 | 模块 | 前端 API | Base Path | Community 当前状态 | 说明 |
 | --- | --- | --- | --- | --- |
 | 门户 / Repository Module Contract / 搜索 | `api/portal.ts`、`api/search.ts`、`api/hotKeywords.ts` | `/api/portal`、`/api/capabilities`、`/api/search`、`/api/search/hot-keywords` | 已注册 | 门户统计、兼容的仓库模块 capability contract、统一搜索 |
-| 认证 | `api/auth.ts` | `/api/auth` | 已注册 | 登录、登出、获取当前用户 |
+| 认证 | `api/auth.ts`、`api/changePassword.ts` | `/api/auth` | 已注册 | 登录、登出、获取当前用户、自助改密 |
+| 个人工作空间 | `api/accountLibrary.ts`、`api/notifications.ts` | `/api/account` | 已注册 | 收藏、最近访问、通知与已读状态 |
 | 上游卸数 | `api/upstream.ts` | `/api/upstreams` | 已注册 | 管理上游源系统与卸数状态 |
 | 数据仓库 | `api/assets.ts` | `/api/assets` | 已注册 | 管理已配置层级的表资产、字段、DDL |
 | 字段映射 | `api/fieldMapping.ts` | `/api/field-mappings` | 已注册 | 查询源字段到目标字段映射关系 |
@@ -468,8 +469,10 @@ In **System Administration → Homepage Recommendations**, select a group to fil
 - `GET /api/search/recommendations?q=...` 与 `/api/search` 共用 Public Catalog 路由门禁和本次请求的有效目录投影；匿名目录关闭时不得通过推荐接口绕过门禁。普通 `/api/search` 是主路径，RAG 请求独立执行并有超时，失败不改变关键词结果。
 - 关键词检索完整且无结果时，门户将独立返回的推荐列为“浏览其他目录资产”，仅说明目录校验状态。目录可见性不能证明资产与关键词相关。该展示不改变 API、检索顺序或普通搜索计数。
 - 此能力默认 `disabled`。关闭时不向 RAG Service 发 HTTP 请求；模拟模式不制造推荐结果。DAP 只作为 HTTP Client Adapter，不导入 `dap-rag-lab`，不加载 BGE/PyTorch、不读 LanceDB，也不执行 RAG CLI。
+- `GET /api/system/rag-search-config` 与 `GET /api/system/ai-llm-daily-quota` 通过 `credentialEditable: true` 标记写入能力，实际编辑仍需 `system:param:write`。两个 PUT 接受可选的只写 `credential`。省略保留，字符串替换，`null` 移除。新增和替换时必须同时提供 `serviceUrl` 或 `baseUrl`。密钥限 1–4096 个无空白可打印 ASCII 字符，拒绝用空串表示清除。更换地址须显式替换或移除原凭据。服务启用所需凭据不可直接删除。配置、密文与变更审计一起提交，读取和错误均不返回凭据。
+- `POST /api/system/ai-llm-daily-quota/test` 需 `system:param:write`。请求含 `baseUrl`，可选 `credential`。`action=test` 另需 `model`，可传 `disableThinking`。`action=models` 返回候选模型名。`POST /api/system/rag-search-config/test` 权限相同，接收 `serviceUrl` 和可选 `credential`。省略凭据仅复用匹配地址的已存值。成功返回 `data.ok`、`data.latencyMs`，列举时附 `data.models`。供应商错误统一返回 422 和安全的 `code`、`error`，不改变门户登录态。测试不修改配置，只有实际模型调用计一次额度。
 - `GET /api/system/rag-search-config` 和 `PUT /api/system/rag-search-config` 分别要求 `system:param:read` 和 `system:param:write`；`GET /api/system/rag-search-config/diagnostics` 要求 `system:param:read`。管理读取返回 `enabled`、`retrievalMode`、`serviceUrl`、`strategy`、`topK`、`timeoutMs` 和 `tokenConfigured`。设置语义见[检索配置](configuration.md#ai-ask-retrieval-modes)。
-- 读取旧 Hybrid 行时，管理 GET 按启用状态返回目标 `retrievalMode`，未启用为 `local`，已启用为 `external`。Local 隐藏服务地址。`legacyHybrid: true` 表示仍是旧行，`requireIndexProof: true` 表示必须核验。目标模式不代表当前主体已获准搜索。诊断会给出未通过的原因。GET 不改库，客户端不得回传 `legacyHybrid`、`tokenConfigured`。完整备份须单独保存原配置。
+- 读取旧 Hybrid 行时，管理 GET 按启用状态返回目标 `retrievalMode`，未启用为 `local`，已启用为 `external`。旧 Hybrid 解析为 Local 时不回显旧地址，普通 Local 配置仅返回符合服务根地址校验的值。`legacyHybrid: true` 表示仍是旧行，`requireIndexProof: true` 表示必须核验。目标模式不代表当前主体已获准搜索。诊断会给出未通过的原因。GET 不改库，客户端不得回传 `legacyHybrid`、`tokenConfigured`。完整备份须单独保存原配置。
 - 管理 PUT 仅写入 `local` 或 `external`，省略时保留存储值。显式 `hybrid`、`null`、取消已有核验要求或非法值返回 422。旧客户端写回 Hybrid 时须升级。旧行改存已启用的 External 前按当前管理员核验服务、授权、来源、覆盖和代次，核验失败返回 422 并保持原行。每次问答仍按实际用户核验。可显式要求 `requireIndexProof: true`。从旧 Hybrid 改存任一模式会自动保留此要求，后续更新不可移除。该字段不改变检索服务的请求体。一次 PUT 读取与写回之间，如其他请求已更改该行，服务返回 409（`RAG_CONFIG_CONFLICT`），客户端应重新读取并确认修改。诊断的 `eligibleBranches` 最多一项，检查未通过可为空。管理诊断仅代表当前管理主体，实际派发以单题事件为准。
 - DAP 通过服务端 Bearer 认证调用 HTTP Search Service v1 的 `POST /api/v1/search`，请求体为 `query` 与 `topK`。服务端检索模式由 RAG 服务决定。健康与就绪诊断读取 `/healthz`、`/readyz`。客户端丢弃远端错误正文，返回归一化的失败状态。
 - DAP 不信任远端名称、描述、URL、检索证据或分数。每个远端 `assetId` / `fieldId` 均按当前请求的公共目录重新回查，核验实体类型与父子关系，只从 DAP 权威公开投影生成展示字段；未知或陈旧 ID 会被拒绝。目录不可用时 fail closed。公开响应不含远端分数、索引代次或 LLM 文本。
@@ -480,7 +483,7 @@ In **System Administration → Homepage Recommendations**, select a group to fil
 
 - `GET /api/system/ai-llm-daily-quota` 要求 `system:param:read`，响应 envelope 的 `data` 包含 `parameterCode`、`dailyLimit`、`used`、`remaining`、`businessDate`、`timezone` 以及 `enabled`、`indicatorDevelopmentEnabled`、`baseUrl`、`model`、`timeoutMs`、`maxTokens`、`disableThinking`、`apiKeyConfigured`。管理响应同时返回 `configurationSource`（`absent / quota_only / legacy / stored`）与模型 `availability`（`disabled / enabled / forced_off / invalid_deployment`）。损坏 JSON、无效字段或读库失败返回带安全错误说明的 500。子开关返回数据库保存值或缺项默认值，总开关关闭时仍保留该值。首页按会话读取 `GET /api/ai/status` 的有效能力。
 - `used` / `remaining` 的单位是问答次数，不是 LLM HTTP 请求次数。
-- `PUT /api/system/ai-llm-daily-quota` 要求 `system:param:write`，支持部分更新，如 `{"indicatorDevelopmentEnabled": false}` 或 `{"dailyLimit": 50}`。开关使用 JSON 布尔值，遗漏字段保留原配置及回退行为。额度为 1–2,147,483,647 的整数，保存在 `p_code_item.item_value`。非敏感 LLM 配置保存在同一行的 `ext_json`，更新与 `p_operation_log` 审计使用同一事务。API Key 由后端 Secret 提供。参数编码 `AI_LLM_DAILY_LIMIT` 不变，管理员界面名称为「每日 AI 问答上限」。
+- `PUT /api/system/ai-llm-daily-quota` 要求 `system:param:write`，支持部分更新，如 `{"indicatorDevelopmentEnabled": false}` 或 `{"dailyLimit": 50}`。开关使用 JSON 布尔值，遗漏字段保留原配置及回退行为。额度为 1–2,147,483,647 的整数，保存在 `p_code_item.item_value`。非敏感 LLM 配置保存在同一行的 `ext_json`，更新与 `p_operation_log` 审计使用同一事务。API Key 单独加密保存。参数编码 `AI_LLM_DAILY_LIMIT` 不变，管理员界面名称为「每日 AI 问答上限」。
 - 默认上限 50 次，按 Asia/Shanghai 自然日，全站及跨应用实例共享。`/api/ai/ask`、`/api/ai/ask/progress`、`/api/ai/ask/stream` 每个实际发起至少一次真实 Provider HTTP 调用的合法问答最多计一次；内部规划、生成和重试的模型 HTTP 调用次数与配额解耦。没有发起 LLM HTTP 请求的纯目录统计等请求不扣减；已发起调用后失败/超时/取消仍计一次。普通搜索、RAG 推荐、前端 Mock 演示不消耗额度。
 - 既有 `0015_ai_llm_daily_quota` 表结构继续复用，不增加 Migration；计数通过共享用量行的原子条件 UPDATE 实现并发安全和自然日重置。GaussDB/DWS 有既有 adapter。额度耗尽以 `llm_daily_quota_exceeded` 返回；配额数据库或配置无效时 fail closed 并返回 `llm_quota_unavailable`。升级与回滚见[历史配置迁移](configuration.md#upgrade-from-legacy-ai-environment-settings)。
 
@@ -1418,6 +1421,7 @@ Base Path: `/api/auth`
 - `POST /api/auth/login`
 - `GET /api/auth/me`
 - `POST /api/auth/logout`
+- `POST /api/auth/change-password`
 
 ### 12.3 登录请求
 
@@ -1447,6 +1451,29 @@ Base Path: `/api/auth`
 在显式的非生产 `APP_DEBUG=true` 场景，错误 `details` 仅增加受控的故障分类、
 异常类型名和排查提示；生产环境不会返回这些诊断字段。服务端会记录分类、操作阶段
 和脱敏后的原因，便于定位配置、连接、查询或写入问题。
+
+### 自助修改密码
+
+`POST /api/auth/change-password` 要求有效登录和 `application/json` 请求。请求体仅包含 `currentPassword` 和 `newPassword`，均为字符串。按原样验证当前密码。新密码为 8 到 128 个 Unicode 字符，不能全为空白，也不能与当前密码相同。确认密码只在界面核对。公共演示部署 `public_demo` 禁用此操作。
+
+成功返回 200 和 `message`，清除当前会话 Cookie。服务在同一事务更新密码散列、会话版本、最近一次改密提醒和审计。该账号所有设备均需重新登录。字段错误和重复密码返回 400，旧密码不符或公共演示限制返回 403，并发变更返回 409，请求过频返回 429 和 `Retry-After`。登录及改密共用失败次数保护。不要把请求体写入日志。
+
+### 个人工作空间接口
+
+以下接口均要求当前启用账号的已签名会话。服务端从会话确定账号，客户端不能指定目标用户。门户随这些请求和改密请求发送可选的 `X-DAP-Account`，值为经 `encodeURIComponent` 编码的当前用户名。该值只用于识别标签页间的账号切换。不符、未登录或会话已失效时返回 401。成功响应禁止缓存。
+
+| 接口 | 参数和结果 |
+| --- | --- |
+| `GET /api/account/library` | 返回 `recent` 和 `saved` 数组，各按最新操作在前排列。每项包含 `kind`、`code`、`title`，数据仓库表额外包含十进制字符串 `assetId` |
+| `POST /api/account/library/visit` | 请求体为 `kind` 和字符串 `key`。同一资产去重置顶，每个账号保留 30 项 |
+| `POST /api/account/library/favorite` | 在上述请求体增加布尔值 `saved`，明确收藏或取消收藏 |
+| `DELETE /api/account/library/recent` | 清空本账号最近访问，保留收藏。三个变更操作均返回最新的个人工作空间列表 |
+| `GET /api/account/notifications` | 查询参数 `page` 默认 1，`pageSize` 默认 20、最大 100，`unreadOnly` 默认 false。返回 `items`、`total`、`unread`、`page`、`pageSize` |
+| `POST /api/account/notifications/read` | 请求体为 `{"id":"password","version":3}` 形式的单条标识和版本，或 `{"all":true}`。返回最新 `unread`。版本不符返回 409，需刷新后核对 |
+
+`kind` 取 `dwm`、`indicator`、`report` 或 `apiAsset`。表的 `key` 是正整数 ID 的十进制字符串，其他类型使用当前指标编号、报表编码或 API 编码。后端按原目录授权和菜单可见性重新解析，并保存内部主键。客户端不提交标题。资产不存在、不可见或无法唯一定位时返回 404。
+
+通知项包含 `id`、`version`、`kind`、`title`、`updatedAt` 和 `read`。最近一次自助改密提醒的 `kind` 为 `password`，固定排在前面。随后是当前分配给本账号且仍可见的治理任务，按更新时间倒序。每个任务展示最新状态，`kind` 为 `todo`，额外返回 `status` 和 `dueDate`，可用 `id` 进入原详情。任务版本变化后重新未读。标为已读不修改任务状态。查看与标记均遵守[个人工作空间权限](rbac/README.md#个人工作空间)。
 
 ## API 资产模块 `api-assets`
 

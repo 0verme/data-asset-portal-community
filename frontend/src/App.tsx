@@ -25,10 +25,11 @@ import { isDbAuthMode } from "./auth.ts";
 import { AuthContext, LoginModal } from "./components/AuthControls.tsx";
 import { cycleModalTab } from "./ui/modalFocus.ts";
 import { AppHeader, type NavigationMenuStatus } from "./components/app/AppHeader.tsx";
+import { SessionLibraryProvider } from "./components/app/SessionLibrary.tsx";
 import { AppShell } from "./components/app/AppShell.tsx";
 import { ModuleContent } from "./components/app/ModuleContent.tsx";
 import { ModuleSidebar } from "./components/app/ModuleSidebar.tsx";
-import type { AppModuleContext } from "./components/app/appTypes.ts";
+import type { AppModuleContext, PortalView } from "./components/app/appTypes.ts";
 import { ModuleErrorBoundary } from "./components/common/index.ts";
 import { Icon } from "./components/ui.tsx";
 import { LanguageSwitcher } from "./i18n/LanguageSwitcher.tsx";
@@ -134,6 +135,7 @@ function AppSession({ authSession, branding, showFooterExternalLinks, publicCata
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [portalResetRequest, setPortalResetRequest] = useState(0);
+  const [portalView, setPortalView] = useState<PortalView>("home");
   const [dismissedAnnouncementVersion, setDismissedAnnouncementVersion] = useState<string | null>(null);
   const [lineageBootstrap, setLineageBootstrap] = useState<LineageBootstrap | null>(null);
   const [lineageNodes, setLineageNodes] = useState<LineageNode[]>([]);
@@ -280,6 +282,11 @@ function AppSession({ authSession, branding, showFooterExternalLinks, publicCata
   const catalogAccessDisabled = publicCatalogConfig.profile === "disabled" && !auth.user;
   const catalogDataAccessReady = businessAccessReady && !catalogAccessDisabled;
   const navigationAuthKey = getNavigationAuthKey(auth);
+  const portalOwner = JSON.stringify([navigationAuthKey, publicCatalogConfig.profile, VITE_API_MODE]);
+  const [developmentOwner, setDevelopmentOwner] = useState<string | null>(null);
+  const onDevelopmentAvailabilityChange = React.useCallback((visible: boolean) => {
+    setDevelopmentOwner(visible ? portalOwner : null);
+  }, [portalOwner]);
   const navMenus = getNavigationMenusForAuth(navMenuSnapshot, navigationAuthKey);
   const currentNavMenuStatus = navMenuSnapshot.authKey === navigationAuthKey ? navMenuStatus : "loading";
   const canManageUsers = can("system:user:write");
@@ -375,6 +382,9 @@ function AppSession({ authSession, branding, showFooterExternalLinks, publicCata
   useEffect(() => {
     const desktopSidebarViewport = window.matchMedia(isHome ? "(min-width: 769px)" : "(min-width: 960px)");
     const desktopSearchViewport = window.matchMedia("(min-width: 769px)");
+    const workbenchViewport = window.matchMedia("(min-width: 1200px)");
+    const closeWorkspaceDrawer = () => setSidebarOpen(false);
+    workbenchViewport.addEventListener("change", closeWorkspaceDrawer);
     const closeSidebarOnDesktop = (event: MediaQueryListEvent): void => {
       if (event.matches) setSidebarOpen(false);
     };
@@ -384,6 +394,7 @@ function AppSession({ authSession, branding, showFooterExternalLinks, publicCata
     desktopSidebarViewport.addEventListener("change", closeSidebarOnDesktop);
     desktopSearchViewport.addEventListener("change", closeSearchOnDesktop);
     return () => {
+      workbenchViewport.removeEventListener("change", closeWorkspaceDrawer);
       desktopSidebarViewport.removeEventListener("change", closeSidebarOnDesktop);
       desktopSearchViewport.removeEventListener("change", closeSearchOnDesktop);
     };
@@ -664,7 +675,7 @@ function AppSession({ authSession, branding, showFooterExternalLinks, publicCata
     auth,
     backToUpstreamList,
     businessAccessReady,
-    askHistoryOwner: JSON.stringify([navigationAuthKey, publicCatalogConfig.profile, VITE_API_MODE]),
+    askHistoryOwner: portalOwner,
     catalogAccessDisabled,
     catalogDataAccessReady,
     catalogExportEnabled: publicCatalogConfig.exportEnabled,
@@ -703,6 +714,8 @@ function AppSession({ authSession, branding, showFooterExternalLinks, publicCata
     manualCodeTable,
     mappingRoute,
     portalResetRequest,
+    onPortalViewChange: setPortalView,
+    onDevelopmentAvailabilityChange,
     push,
     pushRoute,
     query,
@@ -790,9 +803,15 @@ function AppSession({ authSession, branding, showFooterExternalLinks, publicCata
 
   return (
     <AuthContext.Provider value={authContextValue}>
+      <SessionLibraryProvider auth={auth} ready={catalogDataAccessReady} module={module}
+        modules={visibleModuleKeys} navigate={goToModuleWithQuery} onPasswordChanged={authSession.passwordChanged} onLogout={handleLogout}>
       <AppShell isHome={isHome}>
         <AppHeader
+          portalView={portalView}
+          developmentVisible={catalogDataAccessReady && developmentOwner === portalOwner}
           module={module}
+          workspace={!hasSidebar ? undefined : isSystem && currentSystemRoute.page === "ai" && canViewParams ? "ai"
+            : module === "dwm" && route.page === "detail" ? "detail" : module}
           isHome={isHome}
           isPortal={isPortal}
           hasSidebar={hasSidebar}
@@ -947,6 +966,7 @@ function AppSession({ authSession, branding, showFooterExternalLinks, publicCata
 
         <ConfirmDialogHost />
       </AppShell>
+      </SessionLibraryProvider>
     </AuthContext.Provider>
   );
 }

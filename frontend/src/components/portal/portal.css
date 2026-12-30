@@ -1,0 +1,347 @@
+/* The landing and result layouts share the real search controls, with a more
+   compact header once results exist. Keep module and business-evidence pages
+   independent of portal styling. */
+.portal-home-main .main-inner:has(> .sp-portal) { padding-inline: 0; }
+.search-portal.sp-portal {
+  --sp-content-width: 1520px;
+  --sp-search-width: clamp(760px, 53vw, 1020px);
+  --sp-search-space: 20px;
+  --sp-scope-space: 12px;
+  --sp-hot-space: 17px;
+  --sp-stats-space: 25px;
+  --sp-stat-height: 86px;
+  --sp-stat-padding-block: 13px;
+  --sp-stat-padding-inline: clamp(12px, 1.35vw, 23px);
+  --sp-shadow: 0 3px 12px color-mix(in srgb, var(--accent) 4%, transparent);
+  --sp-inset: clamp(18px, 2.5vw, 48px);
+  --sp-blue: color-mix(in srgb, #3482e9 80%, var(--ink));
+  --sp-green: color-mix(in srgb, #10a684 78%, var(--ink));
+  position: relative;
+  isolation: isolate;
+  padding-inline: var(--sp-inset);
+
+  .sp-waves, &:not(.has-search-results)::before {
+    position: absolute;
+    top: 0;
+    inset-inline: 0;
+    width: 100%;
+    pointer-events: none;
+    z-index: -1;
+  }
+  .sp-waves { height: calc(360px + 7 * var(--sp-tall-space, 0px)); }
+  &:not(.has-search-results)::before {
+    content: "";
+    height: calc(485px + 9 * var(--sp-tall-space, 0px));
+    background:
+      radial-gradient(ellipse 40% 55% at 93% 15%, color-mix(in srgb, var(--sp-blue) 7%, transparent), transparent),
+      radial-gradient(ellipse 66% 56% at 38% 30%, color-mix(in srgb, var(--accent) 8%, transparent), transparent);
+  }
+  .sp-orb-stage::before { content: none; }
+  &:not(.has-search-results) .sp-hero {
+    --sp-orb-stage-top: 25px;
+  }
+  .sp-hero h1 {
+    font-size: clamp(29px, 2.4vw, 38px);
+    letter-spacing: .075em;
+    line-height: 1.35;
+    font-weight: 650;
+  }
+  .sp-hero p { margin-top: 8px; color: var(--ink-2); font-size: 14px; }
+  .sp-searchbox {
+    --sp-search-shadow: 0 8px 28px color-mix(in srgb, var(--accent) 9%, transparent);
+    border-radius: 18px;
+    border-color: color-mix(in srgb, var(--accent) 30%, var(--line));
+    background: var(--surface);
+  }
+  .sp-searchbox:focus-within {
+    border-color: color-mix(in srgb, var(--accent) 63%, var(--line));
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 6%, transparent), var(--sp-search-shadow);
+  }
+  .sp-searchbox input { font-size: 16px; }
+  .sp-searchbox input::placeholder { text-overflow: ellipsis; }
+  .sp-clear-query { flex: none; border-radius: 50%; color: var(--ink-2); }
+  .sp-search-actions > button { border-radius: 12px; }
+  .sp-ask-btn-idle:not(:disabled) { background: transparent; color: var(--accent); border-color: transparent; box-shadow: none; }
+  .sp-ask-btn-idle:hover:not(:disabled) { background: var(--accent-soft); }
+  .sp-ask-btn-idle .sp-action-mark { color: inherit; }
+  .sp-scopes { gap: 5px; }
+  .sp-scope-chip { border: 1px solid transparent; background: transparent; padding: 4px 13px; min-height: 31px; font-size: 13px; }
+  .sp-scope-chip.active, .sp-scope-chip:hover { background: var(--accent-soft); color: var(--accent); }
+  .sp-recommendations {
+    width: min(100%, 1200px);
+    grid-template-columns: fit-content(30%) minmax(0, auto);
+    justify-content: center;
+    gap: 8px 13px;
+  }
+  .sp-recommendation-items { gap: 6px 9px; }
+  .sp-hot-item, .sp-ask-pill {
+    color: var(--ink-2);
+    background: color-mix(in srgb, var(--surface) 86%, transparent);
+    border-color: var(--line);
+  }
+  .sp-mode-toggle, :is(.sp-hot-item, .sp-ask-pill):hover {
+    color: var(--accent);
+    border-color: var(--accent-line);
+  }
+  .sp-mode-toggle[aria-pressed="true"] { color: var(--on-accent); background: var(--accent); }
+
+  .sp-stats, .sp-shortcut, .sp-group-list, .sp-rag-list, .sp-ai-group, .sp-group-switch {
+    border: 1px solid var(--line);
+    background: var(--surface);
+    border-radius: 15px;
+    box-shadow: var(--sp-shadow);
+  }
+  .sp-stats { padding-block: 18px 8px; }
+  .sp-stats h2 { margin: 0 23px 5px; font-weight: 650; font-size: 16px; color: var(--ink); }
+  .sp-stat-card {
+    container: stat / inline-size;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+  }
+  .sp-stat-label, .sp-stat-num { padding-inline-start: 50px; }
+  .sp-stat-label { line-height: 1.45; }
+  .sp-stat-num { margin-top: 4px; font-weight: 600; font-size: 26px; letter-spacing: -.015em; }
+  .sp-stat-label .sp-symbol {
+    position: absolute;
+    inset-inline-start: var(--sp-stat-padding-inline);
+    top: 50%;
+    transform: translateY(-50%);
+  }
+  .sp-symbol[data-tone=orange] { --symbol: color-mix(in srgb, #ef9239 80%, var(--ink)); }
+  .sp-symbol[data-tone=rose] { --symbol: color-mix(in srgb, #ef5371 85%, var(--ink)); }
+  @container stat (width < 145px) {
+    .sp-stat-label, .sp-stat-num { padding-inline-start: 38px; }
+    .sp-stat-label .sp-symbol { height: 29px; width: 29px; border-radius: 9px; }
+    .sp-stat-label .sp-symbol svg { width: 16px; height: 16px; }
+  }
+  @container stat (width < 115px) {
+    .sp-stat-label, .sp-stat-num { padding-inline-start: 0; }
+    .sp-stat-label .sp-symbol {
+      position: static; transform: none; vertical-align: middle;
+      width: 22px; height: 22px; margin-inline-end: 5px; border-radius: 6px;
+    }
+    .sp-stat-label .sp-symbol svg { width: 14px; height: 14px; }
+  }
+  .sp-shortcuts {
+    width: min(100%, var(--sp-content-width));
+    margin-top: 18px;
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: 18px;
+  }
+  .sp-shortcut {
+    width: 100%;
+    min-width: 0;
+    min-height: 84px;
+    height: auto;
+    padding: 14px 21px;
+    gap: 15px;
+    text-align: left;
+    white-space: normal;
+    background: linear-gradient(110deg, var(--surface), color-mix(in srgb, var(--symbol, var(--accent)) 5%, var(--surface)));
+  }
+  .sp-shortcut:nth-child(n+4) { display: none; }
+  .sp-shortcut:nth-child(3n+2), .sp-symbol[data-tone=blue], .sp-symbol:is([data-kind=asset], [data-kind=system]) { --symbol: var(--sp-blue); }
+  .sp-shortcut:nth-child(3n), .sp-symbol[data-tone=green], .sp-symbol:is([data-kind=report], [data-kind=downstream]) { --symbol: var(--sp-green); }
+  .sp-shortcut:hover { border-color: var(--symbol, var(--accent)); }
+  .sp-shortcut-copy { min-width: 0; flex: 1; display: grid; gap: 4px; line-height: 1.5; overflow-wrap: anywhere; color: var(--ink-2); font-size: 12px; font-weight: 400; }
+  .sp-shortcut-copy strong { color: var(--ink); font-size: 14px; font-weight: 600; }
+  .sp-shortcut-arrow { transform: rotate(-45deg); color: var(--symbol, var(--accent)); }
+  .sp-symbol {
+    display: inline-grid;
+    place-items: center;
+    border-radius: 11px;
+    width: 38px;
+    height: 38px;
+    flex: none;
+    color: var(--symbol, var(--accent));
+    background: color-mix(in srgb, currentColor 10%, var(--surface));
+  }
+
+  /* Results keep the same scope and recommendations, but reserve room for rows. */
+  &.has-search-results { gap: 10px; }
+  &.has-search-results .sp-hero h1 { font-size: 22px; }
+  &.has-search-results .sp-hero p { font-size: 12px; margin-top: 2px; }
+  &.has-search-results .sp-search-wrap { max-width: 980px; }
+  .sp-results { max-width: var(--sp-content-width); }
+  .sp-result-tabs { gap: 24px; margin-bottom: 17px; }
+  .sp-result-tab {
+    flex: 0 1 auto;
+    gap: 7px;
+    padding: 9px 4px;
+    font-size: 15px;
+    border-radius: 0;
+    font-weight: 600;
+  }
+  .sp-result-tab.active { background: transparent; }
+  .sp-result-tab-status, .sp-group-count, .sp-ai-answer-status {
+    font-size: 12px;
+    color: var(--ink-2);
+    padding: 2px 7px;
+    border-radius: 6px;
+    background: var(--surface-2);
+  }
+  .sp-result-tab.active .sp-result-tab-status, .sp-group-count, .sp-ai-answer-status {
+    color: var(--accent);
+    background: var(--accent-soft);
+  }
+  .sp-business-group-title { font-size: 17px; }
+  .sp-panel-query[hidden] { display: none; }
+  .sp-result-summary b { color: var(--accent); }
+  .sp-group-layout {
+    display: grid;
+    grid-template-columns: clamp(180px, 17%, 244px) minmax(0, 1fr);
+    align-items: start;
+    gap: 20px;
+    scroll-margin-block-start: 12px;
+  }
+  .sp-group-switch { position: sticky; top: 12px; max-height: calc(100dvh - 120px); overflow: auto; padding: 12px; }
+  .sp-group-switch h3 { font-size: 14px; font-weight: 650; margin: 5px 10px 10px; }
+  .sp-group-option {
+    width: 100%;
+    height: auto;
+    min-height: 42px;
+    justify-content: start;
+    padding: 8px 10px;
+    gap: 10px;
+    color: var(--ink-2);
+    font-size: 13px;
+    white-space: normal;
+    text-align: start;
+    overflow-wrap: anywhere;
+    border-radius: 9px;
+  }
+  .sp-group-option .sp-symbol { height: auto; width: auto; background: none; color: inherit; }
+  .sp-group-option[aria-pressed=true] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .sp-group-option .sp-filter-count { margin-left: auto; font-size: 12px; font-variant-numeric: tabular-nums; }
+  .sp-group-title { font-size: 15px; }
+  .sp-hit { padding: 16px 19px; min-height: 72px; }
+  .sp-hit:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+  .sp-hit:hover { background: color-mix(in srgb, var(--accent) 4%, var(--surface)); }
+  .sp-hit-title { font-size: 14px; }
+  .sp-hit-sub, .sp-hit-meta { white-space: normal; overflow-wrap: anywhere; }
+  .sp-hit-facts { flex-wrap: wrap; max-width: 48%; justify-content: end; }
+  .sp-hit-match { flex-grow: 0; }
+  .sp-rag-list { border-color: var(--accent-line); }
+  .sp-rag-hit-title { white-space: normal; overflow-wrap: anywhere; }
+  .sp-rag-hit-evidence { color: var(--accent); }
+  .sp-ai-group {
+    padding: clamp(16px, 2vw, 32px);
+    background: linear-gradient(to bottom, color-mix(in srgb, var(--accent) 4%, var(--surface)), var(--surface) 115px);
+  }
+  .sp-ai-answer-head { margin-bottom: 7px; align-items: center; }
+  .sp-ai-answer-head h2 { font-size: 18px; }
+  .sp-ai-citations-head h3 { color: var(--ink); }
+  .sp-ai-list { margin-top: 12px; }
+  .sp-ai-citation { padding-block: 5px; }
+  .sp-ai-candidate-relevance { color: var(--accent); background: var(--accent-soft); }
+  .sp-ai-execution { margin-top: 18px; padding: 4px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); }
+  .sp-ai-execution-details-link { color: var(--accent); }
+  .sp-development > header { border-bottom: 1px solid var(--line); padding-bottom: 14px; }
+  .sp-dev-counts > div { background: var(--surface); border: 1px solid var(--line); padding: 14px; }
+  .sp-dev-counts dd { margin-top: 5px; color: var(--accent); }
+  .sp-dev-branch, .sp-dev-candidate { padding: clamp(12px, 1.5vw, 21px); }
+  .sp-dev-operand { padding-top: 14px; }
+}
+
+@media (width > 860px) and (height > 1080px) {
+  .portal-home-main .search-portal.sp-portal:not(.has-search-results) {
+    /* The signed-in dashboard occupies a row that guests do not have. */
+    &:has(.session-dashboard) {
+      --sp-tall-space: clamp(0px, calc((100dvh - 1240px) / 25), 16px);
+    }
+    .sp-orb-stage { margin-bottom: var(--sp-tall-space); }
+    .sp-hero p { margin-top: calc(8px + .25 * var(--sp-tall-space)); font-size: 16px; }
+    .sp-search-wrap { margin-top: calc(22px + var(--sp-tall-space)); }
+    .sp-recommendations:not(:empty) {
+      padding: 21px 26px;
+      gap: 14px 18px;
+      border: 1px solid var(--line);
+      border-radius: 15px;
+      background: color-mix(in srgb, var(--surface) 68%, transparent);
+      width: min(100%, var(--sp-content-width));
+      justify-content: center;
+    }
+    .sp-recommendation-items { gap: 8px 12px; }
+    .sp-stats { margin-top: calc(25px + var(--sp-tall-space)); }
+    .sp-shortcuts { gap: 24px; margin-top: 28px; }
+    .sp-shortcut { min-height: calc(94px + var(--sp-tall-space) * 2); padding-inline: 28px; gap: 20px; }
+    .sp-shortcut-copy { font-size: 14px; }
+    .sp-shortcut-copy strong { font-size: 17px; }
+    .sp-shortcut .sp-symbol { width: 48px; height: 48px; border-radius: 14px; }
+    .sp-searchbox { min-height: calc(62px + var(--sp-tall-space) * .5); }
+    .sp-searchbox input { font-size: 18px; }
+    .sp-search-actions > button { min-height: 54px; padding-inline: 25px; font-size: 16px; }
+    .sp-scopes, .sp-recommendations { margin-top: calc(16px + .5 * var(--sp-tall-space)); }
+    .sp-ask-pill, .sp-hot-item, .sp-scope-chip { min-height: 35px; font-size: 14px; }
+    .sp-recommendation-label { min-height: 35px; font-size: 14px; }
+  }
+}
+/* On a tall desktop an extra row can surface the rest of the authorized
+   destinations. Let two or three items share each row without empty slots. */
+@media (min-width: 1200px) and (min-height: 1260px) {
+  .portal-home-main .search-portal.sp-portal:not(.has-search-results) .sp-shortcuts:has(> .sp-shortcut:nth-child(4)) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 20px;
+    .sp-shortcut { display: flex; flex: 1 1 30%; min-height: calc(82px + var(--sp-tall-space)); }
+    &:has(> .sp-shortcut:nth-child(7)) .sp-shortcut { flex-basis: 22%; }
+    &:has(> .sp-shortcut:nth-child(4):last-child) .sp-shortcut { flex-basis: 45%; }
+  }
+}
+:root[data-density=compact] .search-portal.sp-portal {
+  --sp-stat-height: 74px;
+  --sp-stat-padding-block: 9px;
+}
+@media (max-width: 1080px) {
+  .search-portal.sp-portal {
+    --sp-inset: 18px;
+    .sp-shortcut { padding-inline: 14px; gap: 10px; }
+    .sp-shortcut-arrow { display: none; }
+    .sp-group-layout { display: block; }
+    .sp-group-switch { display: flex; flex-wrap: wrap; gap: 7px; position: static; max-height: none; margin-bottom: 15px; background: none; box-shadow: none; border: none; padding: 0; }
+    .sp-group-switch h3, .sp-group-option .sp-symbol { display: none; }
+    .sp-group-option { width: auto; max-width: 100%; min-height: 34px; padding-block: 5px; border: 1px solid var(--line); background: var(--surface); }
+  }
+}
+@media (max-width: 860px) {
+  .search-portal.sp-portal {
+    --sp-stat-padding-inline: 14px;
+    .sp-hit { padding: 14px; }
+    .sp-hit .sp-symbol { display: none; }
+    .sp-hit-facts { justify-content: start; max-width: 100%; }
+    .sp-shortcuts { gap: 9px; }
+  }
+}
+@media (max-width: 767px) {
+  .search-portal.sp-portal {
+    --sp-inset: 14px;
+    --sp-stat-height: 78px;
+    --sp-stat-padding-block: 12px;
+    --sp-stats-space: 18px;
+    --sp-hot-space: 12px;
+    --sp-search-space: 14px;
+    &:not(.has-search-results) .sp-hero { --sp-orb-stage-top: 14px; }
+    .sp-waves { height: 245px; }
+    .sp-hero p { margin-top: 7px; font-size: 12px; }
+    .sp-hero h1 { font-size: 26px; }
+    .sp-scope-chip { font-size: 12px; padding-inline: 10px; }
+    .sp-ask-pill, .sp-hot-item { font-size: 12px; }
+    .sp-recommendations { gap: 7px; }
+    .sp-recommendation-items { gap: 5px; }
+    .sp-stats { padding-block: 13px 4px; }
+    .sp-stats h2 { margin-inline: 18px; font-size: 15px; }
+    .sp-stat-label { font-size: 12px; }
+    .sp-stat-num { font-size: 23px; }
+    .sp-shortcuts { grid-auto-flow: row; grid-template-columns: minmax(0, 1fr); margin-top: 12px; }
+    .sp-shortcut { min-height: 64px; padding-block: 10px; }
+    .sp-shortcut-arrow { display: inline-block; }
+    .sp-result-tabs { gap: 14px; justify-content: space-between; }
+    .sp-result-tab { flex: 1 1 0; font-size: 13px; padding-inline: 0; }
+    .sp-result-tab-status { margin-left: 0; font-size: 11px; }
+    .sp-ai-execution { padding-inline: 8px; }
+    .sp-ai-execution-summary { flex-wrap: wrap; }
+  }
+}

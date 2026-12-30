@@ -33,8 +33,13 @@ test("primary navigation fits its available space and preserves browser history"
   const primaryButtons = navigation.locator("button.dap-ui-button:not(.more-nav-trigger)");
   for (const width of [2560, 1920, 1501, 1500, 1440, 1280, 1200, 1199, 1181, 1180, 1025, 1024]) {
     await page.setViewportSize({ width, height: 900 });
-    await expect(navigation.getByRole("button", { name: "更多" })).toBeVisible();
-    await expectMaximalNavigation(page);
+    await expect(navigation.getByRole("button", { name: width >= 1200 ? "全部功能" : "更多" })).toBeVisible();
+    if (width < 1200) await expectMaximalNavigation(page);
+    else {
+      await expect(page.locator(".workspace-rail")).toBeVisible();
+      await expect(page.locator(".workspace-rail [aria-current=page]")).toHaveText("数据仓库");
+      await expect(primaryButtons).toHaveCount(0);
+    }
     const metrics = await page.evaluate(() => {
       const nav = document.querySelector<HTMLElement>(".topbar-nav-slot > .mainnav:not(.mainnav-measure)")!;
       const slot = document.querySelector<HTMLElement>(".topbar-nav-slot")!;
@@ -112,7 +117,8 @@ test("header geometry and mobile drawer stay responsive at all requested widths"
 
     if (width >= 960) {
       await expect(navigation).toBeVisible();
-      await expectMaximalNavigation(page);
+      if (width < 1200) await expectMaximalNavigation(page);
+      else await expect(page.locator(".workspace-filter-switch")).toBeVisible();
       const metrics = await page.evaluate(() => {
         const nav = document.querySelector<HTMLElement>(".topbar-nav-slot > .mainnav:not(.mainnav-measure)")!;
         const navRect = nav.getBoundingClientRect();
@@ -455,7 +461,7 @@ test("administrator More menu exposes authorized system navigation", async ({ pa
 
 
 for (const administrator of [false, true]) {
-  test(`homepage keeps centered navigation and shared mobile navigation available to ${administrator ? "administrators" : "guests"}`, async ({ page }) => {
+  test(`homepage keeps the workspace rail, centered tablet navigation and shared mobile navigation available to ${administrator ? "administrators" : "guests"}`, async ({ page }) => {
     test.setTimeout(60_000);
     await page.addInitScript((admin) => {
       localStorage.removeItem("dap_auth");
@@ -467,31 +473,59 @@ for (const administrator of [false, true]) {
     await page.goto("/");
 
     const header = page.locator("header.topbar");
-    const nav = header.getByRole("navigation");
+    const nav = header.getByRole("navigation", { name: "主导航" });
+    const rail = header.getByRole("navigation", { name: "工作空间导航" });
     await expect(header).toHaveClass(/portal-home-topbar/);
-    await expect(nav.getByRole("button", { name: "数据仓库" })).toBeVisible();
+    await expect(rail.getByRole("button", { name: "数据仓库" })).toBeVisible();
+    await expect(rail.getByRole("button", { name: "系统管理" })).toHaveCount(administrator ? 1 : 0);
+    await header.getByRole("button", { name: "收起侧栏" }).click();
+    await expect(rail).toHaveCSS("width", "68px");
+    await expect(rail.getByRole("button", { name: "数据仓库" })).toBeInViewport();
+    await header.getByRole("button", { name: "展开侧栏" }).click();
+    const allActions = header.getByRole("button", { name: "全部功能" });
+    await allActions.click();
+    await expect(page.getByRole("menuitem", { name: "数据仓库" })).toBeVisible();
+    const query = page.locator("#portal-search-query");
+    const homeButton = rail.getByRole("button", { name: "首页" });
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("menu")).toBeHidden();
+    await expect(allActions).toBeFocused();
+    await homeButton.focus();
+    await page.keyboard.press("Control+k");
+    await expect(query).toBeFocused();
+    await homeButton.focus();
+    await homeButton.dispatchEvent("keydown", { ctrlKey: true, code: "KeyK", key: "\u000b" });
+    await expect(query).toBeFocused();
 
-    for (const width of [2560, 1920, 1440, 1024, 861, 860]) {
+    for (const width of [2560, 1920, 1440, 1200, 1199, 1024, 861, 860]) {
       await page.setViewportSize({ width, height: 1024 });
+      // Wait for matchMedia to re-render the header before measuring either layout.
+      await expect(rail).toHaveCount(width >= 1200 ? 1 : 0);
       await expect.poll(() => nav.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
       const frame = (await header.boundingBox())!;
       const capsule = (await nav.boundingBox())!;
       const brand = (await header.locator(".topbar-brand").boundingBox())!;
       const tools = (await header.locator(".topbar-actions").boundingBox())!;
-      expect(capsule.x + capsule.width / 2).toBeCloseTo(width / 2, 0);
-      expect(capsule.x).toBeGreaterThanOrEqual(brand.x + brand.width);
-      expect(capsule.x + capsule.width).toBeLessThanOrEqual(tools.x);
-      if (width === 1440) {
-        expect(frame.x).toBe(40);
-        expect(frame.width).toBe(1360);
+      if (width >= 1200) {
+        await expect(rail).toBeVisible();
+        const sidebar = (await rail.boundingBox())!;
+        expect(frame.x).toBe(sidebar.width);
+        expect(frame.width).toBe(width - sidebar.width);
+        expect(frame.height).toBe(64);
+        await expect(header.locator(".authbar")).toBeInViewport({ ratio: 1 });
+      } else {
+        await expect(rail).toHaveCount(0);
+        expect(capsule.x + capsule.width / 2).toBeCloseTo(width / 2, 0);
         expect(frame.height).toBe(68);
         expect(capsule.height).toBe(44);
       }
+      expect(capsule.x).toBeGreaterThanOrEqual(brand.x + brand.width);
+      expect(capsule.x + capsule.width).toBeLessThanOrEqual(tools.x);
     }
 
     const hamburger = header.locator(".hamburger");
     const drawer = page.locator("#mobile-sidebar");
-    for (const width of [320, 375, 390, 430, 768]) {
+    for (const width of [320, 375, 380, 390, 430, 768]) {
       await page.setViewportSize({ width, height: 844 });
       const measureMobileHeader = async () => {
         await expect(nav).toBeHidden();

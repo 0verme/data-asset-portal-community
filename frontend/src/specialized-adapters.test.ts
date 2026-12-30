@@ -9,9 +9,11 @@ const lineage = read("./components/LineagePage.tsx");
 const wideTable = read("./components/fieldMapping/FieldMappingWideTable.tsx");
 
 test("field mapping query keeps four text filters and the native empty-comment condition", () => {
-  assert.match(controls, /import \{ Button, Input, Tooltip \} from "\.\.\/\.\.\/ui\/index\.ts"/);
+  assert.match(controls, /import \{ Button, IconButton, Input, Tooltip \} from "\.\.\/\.\.\/ui\/index\.ts"/);
   assert.equal((controls.match(/<Input/g) ?? []).length, 4);
-  assert.equal((controls.match(/<Button/g) ?? []).length, 2);
+  assert.equal((controls.match(/<Button/g) ?? []).length, 3, "query, reset, and discard pending edits");
+  assert.match(controls, /<Button className="fm-discard"[^>]+onClick=\{onDiscard\}/);
+  assert.match(controls, /<IconButton[\s\S]*?onRemove\(key\)/);
   assert.equal((controls.match(/<Select/g) ?? []).length, 0);
   assert.equal((controls.match(/<select/g) ?? []).length, 1, "only emptyComment remains native");
   assert.equal((controls.match(/<button/g) ?? []).length, 2, "collapse and help triggers stay native");

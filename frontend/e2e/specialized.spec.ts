@@ -94,6 +94,7 @@ test("lineage chrome uses adapters and keeps the canvas mounted", async ({ page 
   await expect(clear).toHaveClass(/dap-ui-icon-button/);
   await clear.click();
   await expect(query).toHaveValue("");
+  await expect(query).toBeFocused();
   await expect(clear).toHaveCount(0);
 
   const lineageSelects = [
@@ -134,13 +135,53 @@ test("lineage chrome uses adapters and keeps the canvas mounted", async ({ page 
   await page.screenshot({ path: testInfo.outputPath("lineage-select-after.png"), fullPage: true });
 });
 
+test("lineage layout, pending filters and candidate keys preserve the loaded graph", async ({ page }) => {
+  await setMockAuth(page, "admin");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/lineage");
+  const viewer = page.locator("lineage-viewer");
+  const options = () => viewer.evaluate(el => (el as HTMLElement & {
+    options: { direction: string };
+  }).options.direction);
+  const root = viewer.locator('[part~="node-emphasis"]');
+  await expect(root).toHaveCount(1);
+  const url = page.url();
+  await page.getByRole("button", { name: "切换为纵向布局" }).click();
+  await expect.poll(options).toBe("TB");
+  await page.getByRole("button", { name: "切换为横向布局" }).click();
+  await expect.poll(options).toBe("LR");
+  const directions = page.getByRole("radiogroup", { name: "血缘方向" });
+  const both = directions.getByRole("radio", { name: "上下游", exact: true });
+  await both.press("ArrowRight");
+  await expect(directions.getByRole("radio", { name: "下游", exact: true })).toBeChecked();
+  await page.getByRole("button", { name: "撤销更改" }).click();
+  await expect(both).toBeChecked();
+  const input = page.getByLabel("血缘节点名称");
+  await input.fill("ORDER");
+  await input.press("Enter");
+  const candidates = page.locator(".lineage-candidate");
+  await expect(candidates.nth(1)).toBeVisible();
+  await input.press("ArrowDown");
+  await expect(candidates.first()).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(candidates.nth(1)).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(input).toBeFocused();
+  await expect(candidates).toHaveCount(0);
+  await expect(root).toHaveCount(1);
+  expect(page.url()).toBe(url);
+});
+
 test("lineage asset navigation filters, expands, selects, and follows graph state", async ({ page }, testInfo) => {
   await setMockAuth(page, "admin");
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/lineage");
 
   await expect(page.locator(".page-title")).toContainText("血缘分析", { timeout: 20_000 });
-  const search = page.getByLabel("搜索 Schema、表名或业务名称");
+  const filters = page.locator(".topbar .hamburger");
+  const sidebar = page.locator("#mobile-sidebar");
+  await filters.click();
+  const search = sidebar.getByLabel("搜索 Schema、表名或业务名称");
   await expect(search).toBeVisible();
   await expect(search).toHaveAttribute("type", "search");
   await expect(page.locator(".lineage-asset-count")).toContainText("5 张表");
@@ -169,17 +210,22 @@ test("lineage asset navigation filters, expands, selects, and follows graph stat
   await search.fill("");
 
   await unclassified.click();
-  await page.getByRole("button", { name: /DWD_TRADE_ORDER/ }).click();
+  await sidebar.getByRole("button", { name: /DWD_TRADE_ORDER/ }).click();
+  await expect(sidebar).toBeHidden();
   await page.locator("[aria-controls=lineage-inspector]").click();
   await expect(page.locator(".lineage-detail h2")).toHaveText("统一订单明细表");
   await expect.poll(async () => page.locator("lineage-viewer").evaluate((viewer) => (
     viewer as HTMLElement & { selectedNodeId?: string | null }
   ).selectedNodeId)).toBe("table:dwd:DWD_TRADE_ORDER");
-  await expect(page.getByRole("button", { name: /DWD_TRADE_ORDER/ })).toHaveAttribute("aria-pressed", "true");
+  await filters.click();
+  await expect(sidebar.getByRole("button", { name: /DWD_TRADE_ORDER/ })).toHaveAttribute("aria-pressed", "true");
 
   await page.getByRole("button", { name: "全部折叠" }).click();
-  await page.locator("lineage-viewer").locator('g.node[data-node-id="table:dwm:DWM_TRADE_ORDER_DETAIL_DI"]').click({ force: true });
+  await page.keyboard.press("Escape");
+  await expect(sidebar).toBeHidden();
+  await page.locator("lineage-viewer").locator('g.node[data-node-id="table:dwm:DWM_TRADE_ORDER_DETAIL_DI"]').click();
   await expect(page.locator(".lineage-detail h2")).toHaveText("零售订单明细中间表");
+  await filters.click();
   await expect(unclassified).toHaveAttribute("aria-expanded", "true");
   await expect(page.getByRole("button", { name: /DWM_TRADE_ORDER_DETAIL_DI/ })).toHaveAttribute("aria-pressed", "true");
 
@@ -191,13 +237,18 @@ test("lineage asset navigation filters, expands, selects, and follows graph stat
   await expect(snapshotInfo).toContainText("关系数量");
   await page.screenshot({ path: testInfo.outputPath("lineage-asset-navigation-after.png"), fullPage: true });
 
+  await page.keyboard.press("Escape");
+  await expect(sidebar).toBeHidden();
   await page.getByLabel("血缘节点名称").fill("POS_RECEIPT");
   await page.getByRole("button", { name: "查询" }).click();
   await expect(page.locator(".lineage-detail h2")).toHaveText("门店 POS 小票源表");
   await expect.poll(async () => page.locator("lineage-viewer").evaluate((viewer) => (
     viewer as HTMLElement & { selectedNodeId?: string | null }
   ).selectedNodeId)).toBe("table:pos:POS_RECEIPT");
-  await expect(page.getByRole("button", { name: /POS_RECEIPT/ })).toHaveAttribute("aria-pressed", "true");
+  await filters.click();
+  await expect(sidebar.getByRole("button", { name: /POS_RECEIPT/ })).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("Escape");
+  await expect(sidebar).toBeHidden();
 
   const direction = page.getByRole("radiogroup", { name: "血缘方向" });
   await direction.getByRole("radio", { name: "上下游", exact: true }).press("ArrowLeft");
@@ -211,5 +262,8 @@ test("lineage asset navigation filters, expands, selects, and follows graph stat
   await expect.poll(async () => page.locator("lineage-viewer").evaluate((viewer) => (
     viewer as HTMLElement & { selectedNodeId?: string | null }
   ).selectedNodeId)).toBe("table:pos:POS_RECEIPT");
-  await expect(page.getByRole("button", { name: /POS_RECEIPT/ })).toHaveAttribute("aria-pressed", "true");
+  await filters.click();
+  await expect(sidebar.getByRole("button", { name: /POS_RECEIPT/ })).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("Escape");
+  await expect(sidebar).toBeHidden();
 });

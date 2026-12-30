@@ -1,5 +1,12 @@
 {
   "canvasCurrent": "Current",
+  "workspace": {
+    "toHorizontal": "Horizontal",
+    "toVertical": "Vertical",
+    "reset": "Discard changes",
+    "vertical": "Switch to vertical layout",
+    "horizontal": "Switch to horizontal layout"
+  },
   "v2": {
     "map": "MiniMap",
     "keys": "Arrow keys pan, +/− zoom, Home fits the graph, Escape collapses the map.",

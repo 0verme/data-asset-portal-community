@@ -44,6 +44,7 @@
     "searchAsset": "查找资产", "remove": "移除 {{name}}", "open": "查看 {{name}}", "apply": "应用更改"
   },
   "list": {
+    "clearSelection": "取消选择", "clearFilter": "移除筛选 {{filter}}",
     "views": "待办视图", "status": "全部状态", "priority": "全部优先级", "assignee": "全部负责人",
     "assetType": "全部资产类型", "unassigned": "未分配", "sort": "排序字段", "asc": "升序", "desc": "降序",
     "sortBy": "按{{label}}", "search": "搜索“{{query}}”", "selectAll": "全选本页", "select": "选择 {{title}}",

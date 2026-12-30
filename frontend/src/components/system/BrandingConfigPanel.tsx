@@ -15,9 +15,10 @@ import {
 } from '../../api/branding.ts';
 import { BRANDING_CONFIG_CHANGED_EVENT } from '../../hooks/usePublicBrandingConfig.ts';
 import { normalizeLanguage, type SupportedLanguage } from '../../i18n/locale.ts';
+import { BrandingPreview } from './BrandingPreview.tsx';
 import { BrandLogo } from '../BrandLogo.tsx';
 import { Icon } from '../ui.tsx';
-import { Button, Field, Input, Select, Switch, Textarea } from '../../ui/index.ts';
+import { Button, confirmAction, Field, Input, Select, Switch, Textarea } from '../../ui/index.ts';
 import type { AccentPreset } from '../../appearance/preferences.ts';
 
 interface LocalizedFieldProps {
@@ -67,6 +68,8 @@ type BrandingErrorKey = `branding.${'saveFailed' | 'resetFailed' | 'uploadFailed
 export function BrandingConfigPanel({ canEdit }: { canEdit: boolean }) {
   const { t } = useTranslation('common');
   const [config, setConfig] = useState<BrandingConfig>(() => cloneBrandingConfig());
+  const [baseline, setBaseline] = useState<BrandingConfig | null>(null);
+  const dirty = baseline !== null && JSON.stringify(config) !== JSON.stringify(baseline);
   const [savedFooterExternalLinks, setSavedFooterExternalLinks] = useState<boolean | null>(null);
   const [loadState, setLoadState] = useState<'loading' | 'loaded' | 'error'>('loading');
   const [reloadCount, setReloadCount] = useState(0);
@@ -84,6 +87,7 @@ export function BrandingConfigPanel({ canEdit }: { canEdit: boolean }) {
       .then((response) => {
         if (!active) return;
         setConfig(response.config);
+        setBaseline(response.config);
         setSavedFooterExternalLinks(response.supportsFooterExternalLinks ? response.config.site.show_footer_external_links : null);
         setError(null);
         setLoadState('loaded');
@@ -128,6 +132,7 @@ export function BrandingConfigPanel({ canEdit }: { canEdit: boolean }) {
     try {
       const saved = await updateAdminBrandingConfig(config, savedFooterExternalLinks);
       setConfig(saved.config);
+      setBaseline(saved.config);
       const confirmed = saved.supportsFooterExternalLinks ? saved.config.site.show_footer_external_links : null;
       setSavedFooterExternalLinks(confirmed);
       setNotice('branding.saved');
@@ -141,12 +146,20 @@ export function BrandingConfigPanel({ canEdit }: { canEdit: boolean }) {
 
   const restoreDefaults = async (): Promise<void> => {
     if (!canEdit || !remote || loadState !== 'loaded' || saving || Boolean(uploading)) return;
+    if (!await confirmAction({
+      renderCopy: (translate) => ({
+        title: translate('branding.restoreDefaults'),
+        content: translate('branding.restoreWarning'),
+        confirmText: translate('branding.confirmRestore'),
+      }),
+    })) return;
     setSaving(true);
     setError(null);
     setNotice(null);
     try {
       const restored = await resetAdminBrandingConfig();
       setConfig(restored.config);
+      setBaseline(restored.config);
       const confirmed = restored.supportsFooterExternalLinks ? restored.config.site.show_footer_external_links : null;
       setSavedFooterExternalLinks(confirmed);
       setNotice('branding.restored');
@@ -181,7 +194,7 @@ export function BrandingConfigPanel({ canEdit }: { canEdit: boolean }) {
   return (
     <details className="rag-config-panel branding-config-panel" open>
       <summary>
-        <span className="rag-config-title">{t('branding.title')}</span>
+        <span className="rag-config-title"><Icon name="layers" size={18} />{t('branding.title')}</span>
         <span className={`rag-config-state ${loadState === 'error' ? 'rag-config-state-unavailable' : 'rag-config-state-ready'}`}>
           {loadState === 'loading'
             ? t('branding.loading')
@@ -189,6 +202,7 @@ export function BrandingConfigPanel({ canEdit }: { canEdit: boolean }) {
               ? t('branding.loadFailed')
               : remote ? t('branding.modeRemote') : t('branding.modeMock')}
         </span>
+        <Icon name="chevron" size={16} />
       </summary>
       <div className="rag-config-body">
         <p className="rag-config-intro">{t('branding.description')}</p>
@@ -207,109 +221,127 @@ export function BrandingConfigPanel({ canEdit }: { canEdit: boolean }) {
         {loadState === 'loaded' ? <>
           {!remote ? <div className="rag-config-message" role="status">{t('branding.mockNotice')}</div> : null}
           {!canEdit ? <div className="rag-config-message" role="status">{t('branding.readOnly')}</div> : null}
-          {error ? <div className="rag-config-error" role="alert">{error}</div> : null}
-          {notice ? <div className="rag-config-message" role="status">{t(notice)}</div> : null}
 
-          <div className="branding-section-heading">{t('branding.siteSection')}</div>
-          <div className="branding-fields-grid">
-            <LocalizedField label={t('branding.siteTitle')} value={config.site.title} disabled={controlsDisabled} onChange={(language, value) => updateLocalized('site', 'title', language, value)} />
-            <LocalizedField label={t('branding.displayName')} value={config.site.display_name} disabled={controlsDisabled} onChange={(language, value) => updateLocalized('site', 'display_name', language, value)} />
-            <LocalizedField label={t('branding.announcement')} value={config.site.announcement} multiline disabled={controlsDisabled} onChange={(language, value) => updateLocalized('site', 'announcement', language, value)} />
 
-            <label className="rag-config-field">
-              <span className="branding-field-label">{t('branding.defaultAccent')}</span>
-              <Select<string>
-                aria-label={t('branding.defaultAccent')}
-                className="inp"
-                items={[
-                  { label: t('branding.accentOptions.purple'), value: 'purple' },
-                  { label: t('branding.accentOptions.green'), value: 'green' },
-                  { label: t('branding.accentOptions.blue'), value: 'blue' },
-                  { label: t('branding.accentOptions.orange'), value: 'orange' },
-                ]}
-                value={config.site.default_accent}
-                disabled={controlsDisabled}
-                onValueChange={(value) => {
-                  if (value === 'purple' || value === 'green' || value === 'blue' || value === 'orange') {
-                    const nextAccent: AccentPreset = value;
-                    setConfig((current) => ({ ...current, site: { ...current.site, default_accent: nextAccent } }));
+          <div className="admin-brand-layout">
+            <div className="admin-brand-form">
+              <div className="branding-section-heading">{t('branding.siteSection')}</div>
+              <div className="branding-fields-grid">
+                <LocalizedField label={t('branding.siteTitle')} value={config.site.title} disabled={controlsDisabled} onChange={(language, value) => updateLocalized('site', 'title', language, value)} />
+                <LocalizedField label={t('branding.displayName')} value={config.site.display_name} disabled={controlsDisabled} onChange={(language, value) => updateLocalized('site', 'display_name', language, value)} />
+                <LocalizedField label={t('branding.announcement')} value={config.site.announcement} multiline disabled={controlsDisabled} onChange={(language, value) => updateLocalized('site', 'announcement', language, value)} />
+
+                <label className="rag-config-field">
+                  <span className="branding-field-label"><i className="admin-brand-swatch" data-color={config.site.default_accent} />{t('branding.defaultAccent')}</span>
+                  <Select<string>
+                    aria-label={t('branding.defaultAccent')}
+                    className="inp"
+                    items={[
+                      { label: t('branding.accentOptions.purple'), value: 'purple' },
+                      { label: t('branding.accentOptions.green'), value: 'green' },
+                      { label: t('branding.accentOptions.blue'), value: 'blue' },
+                      { label: t('branding.accentOptions.orange'), value: 'orange' },
+                    ]}
+                    value={config.site.default_accent}
+                    disabled={controlsDisabled}
+                    onValueChange={(value) => {
+                      if (value === 'purple' || value === 'green' || value === 'blue' || value === 'orange') {
+                        const nextAccent: AccentPreset = value;
+                        setConfig((current) => ({ ...current, site: { ...current.site, default_accent: nextAccent } }));
+                        setNotice(null);
+                      }
+                    }}
+                  />
+                  <small>{t('branding.defaultAccentDescription')}</small>
+                </label>
+
+                <div className="branding-asset-field">
+                  <span className="branding-field-label">{t('branding.logo')}</span>
+                  <div className="branding-asset-preview">
+                    <span className="brand-mark"><BrandLogo src={config.site.logo_url} alt={config.site.display_name[currentLanguage]} /></span>
+                    <code>{config.site.logo_url}</code>
+                  </div>
+                  <label className="branding-file-input">
+                    <span>{uploading === 'logo' ? t('branding.uploading') : t('branding.uploadLogo')}</span>
+                    <input type="file" accept=".png,.svg,image/png,image/svg+xml" disabled={controlsDisabled} onChange={(event) => { void upload('logo', event.target.files?.[0]); event.currentTarget.value = ''; }} />
+                  </label>
+                  <Button type="button" variant="tertiary" size="sm" disabled={controlsDisabled} onClick={() => {
+                    setConfig((current) => ({ ...current, site: { ...current.site, logo_url: DEFAULT_LOGO_URL } }));
                     setNotice(null);
-                  }
-                }}
-              />
-              <small>{t('branding.defaultAccentDescription')}</small>
-            </label>
+                  }}>{t('branding.restoreLogo')}</Button>
+                </div>
 
-            <div className="branding-asset-field">
-              <span className="branding-field-label">{t('branding.logo')}</span>
-              <div className="branding-asset-preview">
-                <span className="brand-mark"><BrandLogo src={config.site.logo_url} alt={config.site.display_name[currentLanguage]} /></span>
-                <code>{config.site.logo_url}</code>
+                <div className="branding-asset-field">
+                  <span className="branding-field-label">{t('branding.favicon')}</span>
+                  <div className="branding-asset-preview branding-favicon-preview">
+                    <span className="brand-mark"><BrandLogo src={config.site.favicon_url} alt={config.site.display_name[currentLanguage]} /></span>
+                    <code>{config.site.favicon_url}</code>
+                  </div>
+                  <label className="branding-file-input">
+                    <span>{uploading === 'favicon' ? t('branding.uploading') : t('branding.uploadFavicon')}</span>
+                    <input type="file" accept=".png,.svg,image/png,image/svg+xml" disabled={controlsDisabled} onChange={(event) => { void upload('favicon', event.target.files?.[0]); event.currentTarget.value = ''; }} />
+                  </label>
+                  <Button type="button" variant="tertiary" size="sm" disabled={controlsDisabled} onClick={() => {
+                    setConfig((current) => ({ ...current, site: { ...current.site, favicon_url: DEFAULT_FAVICON_URL } }));
+                    setNotice(null);
+                  }}>{t('branding.restoreFavicon')}</Button>
+                </div>
               </div>
-              <label className="branding-file-input">
-                <span>{uploading === 'logo' ? t('branding.uploading') : t('branding.uploadLogo')}</span>
-                <input type="file" accept=".png,.svg,image/png,image/svg+xml" disabled={controlsDisabled} onChange={(event) => { void upload('logo', event.target.files?.[0]); event.currentTarget.value = ''; }} />
-              </label>
-              <Button type="button" variant="tertiary" size="sm" disabled={controlsDisabled} onClick={() => setConfig((current) => ({ ...current, site: { ...current.site, logo_url: DEFAULT_LOGO_URL } }))}>{t('branding.restoreLogo')}</Button>
-            </div>
 
-            <div className="branding-asset-field">
-              <span className="branding-field-label">{t('branding.favicon')}</span>
-              <div className="branding-asset-preview branding-favicon-preview">
-                <span className="brand-mark"><BrandLogo src={config.site.favicon_url} alt={config.site.display_name[currentLanguage]} /></span>
-                <code>{config.site.favicon_url}</code>
+              <div className="branding-section-heading">{t('branding.homeSection')}</div>
+              <div className="branding-fields-grid">
+                <LocalizedField label={t('branding.heroTitle')} value={config.hero.title} disabled={controlsDisabled} onChange={(language, value) => updateLocalized('hero', 'title', language, value)} />
+                <LocalizedField label={t('branding.heroSubtitle')} value={config.hero.subtitle} multiline disabled={controlsDisabled} onChange={(language, value) => updateLocalized('hero', 'subtitle', language, value)} />
+                <LocalizedField label={t('branding.searchPlaceholder')} value={config.hero.search_placeholder} disabled={controlsDisabled} onChange={(language, value) => updateLocalized('hero', 'search_placeholder', language, value)} />
               </div>
-              <label className="branding-file-input">
-                <span>{uploading === 'favicon' ? t('branding.uploading') : t('branding.uploadFavicon')}</span>
-                <input type="file" accept=".png,.svg,image/png,image/svg+xml" disabled={controlsDisabled} onChange={(event) => { void upload('favicon', event.target.files?.[0]); event.currentTarget.value = ''; }} />
-              </label>
-              <Button type="button" variant="tertiary" size="sm" disabled={controlsDisabled} onClick={() => setConfig((current) => ({ ...current, site: { ...current.site, favicon_url: DEFAULT_FAVICON_URL } }))}>{t('branding.restoreFavicon')}</Button>
+
+              <div className="branding-section-heading">{t('branding.loginSection')}</div>
+              <div className="branding-fields-grid">
+                <LocalizedField label={t('branding.loginHint')} value={config.login.hint} multiline disabled={controlsDisabled} onChange={(language, value) => updateLocalized('login', 'hint', language, value)} />
+                <div className="branding-quick-demo" role="status">
+                  <Icon name="shield" size={15} />
+                  <span>{t('branding.quickDemoDisabled')}</span>
+                </div>
+              </div>
+
+              <div className="branding-section-heading">{t('branding.footerSection')}</div>
+              <div className="branding-fields-grid">
+                <Field
+                  label={t('branding.showFooterExternalLinks')}
+                  description={t(remote && savedFooterExternalLinks === null
+                    ? 'branding.footerLinksBackendUpgrade'
+                    : 'branding.showFooterExternalLinksDescription')}
+                >
+                  <Switch
+                    aria-label={t('branding.showFooterExternalLinks')}
+                    checked={config.site.show_footer_external_links}
+                    disabled={controlsDisabled || savedFooterExternalLinks === null}
+                    onCheckedChange={(checked) => {
+                      setConfig((current) => ({ ...current, site: { ...current.site, show_footer_external_links: checked } }));
+                      setNotice(null);
+                    }}
+                  />
+                </Field>
+              </div>
             </div>
+            <BrandingPreview config={config} />
           </div>
-
-          <div className="branding-section-heading">{t('branding.homeSection')}</div>
-          <div className="branding-fields-grid">
-            <LocalizedField label={t('branding.heroTitle')} value={config.hero.title} disabled={controlsDisabled} onChange={(language, value) => updateLocalized('hero', 'title', language, value)} />
-            <LocalizedField label={t('branding.heroSubtitle')} value={config.hero.subtitle} multiline disabled={controlsDisabled} onChange={(language, value) => updateLocalized('hero', 'subtitle', language, value)} />
-            <LocalizedField label={t('branding.searchPlaceholder')} value={config.hero.search_placeholder} disabled={controlsDisabled} onChange={(language, value) => updateLocalized('hero', 'search_placeholder', language, value)} />
-          </div>
-
-          <div className="branding-section-heading">{t('branding.loginSection')}</div>
-          <div className="branding-fields-grid">
-            <LocalizedField label={t('branding.loginHint')} value={config.login.hint} multiline disabled={controlsDisabled} onChange={(language, value) => updateLocalized('login', 'hint', language, value)} />
-            <div className="branding-quick-demo" role="status">
-              <Icon name="shield" size={15} />
-              <span>{t('branding.quickDemoDisabled')}</span>
+          <div className="admin-brand-save">
+            {error && <div className="rag-config-error" role="alert">{error}</div>}
+            {notice && <div className="rag-config-message" role="status">{t(notice)}</div>}
+            <div className="branding-actions">
+              {dirty && baseline && <Button type="button" variant="tertiary" disabled={controlsDisabled} onClick={() => {
+                setConfig(baseline);
+                setNotice(null);
+                setError(null);
+              }}><Icon name="refresh" size={14} />{t('branding.discard')}</Button>}
+              <Button type="button" variant="secondary" disabled={controlsDisabled} onClick={() => void restoreDefaults()}>
+                {t('branding.restoreDefaults')}
+              </Button>
+              <Button type="button" variant="primary" disabled={controlsDisabled} onClick={() => void save()}>
+                <Icon name="check" size={16} />{saving ? t('branding.saving') : t('branding.save')}
+              </Button>
             </div>
-          </div>
-
-          <div className="branding-section-heading">{t('branding.footerSection')}</div>
-          <div className="branding-fields-grid">
-            <Field
-              label={t('branding.showFooterExternalLinks')}
-              description={t(remote && savedFooterExternalLinks === null
-                ? 'branding.footerLinksBackendUpgrade'
-                : 'branding.showFooterExternalLinksDescription')}
-            >
-              <Switch
-                aria-label={t('branding.showFooterExternalLinks')}
-                checked={config.site.show_footer_external_links}
-                disabled={controlsDisabled || savedFooterExternalLinks === null}
-                onCheckedChange={(checked) => {
-                  setConfig((current) => ({ ...current, site: { ...current.site, show_footer_external_links: checked } }));
-                  setNotice(null);
-                }}
-              />
-            </Field>
-          </div>
-
-          <div className="branding-actions">
-            <Button type="button" variant="primary" disabled={controlsDisabled} onClick={() => void save()}>
-              {saving ? t('branding.saving') : t('branding.save')}
-            </Button>
-            <Button type="button" variant="secondary" disabled={controlsDisabled} onClick={() => void restoreDefaults()}>
-              {t('branding.restoreDefaults')}
-            </Button>
           </div>
         </> : null}
       </div>

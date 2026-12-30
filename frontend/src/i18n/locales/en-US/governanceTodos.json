@@ -44,6 +44,7 @@
     "searchAsset": "Find assets", "remove": "Remove {{name}}", "open": "View {{name}}", "apply": "Apply changes"
   },
   "list": {
+    "clearSelection": "Clear selection", "clearFilter": "Remove filter {{filter}}",
     "views": "To-do views", "status": "All statuses", "priority": "All priorities", "assignee": "All assignees",
     "assetType": "All asset types", "unassigned": "Unassigned", "sort": "Sort by", "asc": "Ascending", "desc": "Descending",
     "sortBy": "By {{label}}", "search": "Matching “{{query}}”", "selectAll": "Select this page", "select": "Select {{title}}",

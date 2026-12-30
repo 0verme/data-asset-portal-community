@@ -18,14 +18,15 @@ import { Trans, useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import type { ApiHttpError } from "../api/http.ts";
 import { searchTypeLabel, keywordMatchLabel, keywordDataSourceFailure, type KeywordSearchFailure } from "./keywordSearchCopy.ts";
-import { Fragment, type ReactNode, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { Fragment, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "./ui.tsx";
 import { useAuth } from "./AuthControls.tsx";
-import { Button, EmptyState, ErrorState, Input, LoadingState, SkeletonLine, Surface } from "../ui/index.ts";
+import { Button, EmptyState, ErrorState, IconButton, Input, LoadingState, SkeletonLine, Surface } from "../ui/index.ts";
 import { ActionErrorBanner } from "./common/ActionErrorBanner.tsx";
 import { getPortalStats, type PortalStatItem } from "../api/portal.ts";
 import { getPortalRecommendations } from "../api/hotKeywords.ts";
 import {
+  askTextLength,
   getAiAskAvailability,
   type AiAskAvailability,
   type AiAskResponse,
@@ -45,6 +46,12 @@ import { AiAskAnswer } from "./AiAskAnswer.tsx";
 import { AiAskCitationList } from "./AiAskCitationList.tsx";
 import { AiAskExecutionPanel } from "./AiAskExecutionPanel.tsx";
 import { useAppearance } from "../appearance/AppearanceProvider.tsx";
+import type { ModuleId } from "../routing/types.ts";
+import { MetricGoalGuide, MetricStages, MetricStudioHeader } from "./portal/MetricStudio.tsx";
+import { SessionDashboard } from "./app/SessionLibrary.tsx";
+import { PortalShortcuts, PortalStatIcon, PortalWaves } from "./portal/PortalLanding.tsx";
+import { PortalResultGroups, ResultSymbol } from "./portal/PortalResultGroups.tsx";
+import "./portal/portal.css";
 import { DataOrb } from "./portal/orb/DataOrb.tsx";
 import { resolveDataOrbStatus } from "./portal/resolveDataOrbStatus.ts";
 import { clearCompletedAsk, hasBusinessAnswer, hasCompletedAskFor, readCompletedAsk, saveCompletedAsk } from "./portal/aiAskHistory.ts";
@@ -75,11 +82,20 @@ import {
 
 type SearchNavigationTarget = SearchResultItem | SearchResultGroup;
 type PortalResultTab = "search" | "ai";
+const STUDIO_HASH = "#indicator-development";
+
+function isStudioLocation() {
+  return typeof window !== "undefined" && window.location.hash === STUDIO_HASH
+    && !new URLSearchParams(window.location.search).has("q");
+}
 
 export interface SearchPortalPageProps {
   onNavigate?:
     | ((target: SearchNavigationTarget, term: string) => void)
     | undefined;
+  onOpenModule?: (module: ModuleId) => void;
+  onViewChange?: (view: "home" | "search" | "development") => void;
+  onDevelopmentAvailabilityChange?: (visible: boolean) => void;
   availableModules?: readonly string[] | undefined;
   publicAccessReady?: boolean | undefined;
   resetRequest?: number | undefined;
@@ -453,6 +469,9 @@ function RecommendationGroup({ label, icon, children }: {
 
 export function SearchPortalPage({
   onNavigate,
+  onOpenModule,
+  onViewChange,
+  onDevelopmentAvailabilityChange,
   availableModules = [],
   publicAccessReady = true,
   resetRequest,
@@ -485,6 +504,7 @@ export function SearchPortalPage({
   const hotKeywordsRequest = useRef(0);
   const [stats, setStats] = useState<PortalStatItem[]>([]);
   const [statsLoading, setStatsLoading] = useState(true);
+  const [statsRetry, setStatsRetry] = useState(0);
   const [statsError, setStatsError] = useState<string | null>(null);
   const [result, setResult] = useState<SearchResult | null>(null);
   const [recommendations, setRecommendations] = useState<RagRecommendationsResponse | null>(null);
@@ -500,13 +520,21 @@ export function SearchPortalPage({
   const [availabilityRetry, setAvailabilityRetry] = useState(0);
   const [developmentAllowed, setDevelopmentAllowed] = useState(false);
   const [developmentMode, setDevelopmentMode] = useState(false);
+  const [studioLink, setStudioLink] = useState(isStudioLocation);
+  const [groupStatus, setGroupStatus] = useState<"loading" | "ready" | "failed">("loading");
+  const [groupRetry, setGroupRetry] = useState(0);
+  const [draftVersion, setDraftVersion] = useState(0);
   const [developmentDenied, setDevelopmentDenied] = useState(false);
   const developmentRun = useRef(false);
   const [developmentScope, setDevelopmentScope] = useState<AiAskAvailability["indicatorDevelopmentScope"]>();
   const submittedQuestion = useRef("");
   const submittedTarget = useRef<AskTarget | undefined>(undefined);
   const [developmentAnswer, setDevelopmentAnswer] = useState<DevelopmentAnswer | null>(null);
-  const aiEnabled = aiAvailable === true;
+  const aiEnabled = publicAccessReady && aiAvailable === true;
+  const groupVisible = recommendationGroups.some(group => group.visible && group.itemType === "indicator_development");
+  const canDevelop = aiEnabled && developmentAllowed && groupStatus === "ready" && groupVisible;
+  // A disabled example group must also stay out of placeholders and empty-input hints.
+  const showAskExamples = recommendationGroups.some(group => group.visible && group.itemType === "ai_example");
   const [aiQuery, setAiQuery] = useState("");
   const [aiResponse, setAiResponse] = useState<AiAskResponse | null>(null);
   const [aiLoading, setAiLoading] = useState(false);
@@ -526,11 +554,12 @@ export function SearchPortalPage({
     [hotKeywords],
   );
   const askExamples = useMemo(() => {
+    if (!showAskExamples) return [];
     return filterPortalExamples(hotKeywords, "ai_example").map((item) => ({
       key: String(item.id), question: item.keyword,
       label: portalRecommendationLabel(item.category, item.keyword, t),
     }));
-  }, [hotKeywords, t]);
+  }, [hotKeywords, showAskExamples, t]);
   const primaryAskExample = askExamples[0]?.label ?? "";
   const staticSearchPlaceholder = useMemo(
     () => String(searchPlaceholder || "").trim(),
@@ -610,9 +639,13 @@ export function SearchPortalPage({
       const results = resultContainerRef.current;
       const scrollContainer = results?.closest<HTMLElement>(".main");
       if (results && scrollContainer) {
-        // Keep the editable query in view when there is nothing to navigate to.
-        const anchor = results.querySelector(".sp-search-panel:not([hidden]) .sp-empty")
-          ? inputRef.current?.closest(".sp-search-wrap") ?? results : results;
+        // Keep the editable query and scope in view on desktop. On a short
+        // viewport prefer the first match over several rows of recommendations.
+        const panel = results.querySelector(".sp-search-panel:not([hidden])");
+        const editor = inputRef.current?.closest(".sp-search-wrap");
+        const keepEditor = panel && editor && (panel.querySelector(".sp-empty")
+          || results.getBoundingClientRect().top - editor.getBoundingClientRect().top < scrollContainer.clientHeight * .4);
+        const anchor = keepEditor ? editor : results;
         const top = anchor.getBoundingClientRect().top - scrollContainer.getBoundingClientRect().top + scrollContainer.scrollTop - 14;
         scrollContainer.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
         return;
@@ -654,7 +687,7 @@ export function SearchPortalPage({
     const nextUrl = `${window.location.pathname}${searchParams.toString() ? `?${searchParams.toString()}` : ""}`;
     const currentUrl = `${window.location.pathname}${window.location.search}`;
     if (nextUrl !== currentUrl) {
-      window.history.replaceState(window.history.state, "", nextUrl);
+      window.history.replaceState(window.history.state, "", nextUrl + (!keyword && window.location.hash === STUDIO_HASH ? STUDIO_HASH : ""));
     }
   };
 
@@ -689,6 +722,7 @@ export function SearchPortalPage({
     developmentRun.current = false;
     setDevelopmentAnswer(null);
     setQuery("");
+    setDraftVersion(current => current + 1);
     setScope(preservedScope);
     setResult(null);
     setRecommendations(null);
@@ -713,12 +747,43 @@ export function SearchPortalPage({
     inputRef.current?.focus();
   };
 
+  function clearStudioLink() {
+    setStudioLink(false);
+    if (window.location.hash === STUDIO_HASH) {
+      window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+    }
+  }
+
+  function exitStudio() {
+    clearStudioLink();
+    setDevelopmentMode(false);
+    setDevelopmentDenied(false);
+    clearSearch(DEFAULT_PORTAL_SCOPE);
+    window.requestAnimationFrame(() => inputRef.current?.focus());
+  }
+
+  const onHashChange = useEffectEvent(() => {
+    // An explicit workspace switch may start from an existing ?q= search.
+    // On initial page load, isStudioLocation still gives that query precedence.
+    if (window.location.hash === STUDIO_HASH) {
+      if (!developmentMode) resetSearchState(DEFAULT_PORTAL_SCOPE);
+      setStudioLink(true);
+    } else if (studioLink) {
+      exitStudio();
+    }
+  });
+  useEffect(() => {
+    const changed = () => onHashChange();
+    window.addEventListener("hashchange", changed);
+    return () => window.removeEventListener("hashchange", changed);
+  }, []);
+
   const lastResetRequestRef = useRef(resetRequest);
 
   useEffect(() => {
     if (resetRequest === undefined || resetRequest === lastResetRequestRef.current) return;
     lastResetRequestRef.current = resetRequest;
-    clearSearch(DEFAULT_PORTAL_SCOPE);
+    exitStudio();
   }, [resetRequest]);
 
   const runSearch = (
@@ -740,6 +805,7 @@ export function SearchPortalPage({
     submittedQuestion.current = "";
     submittedTarget.current = undefined;
     clearCompletedAsk();
+    clearStudioLink();
     setDevelopmentMode(false);
     const seq = ++requestSeq.current;
     setActiveResultTab("search");
@@ -814,7 +880,7 @@ export function SearchPortalPage({
 
   const runAiAsk = (rawQuery = query, asDevelopment = developmentMode, target?: AskTarget): void => {
     const question = String(rawQuery ?? "").trim();
-    if (!publicAccessReady || !aiEnabled || (asDevelopment && !developmentAllowed)) return;
+    if (!publicAccessReady || !aiEnabled || (asDevelopment && !canDevelop)) return;
     if (aiAbortController.current && submittedQuestion.current === question && developmentRun.current === asDevelopment) return;
     if (!question) {
       setEmptyAskPromptVisible(true);
@@ -827,6 +893,7 @@ export function SearchPortalPage({
     requestResultScroll();
     initialSearchBootstrapPendingRef.current = false;
     clearCompletedAsk();
+    if (!asDevelopment) clearStudioLink();
     const seq = ++aiRequestSeq.current;
     aiAbortController.current?.abort();
     const controller = new AbortController();
@@ -917,6 +984,7 @@ export function SearchPortalPage({
   const discardDevelopment = () => {
     setDevelopmentAllowed(false);
     if (developmentMode || developmentRun.current) {
+      clearStudioLink();
       resetSearchState();
       setDevelopmentMode(false);
     }
@@ -929,8 +997,10 @@ export function SearchPortalPage({
     const scope = status?.indicatorDevelopmentScope;
     setAiEnabled(enabled);
     if (!allowed || scope !== developmentScope) discardDevelopment();
-    if (scope !== developmentScope) {
+    if (scope !== developmentScope || allowed !== developmentAllowed) {
+      // Invalidate in-flight group settings before a new grant can be rendered.
       hotKeywordsRequest.current += 1;
+      setGroupStatus("loading");
       if (developmentScope !== undefined) setHotKeywords([]);
       setDevelopmentScope(scope);
     }
@@ -1057,28 +1127,32 @@ export function SearchPortalPage({
     return () => {
       cancelled = true;
     };
-  }, [availableModules, publicAccessReady]);
+  }, [availableModules, publicAccessReady, statsRetry]);
 
   useEffect(() => {
     let cancelled = false;
     if (!publicAccessReady) {
       setHotKeywords([]);
       setRecommendationGroups([]);
+      setGroupStatus("loading");
       return () => {
         cancelled = true;
       };
     }
 
     const requestId = ++hotKeywordsRequest.current;
+    setGroupStatus("loading");
     getPortalRecommendations(developmentAllowed)
       .then(({ items, groups }) => {
         if (cancelled || requestId !== hotKeywordsRequest.current) return;
         setHotKeywords(items);
         setRecommendationGroups(groups);
+        setGroupStatus("ready");
       })
       .catch(() => {
         // Recommendations are optional: a failed request must not block search.
         if (cancelled || requestId !== hotKeywordsRequest.current) return;
+        setGroupStatus("failed");
         setHotKeywords([]);
         // Keep previously loaded settings so a temporary refresh failure cannot
         // turn a hidden group back on.
@@ -1087,7 +1161,7 @@ export function SearchPortalPage({
     return () => {
       cancelled = true;
     };
-  }, [publicAccessReady, developmentAllowed, developmentScope]);
+  }, [publicAccessReady, developmentAllowed, developmentScope, groupRetry]);
 
   useEffect(() => {
     if (!publicAccessReady || !initialSearchBootstrapPendingRef.current) return;
@@ -1152,6 +1226,22 @@ export function SearchPortalPage({
   const noMatches = result?.total === 0;
   const canAskFromEmpty = noMatches && !result.partial && aiEnabled && query === searchedTerm;
   const hasSubmittedQuery = Boolean(searchedTerm || aiQuery);
+  const studio = studioLink || developmentMode;
+  const checkingStudio = !availabilityFailed && (!publicAccessReady || aiAvailable === null
+    || (developmentAllowed && groupStatus === "loading"));
+  const groupFailure = developmentAllowed && groupStatus === "failed";
+  useLayoutEffect(() => {
+    onDevelopmentAvailabilityChange?.(canDevelop);
+  }, [onDevelopmentAvailabilityChange, canDevelop]);
+  useEffect(() => {
+    if (!studioLink || !canDevelop || developmentMode) return;
+    setDevelopmentMode(true);
+    window.requestAnimationFrame(() => inputRef.current?.focus());
+  }, [studioLink, canDevelop, developmentMode]);
+  const portalView = studio ? "development" : hasSubmittedQuery ? "search" : "home";
+  useEffect(() => {
+    onViewChange?.(portalView);
+  }, [onViewChange, portalView]);
   const orbStatus = resolveDataOrbStatus({
     aiActive: activeResultTab === "ai" && Boolean(publicAccessReady && aiEnabled && aiQuery),
     aiLoading,
@@ -1183,7 +1273,45 @@ export function SearchPortalPage({
 
   const hasQueryText = Boolean(query.trim());
   const askBusy = aiLoading && query.trim() === aiQuery && hasQueryText;
-  const effectiveSearchPlaceholder = !hasQueryText && typewriterText ? typewriterText : staticSearchPlaceholder;
+  const effectiveSearchPlaceholder = aiEnabled && showAskExamples && !hasQueryText && typewriterText ? typewriterText : staticSearchPlaceholder;
+
+  // Arrow keys only move focus. Navigation follows the same explicit action
+  // as a pointer click, with no extra lookup or automatic AI submission.
+  const moveResultFocus = (event: ReactKeyboardEvent) => {
+    if (event.defaultPrevented || event.nativeEvent.isComposing || event.keyCode === 229
+      || event.metaKey || event.altKey || event.ctrlKey || event.shiftKey
+      || activeResultTab !== "search" || !searchedTerm || searchLoading) return;
+    const fromQuery = event.target === inputRef.current;
+    if (fromQuery && query.trim() !== searchedTerm) return;
+    if (event.key !== "ArrowUp" && event.key !== "ArrowDown" && event.key !== "Escape") return;
+    const hits = Array.from(resultContainerRef.current?.querySelectorAll<HTMLButtonElement>(
+      ".sp-search-panel:not([hidden]) :is(.sp-hit,.sp-rag-hit):not(:disabled)",
+    ) ?? []);
+    const current = hits.findIndex(hit => hit === event.target);
+    if (!hits.length || (!fromQuery && current < 0)) return;
+    if (event.key === "Escape") {
+      if (!fromQuery) {
+        event.preventDefault();
+        inputRef.current?.focus();
+      }
+      return;
+    }
+    event.preventDefault();
+    const next = event.key === "ArrowDown" ? current + 1 : (fromQuery ? hits.length - 1 : current - 1);
+    const target = hits[(next + hits.length) % hits.length];
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: "nearest" });
+  };
+
+  const toggleDevelopment = () => {
+    // Switching the original mode toggle preserves an unsent draft
+    // and its search scope. The separate Home action clears both.
+    if (developmentMode) clearStudioLink();
+    if (aiQuery || searchedTerm) resetSearchState();
+    setDevelopmentDenied(false);
+    setDevelopmentMode(!developmentMode);
+    inputRef.current?.focus();
+  };
 
   const recommendationContent: Record<RecommendationType, ReactNode> = {
     ai_example: aiEnabled && askExamples.length > 0 ? (
@@ -1197,15 +1325,10 @@ export function SearchPortalPage({
         ))}
       </RecommendationGroup>
     ) : null,
-    indicator_development: aiEnabled && developmentAllowed ? (
+    indicator_development: canDevelop ? (
       <RecommendationGroup label={t("recommendations.indicator_development")} icon="layers">
-        <Button type="button" variant="tertiary" className="sp-ask-pill sp-mode-toggle"
-          aria-pressed={developmentMode} onClick={() => {
-            if (aiQuery || searchedTerm) resetSearchState();
-            setDevelopmentDenied(false);
-            setDevelopmentMode(!developmentMode);
-            inputRef.current?.focus();
-          }}>{t("recommendations.customGoal")}</Button>
+        <Button type="button" variant="tertiary" id="portal-development-toggle" className="sp-ask-pill sp-mode-toggle"
+          aria-pressed={developmentMode} onClick={toggleDevelopment}>{t("recommendations.customGoal")}</Button>
         {developmentExamples.map((item) => (
           <Button type="button" key={item.id} variant="tertiary" className="sp-ask-pill"
             disabled={aiLoading && developmentRun.current && aiQuery === item.keyword}
@@ -1225,9 +1348,36 @@ export function SearchPortalPage({
     ) : null,
   };
 
+  const studioHeader = studio && <MetricStudioHeader onExit={exitStudio}
+    onCatalog={publicAccessReady && availableModules.includes("indicator") && onOpenModule
+      ? () => onOpenModule("indicator") : undefined} />;
+  if (studio && (!canDevelop || !developmentMode)) {
+    return <div className="search-portal sp-portal ms-workspace">
+      {studioHeader}
+      <section className="ms-unavailable" role="status">
+        {checkingStudio || (canDevelop && !developmentMode) ? t("metricStudio.waiting") : <>
+          <h2>{t("metricStudio.unavailable")}</h2>
+          <p>{t(VITE_API_MODE === "mock" ? "metricStudio.mock" : availabilityFailed
+            ? "portalSearch.aiStatusFailed" : groupFailure ? "metricStudio.groupError"
+              : developmentAllowed && !groupVisible ? "metricStudio.hidden" : "metricStudio.denied")}</p>
+          {groupFailure && <Button variant="secondary" type="button" onClick={() => {
+            setGroupStatus("loading");
+            setGroupRetry(current => current + 1);
+          }}>{t("metricStudio.retryGroups")}</Button>}
+          {availabilityFailed && <Button variant="secondary" type="button" onClick={() => {
+            setAvailabilityFailed(false);
+            setAvailabilityRetry(value => value + 1);
+          }}>{t("portalSearch.retryAiStatus")}</Button>}
+        </>}
+      </section>
+      <MetricStages />
+    </div>;
+  }
+
   return (
-    <div className={`search-portal${searchedTerm || aiQuery ? " has-search-results" : ""}`}>
-      <div className="sp-hero">
+    <div className={`search-portal sp-portal${studio ? " ms-workspace" : ""}${hasSubmittedQuery ? " has-search-results" : ""}`}>
+      {!studio && !hasSubmittedQuery && <PortalWaves />}
+      {studio ? studioHeader : <div className="sp-hero">
         <div className="sp-orb-stage">
           <DataOrb className="sp-data-orb" status={orbStatus} effects={effectiveEffects} theme={theme} pulseKey={pulseKey} />
         </div>
@@ -1235,15 +1385,20 @@ export function SearchPortalPage({
           <h1>{heroTitle}</h1>
           {heroSubtitle ? <p>{heroSubtitle}</p> : null}
         </div>
-      </div>
+      </div>}
 
       <div className="sp-search-wrap">
+        {studio && <div className="ms-goal-header">
+          <label htmlFor="portal-search-query">{t("metricStudio.goal")}</label>
+          <span data-overflow={askTextLength(query.trim()) > 500}>{askTextLength(query.trim())} / 500</span>
+        </div>}
         <div className="sp-searchbox">
           <div className="sp-search-field">
             <span className="sp-ico" aria-hidden="true">
               <Icon name="search" size={20} />
             </span>
             <Input
+              id="portal-search-query"
               ref={inputRef}
               type="text"
               value={query}
@@ -1270,44 +1425,62 @@ export function SearchPortalPage({
                 if (startValue !== null && startValue !== event.currentTarget.value) showInputFeedback();
               }}
               onKeyDown={(event) => {
+                moveResultFocus(event);
+                if (developmentMode && (event.metaKey || event.ctrlKey) && event.key === "Enter"
+                  && !event.nativeEvent.isComposing && event.keyCode !== 229) {
+                  event.preventDefault();
+                  runAiAsk(query, true);
+                  return;
+                }
                 // Safari can report isComposing=false for the Enter that commits the candidate.
                 if (event.key === "Enter" && !event.nativeEvent.isComposing && event.keyCode !== 229) doSearch();
               }}
               placeholder={developmentMode ? t("recommendations.goalHint") : effectiveSearchPlaceholder}
-              aria-label={t("portalSearch.inputAriaLabel")}
+              aria-label={t(studio ? "metricStudio.goal" : "portalSearch.inputAriaLabel")}
               aria-describedby={emptyAskPromptVisible && aiEnabled ? "sp-ask-empty-hint" : undefined}
               autoFocus
             />
+            {(hasQueryText || hasSubmittedQuery) && (!noMatches || activeResultTab !== "search") && (
+              <IconButton type="button" variant="tertiary" size="sm" className="sp-clear-query"
+                icon={<Icon name="close" size={15} />} aria-label={t("portalSearch.clearSearchButton")}
+                onClick={() => clearSearch(scope)} />
+            )}
           </div>
           <div className="sp-search-actions">
-            <Button
-              variant="primary"
-              type="button"
-              className="sp-search-btn"
-              aria-label={t("portalSearch.searchButton")}
-              aria-busy={searchLoading}
-              onClick={doSearch}
-            >
-              <span>{t("portalSearch.searchButton")}</span>
-              <span className="sp-action-mark" aria-hidden="true"><Icon name="arrow" size={15} /></span>
-            </Button>
             {aiEnabled ? (
               <Button
                 variant={hasQueryText ? "primary" : "tertiary"}
                 type="button"
                 className={`sp-ask-btn${hasQueryText ? " sp-ask-btn-active" : " sp-ask-btn-idle"}`}
                 data-ask-state={hasQueryText ? "active" : "idle"}
-                aria-label={t("portalSearch.askAiButton")}
+                aria-label={t(studio ? "metricStudio.parse" : "portalSearch.askAiButton")}
                 aria-busy={askBusy}
                 disabled={askBusy}
                 onClick={() => runAiAsk(query)}
               >
-                <span className="sp-action-mark" aria-hidden="true">✦</span>
-                <span>{t("portalSearch.askAiButton")}</span>
+                <span className="sp-action-mark" aria-hidden="true">
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinejoin="round">
+                    <path d="M10 4 12.5 11 19 13.5 12.5 16 10 23 7.5 16 1 13.5 7.5 11Z M19 1v7M15.5 4.5h7" />
+                  </svg>
+                </span>
+                <span>{t(studio ? "metricStudio.parse" : "portalSearch.askAiButton")}</span>
               </Button>
             ) : null}
+            <Button
+              variant={studio ? "secondary" : "primary"}
+              type="button"
+              className="sp-search-btn"
+              aria-label={t(studio ? "metricStudio.lookup" : "portalSearch.searchButton")}
+              aria-busy={searchLoading}
+              onClick={doSearch}
+            >
+              <span>{t(studio ? "metricStudio.lookup" : "portalSearch.searchButton")}</span>
+              <span className="sp-action-mark" aria-hidden="true"><Icon name="arrow" size={15} /></span>
+            </Button>
           </div>
         </div>
+        {studio && <p className="ms-keyboard">{t("metricStudio.keyboard")}</p>}
+        {studio && aiQuery && query.trim() !== aiQuery && <p role="status" className="ms-changed">{t("metricStudio.changed")}</p>}
         {publicAccessReady && availabilityFailed ? (
           <div className="sp-ask-empty-hint" role="status">
             <span>{t("portalSearch.aiStatusFailed")}</span>
@@ -1348,7 +1521,7 @@ export function SearchPortalPage({
 
       {developmentDenied && <div className="sp-ai-state sp-ai-error" role="alert">{t("development.denied")}</div>}
       <div className="sp-recommendations">
-        {recommendationGroups.map(({ itemType, visible }) => visible && recommendationContent[itemType]
+        {publicAccessReady && recommendationGroups.map(({ itemType, visible }) => visible && recommendationContent[itemType]
           ? <Fragment key={itemType}>{recommendationContent[itemType]}</Fragment>
           : null)}
       </div>
@@ -1408,10 +1581,10 @@ export function SearchPortalPage({
               <span>{t(developmentRun.current ? "recommendations.indicator_development" : "aiAsk.tab")}</span><span className="sp-result-tab-status">{aiEnabled || aiQuery ? aiTabStatus : t("aiAsk.status.unavailable")}</span>
             </Button>
           </div>
-          <div className="sp-result-panel sp-search-panel" role="tabpanel" id="sp-search-panel" aria-labelledby="sp-search-tab" hidden={activeResultTab !== "search"}>
+          <div className="sp-result-panel sp-search-panel" role="tabpanel" id="sp-search-panel" onKeyDown={moveResultFocus} aria-labelledby="sp-search-tab" hidden={activeResultTab !== "search"}>
             {searchedTerm ? (
               <>
-                <div className="sp-panel-query">{t("portalSearch.results.query", { query: searchedTerm })}</div>
+                <div className="sp-panel-query" hidden={hasResult && !noMatches && query === searchedTerm}>{t("portalSearch.results.query", { query: searchedTerm })}</div>
           {!searchLoading && !searchError && result?.partial ? (
             <ActionErrorBanner title={t("portalSearch.results.partialTitle")} message={t("portalSearch.results.partialDescription")} />
           ) : null}
@@ -1429,6 +1602,8 @@ export function SearchPortalPage({
                 ? t("portalSearch.results.errorDescriptions.http", { status: searchError.status })
                 : t(`portalSearch.results.errorDescriptions.${searchError.kind}`))}
               className="sp-result-error"
+              onRetry={searchError.kind !== "signIn" && searchError.kind !== "denied" && query.trim() === searchedTerm
+                ? () => runSearch(searchedTerm, scope) : undefined}
             />
           ) : noMatches ? (
             <div className="sp-empty">
@@ -1487,67 +1662,70 @@ export function SearchPortalPage({
                   </span>
                 ) : null}
               </div>
-              {groups.map((group) => (
-                <div key={group.type} className="sp-group">
-                  <div className="sp-group-head">
-                    <span className="sp-group-title">{searchTypeLabel(group.label, t)}</span>
-                    <span className="sp-group-count">
-                      {group.hasMore
-                        ? t("portalSearch.results.displayed", { visible: group.items.length, count: group.count })
-                        : t("portalSearch.results.count", { count: group.count })}
-                    </span>
-                  </div>
-                  <div className="sp-group-list">
-                    {group.items.map((item) => {
-                      const match = formatMatchedField(item, t);
-                      return <Button
+              <PortalResultGroups groups={groups} total={result?.total ?? 0}>
+                {group => (
+                  <div key={group.type} className="sp-group">
+                    <div className="sp-group-head">
+                      <span className="sp-group-title">{searchTypeLabel(group.label, t)}</span>
+                      <span className="sp-group-count">
+                        {group.hasMore
+                          ? t("portalSearch.results.displayed", { visible: group.items.length, count: group.count })
+                          : t("portalSearch.results.count", { count: group.count })}
+                      </span>
+                    </div>
+                    <div className="sp-group-list">
+                      {group.items.map((item) => {
+                        const match = formatMatchedField(item, t);
+                        return <Button
+                          variant="tertiary"
+                          type="button"
+                          key={item.assetId ?? item.id}
+                          className="sp-hit"
+                          onClick={() => handleNavigate(item, searchedTerm)}
+                        >
+                          <ResultSymbol type={group.type} />
+                          <span className="sp-hit-main">
+                            <span className="sp-hit-title mono">
+                              {item.title}
+                            </span>
+                            <span className="sp-hit-sub">
+                              {item.subtitle}
+                              {item.category ? ` · ${searchTypeLabel(item.category, t)}` : ""}
+                            </span>
+                          </span>
+                          {item.meta || match ? (
+                            <span className="sp-hit-facts">
+                              {item.meta ? (
+                                <span className="sp-hit-meta">{item.meta}</span>
+                              ) : null}
+                              {match ? (
+                                <span className="sp-hit-match">
+                                  {match}
+                                </span>
+                              ) : null}
+                            </span>
+                          ) : null}
+                          <span className="sp-hit-go">
+                            <Icon name="arrow" size={14} />
+                          </span>
+                        </Button>;
+                      })}
+                    </div>
+                    {group.hasMore === true ? (
+                      <Button
                         variant="tertiary"
                         type="button"
-                        key={item.assetId ?? item.id}
-                        className="sp-hit"
-                        onClick={() => handleNavigate(item, searchedTerm)}
+                        className="sp-group-more"
+                        aria-label={t("portalSearch.results.viewAllGroup", { group: searchTypeLabel(group.label, t) })}
+                        onClick={() => handleNavigate(group, searchedTerm)}
                       >
-                        <span className="sp-hit-main">
-                          <span className="sp-hit-title mono">
-                            {item.title}
-                          </span>
-                          <span className="sp-hit-sub">
-                            {item.subtitle}
-                            {item.category ? ` · ${searchTypeLabel(item.category, t)}` : ""}
-                          </span>
-                        </span>
-                        {item.meta || match ? (
-                          <span className="sp-hit-facts">
-                            {item.meta ? (
-                              <span className="sp-hit-meta">{item.meta}</span>
-                            ) : null}
-                            {match ? (
-                              <span className="sp-hit-match">
-                                {match}
-                              </span>
-                            ) : null}
-                          </span>
-                        ) : null}
-                        <span className="sp-hit-go">
-                          <Icon name="arrow" size={14} />
-                        </span>
-                      </Button>;
-                    })}
+                        {t("portalSearch.results.viewAll", { count: group.count })}
+                        <Icon name="arrow" size={13} />
+                      </Button>
+                    ) : null}
                   </div>
-                  {group.hasMore === true ? (
-                    <Button
-                      variant="tertiary"
-                      type="button"
-                      className="sp-group-more"
-                      aria-label={t("portalSearch.results.viewAllGroup", { group: searchTypeLabel(group.label, t) })}
-                      onClick={() => handleNavigate(group, searchedTerm)}
-                    >
-                      {t("portalSearch.results.viewAll", { count: group.count })}
-                      <Icon name="arrow" size={13} />
-                    </Button>
-                  ) : null}
-                </div>
-              ))}
+                )}
+              </PortalResultGroups>
             </>
           )}
           {!searchLoading && !searchError ? (
@@ -1605,32 +1783,55 @@ export function SearchPortalPage({
             )}
           </div>
         </div>
+      ) : studio ? (
+        <>
+          <MetricGoalGuide key={draftVersion} query={query} apply={(next) => {
+            setQuery(next);
+            setEmptyAskPromptVisible(false);
+            inputRef.current?.focus();
+          }} />
+          <MetricStages />
+        </>
       ) : (
-        <div className="sp-stats">
-          {!publicAccessReady || statsLoading ? (
-            <div className="sp-stats-grid" role="status" aria-label={t("portalStats.loading")}>
-              {Array.from({ length: 12 }, (_, index) => (
-                <div className="sp-stat-card sp-stat-placeholder" key={index} aria-hidden="true">
-                  <SkeletonLine className="sp-stat-placeholder-label" />
-                  <SkeletonLine className="sp-stat-placeholder-value" />
-                </div>
-              ))}
-            </div>
-          ) : statsError !== null ? (
-            <ErrorState title={t("portalStats.error")} desc={statsError} className="sp-stats-hint sp-stats-error" />
-          ) : stats.length === 0 ? (
-            <EmptyState title={t("portalStats.empty")} desc="" className="sp-stats-hint" />
-          ) : (
-            <div className="sp-stats-grid">
-              {stats.map((item) => (
-                <div key={item.label} className="sp-stat-card">
-                  <div className="sp-stat-label">{portalStatLabel(item.label, t)}</div>
-                  <div className="sp-stat-num">{item.value}</div>
-                </div>
-              ))}
-            </div>
+        <>
+          <section className="sp-stats" aria-labelledby="portal-stat-heading">
+            <h2 id="portal-stat-heading">{t("portalStats.title")}</h2>
+            {!publicAccessReady || statsLoading ? (
+              <div className="sp-stats-grid" role="status" aria-label={t("portalStats.loading")}>
+                {Array.from({ length: 12 }, (_, index) => (
+                  <div className="sp-stat-card sp-stat-placeholder" key={index} aria-hidden="true">
+                    <SkeletonLine className="sp-stat-placeholder-label" />
+                    <SkeletonLine className="sp-stat-placeholder-value" />
+                  </div>
+                ))}
+              </div>
+            ) : statsError !== null ? (
+              <ErrorState title={t("portalStats.error")} desc={statsError} className="sp-stats-hint sp-stats-error"
+                onRetry={() => setStatsRetry(current => current + 1)} />
+            ) : stats.length === 0 ? (
+              <EmptyState title={t("portalStats.empty")} desc="" className="sp-stats-hint" />
+            ) : (
+              <div className="sp-stats-grid">
+                {stats.map((item) => (
+                  <div key={item.label} className="sp-stat-card">
+                    <div className="sp-stat-label">
+                      <PortalStatIcon label={item.label} />
+                      {portalStatLabel(item.label, t)}
+                    </div>
+                    <div className="sp-stat-num">{item.value}</div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+          {publicAccessReady && onOpenModule && (
+            <>
+              <SessionDashboard />
+              <PortalShortcuts modules={availableModules} onOpen={onOpenModule}
+                onDevelop={canDevelop ? toggleDevelopment : undefined} />
+            </>
           )}
-        </div>
+        </>
       )}
     </div>
   );

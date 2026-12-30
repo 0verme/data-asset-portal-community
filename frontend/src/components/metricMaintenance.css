@@ -1,0 +1,88 @@
+.indicator-page[data-metric-page] {
+  .page-title .pt-code {
+    display: inline-flex; align-items: center; gap: 6px;
+    color: var(--accent); background: var(--accent-soft);
+    padding: 7px 10px; border-radius: 10px;
+  }
+  .page-head { align-items: center; }
+  .page-title { font-size: 23px; font-weight: 650; }
+  .page-sub { margin-top: 7px; }
+  .page-sub b { color: var(--accent); }
+  .page-head .btn, .head-actions button { border-radius: 9px; }
+  .indicator-id { font-size: 13px; color: var(--accent); }
+  .indicator-name { margin-bottom: 6px; font-size: 14px; }
+  .indicator-summary-btn { padding-block: 3px; }
+  .tcard { border-radius: 14px; }
+  .tcard-cn { font-size: 16px; font-weight: 600; }
+  .tcard-name { color: var(--accent); }
+  .tcard-foot { padding-top: 10px; border-top: 1px solid var(--line); }
+}
+.metric-compare, #indicator-editor-form .metric-preview {
+  font-size: 13px; line-height: 1.65; color: var(--ink-2);
+  border: 1px solid var(--line); background: var(--surface);
+  border-radius: 13px; margin: 0 0 16px; overflow-wrap: anywhere;
+
+  summary {
+    display: flex; align-items: center; gap: 9px; padding: 13px 18px;
+    font-size: 14px; font-weight: 600; cursor: pointer;
+    color: var(--accent); list-style: none;
+  }
+  summary::-webkit-details-marker { display: none; }
+  summary svg { flex-shrink: 0; }
+  summary svg:last-child { margin-left: auto; }
+  summary span { color: var(--ink-2); font-size: 13px; font-weight: 400; }
+  &[open] summary { border-bottom: 1px solid var(--line); }
+  &[open] summary svg:last-child { transform: rotate(180deg); }
+  p { margin: 12px 18px; }
+}
+.metric-compare {
+  .mc-filter, .mc-selectors > div { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .mc-filter { padding: 0 18px 14px; flex-wrap: wrap; gap: 12px; }
+  .mc-filter button[aria-pressed=true] { color: var(--accent); background: var(--accent-soft); }
+  .mc-row, .mc-selectors {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 18px; padding: 12px 18px; align-items: start;
+  }
+  .mc-selectors { padding-top: 18px; }
+  .mc-selectors button[role=combobox] { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; }
+  .mc-selectors button:last-child { flex: none; color: var(--accent); }
+  .mc-row { border-top: 1px solid var(--line); white-space: pre-wrap; color: var(--ink); }
+  .mc-row b { grid-column: 1 / -1; color: var(--ink-2); font-size: 12px; }
+  .mc-row[data-different=true] { background: color-mix(in srgb, var(--accent) 4%, var(--surface)); }
+  .mc-row[data-different=true] b { color: var(--accent); }
+}
+.indicator-detail-drawer.metric-detail {
+  .metric-detail-actions { display: flex; align-items: center; gap: 6px; flex: none; }
+  .editor-sub { font-size: 13px; }
+  .indicator-detail-label { font-size: 12px; line-height: 1.55; color: var(--ink-2); }
+  .indicator-detail-value { line-height: 1.7; }
+  .indicator-detail-section { border-radius: 14px; }
+}
+#indicator-editor-form {
+  .metric-editor-jump {
+    display: flex; flex-wrap: wrap; gap: 8px 10px; margin-bottom: 18px;
+    background: var(--surface); padding: 9px; border-radius: 13px; border: 1px solid var(--line);
+  }
+  .metric-editor-jump button { display: inline-flex; gap: 8px; min-height: 34px; font-size: 13px; }
+  .metric-editor-jump span {
+    display: inline-grid; place-items: center; border-radius: 50%; height: 21px; width: 21px;
+    background: var(--accent-soft); color: var(--accent); font-size: 12px;
+  }
+  .form-card { scroll-margin-top: 80px; border-radius: 14px; padding: clamp(16px, 1.6vw, 24px); }
+  .form-card:focus-visible { outline: 2px solid var(--accent); }
+  .form-card h3 { font-size: 16px; line-height: 1.4; gap: 8px; }
+  .form-card h3 svg { color: var(--accent); }
+  .form-grid { gap: 16px 20px; }
+  .form-card .fl { min-width: 0; }
+  .form-card :is(.inp, .ta) { border-radius: 9px; line-height: 1.55; }
+  .metric-preview { scroll-margin-block: 76px 126px; }
+  .metric-preview dl { display: grid; grid-template-columns: minmax(80px, 20%) 1fr; margin: 12px 18px 18px; gap: 10px; }
+  .metric-preview dd { margin: 0; color: var(--ink); white-space: pre-wrap; }
+}
+@media (max-width: 720px) {
+  .metric-compare .mc-selectors { grid-template-columns: 1fr; }
+  .metric-compare summary span { display: none; }
+  .indicator-page[data-metric-page] .page-head { align-items: start; }
+  #indicator-editor-form .form-grid { grid-template-columns: minmax(0, 1fr); }
+  #indicator-editor-form .metric-editor-jump { gap: 6px; }
+}

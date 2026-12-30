@@ -1,4 +1,22 @@
 {
+  "workspace": {
+    "swap": "交换左右指标",
+    "unknown": "已提供的字段中没有可见差异。部分字段缺失，请在详情中核对。",
+    "compare": "对比口径",
+    "selection": "在本页选择两个指标，可查看口径、公式和聚合方式的差异。",
+    "left": "指标一",
+    "right": "指标二",
+    "choose": "选择指标",
+    "differences": "仅看差异",
+    "same": "已展示的登记字段一致。",
+    "missing": "空白字段表示当前列表未提供内容，可在指标详情中核对。",
+    "toSection": "定位到编辑区",
+    "rules": "计算规则",
+    "references": "来源配置",
+    "path": "指标路径",
+    "definitionPreview": "口径预览",
+    "previewNote": "这里仅展示当前填写内容，保存后才会更新登记信息。"
+  },
   "fields": {
     "id": "指标 ID",
     "name": "指标中文名",

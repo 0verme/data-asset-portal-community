@@ -1,3 +1,4 @@
+import { AssetPin } from "../app/SessionLibrary.tsx";
 import type { TFunction } from "i18next";
 import { Trans, useTranslation } from "react-i18next";
 import React from "react";
@@ -744,6 +745,7 @@ function ApiCards({
   const { t } = useTranslation("apiAsset");
   return (
     <CardGridView
+      icon="code" titleButton
       items={items}
       getKey={(item) => item.code}
       onItemClick={(item) => onView(item.code)}
@@ -802,6 +804,7 @@ function ApiGroups({ items, onView }: ApiGroupsProps) {
       : String(item.downstreamSystemId);
   return (
     <GroupView
+      nameButton
       items={items}
       getKey={(item) => item.code}
       onItemClick={(item) => onView(item.code)}
@@ -888,12 +891,14 @@ function ApiList({
               {items.map((item) => (
                 <tr key={item.code}>
                   <td data-label="">
-                    <b>{item.name}</b>
-                    <div className="mono">{item.code}</div>
+                    <button type="button" className="catalog-open api-list-open" onClick={() => apiAsset.view(item.code)}>
+                      <b>{item.name}</b>
+                      <span className="mono">{item.code}</span>
+                    </button>
                   </td>
                   <td data-label={t("list.request")}>
                     <span className="mono">
-                      {item.method} {item.path}
+                      <span className="catalog-method" data-method={item.method}>{item.method}</span> {item.path}
                     </span>
                   </td>
                   <td data-label={t("list.downstream")}>
@@ -1022,6 +1027,7 @@ export function ApiAssetView({
           icon="api"
           title={item.name}
           subtitle={item.code}
+          status={<AssetPin kind="apiAsset" code={item.code} title={item.name} />}
         />
         <div className="detail-head">
           <div className="indicator-detail-grid">

@@ -16,6 +16,8 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "re
 import { useTranslation } from "react-i18next";
 
 import { AppearanceSettings } from "../../appearance/AppearanceSettings.tsx";
+import { WorkspaceRail, useWorkspaceDesktop, type WorkspacePage } from "./WorkspaceRail.tsx";
+import type { PortalView } from "./appTypes.ts";
 import type { MenuItem } from "../../data/menus.ts";
 import type { UseAuthSessionResult } from "../../hooks/useAuthSession.ts";
 import { LanguageSwitcher } from "../../i18n/LanguageSwitcher.tsx";
@@ -37,6 +39,9 @@ export type NavigationMenuStatus = "loading" | "ready" | "error";
 type NavigationFitSnapshot = NavigationMenuFitMetrics & { menuKey: string };
 
 export interface AppHeaderProps {
+  workspace?: WorkspacePage | undefined;
+  portalView: PortalView;
+  developmentVisible: boolean;
   module: ModuleId;
   isHome: boolean;
   isPortal: boolean;
@@ -70,11 +75,14 @@ export interface AppHeaderProps {
 }
 
 export function AppHeader({
+  workspace,
+  portalView,
+  developmentVisible,
   module,
   isHome,
   isPortal,
   hasSidebar,
-  showFilterLabel,
+  showFilterLabel: showModuleFilters,
   branding,
   visibleNavMenus,
   navMenuStatus,
@@ -109,6 +117,10 @@ export function AppHeader({
       (key, defaultValue) => tNavigation(key, { defaultValue }),
     );
 
+  const desktop = useWorkspaceDesktop();
+  const activePage = desktop ? workspace : undefined;
+  const showFilterLabel = showModuleFilters || activePage === "detail" || activePage === "lineage";
+  const [folded, setFolded] = useState(false);
   const headerRef = useRef<HTMLElement | null>(null);
   const brandMeasureRef = useRef<HTMLSpanElement | null>(null);
   const navSlotRef = useRef<HTMLDivElement | null>(null);
@@ -136,6 +148,10 @@ export function AppHeader({
     const more = measure.querySelector<HTMLElement>("[data-nav-measure-more]")!;
     const cssPixels = (value: string): number => Number.parseFloat(value) || 0;
     const measureNavigation = (): void => {
+      if (activePage) {
+        header.toggleAttribute("data-hide-tagline", brandMeasure.getBoundingClientRect().width > brandName.clientWidth);
+        return;
+      }
       if (getComputedStyle(header).display !== "grid") return;
       const style = getComputedStyle(measure);
       const chromeWidth = cssPixels(style.paddingLeft) + cssPixels(style.paddingRight)
@@ -199,7 +215,7 @@ export function AppHeader({
       window.removeEventListener("resize", measureNavigation);
       window.cancelAnimationFrame(frame);
     };
-  }, [isHome, hasSidebar, module, navigationMenuKey, branding.site.display_name, auth.user, auth.name, authReady]);
+  }, [activePage, folded, isHome, hasSidebar, module, navigationMenuKey, branding.site.display_name, auth.user, auth.name, authReady]);
 
   useEffect(() => {
     setMoreNavOpen(false);
@@ -218,13 +234,13 @@ export function AppHeader({
     ? getNavigationPrimaryLimit(visibleNavMenus, navigationFitMetrics)
     : visibleNavMenus.length;
   const { primary: primaryNavMenus, more: moreNavMenus } = useMemo(
-    () => splitNavigationMenus(visibleNavMenus, { maxPrimary: maxPrimaryMenus }),
-    [maxPrimaryMenus, visibleNavMenus],
+    () => splitNavigationMenus(visibleNavMenus, { maxPrimary: activePage ? 0 : maxPrimaryMenus }),
+    [activePage, maxPrimaryMenus, visibleNavMenus],
   );
   const moreNavActive = moreNavMenus.some((item) => item.code === module);
 
   return (
-    <header ref={headerRef} className={`topbar${isPortal ? " portal-topbar" : ""}${isHome ? " portal-home-topbar" : ""}`}>
+    <header ref={headerRef} data-workbench={activePage} className={`topbar${isPortal ? " portal-topbar" : ""}${isHome ? " portal-home-topbar" : ""}`}>
       <div className="topbar-brand">
         {hasSidebar ? (
           <IconButton
@@ -259,6 +275,11 @@ export function AppHeader({
         </span>
       </div>
 
+      {activePage && (
+        <WorkspaceRail page={activePage} module={module} menus={visibleNavMenus} label={displayMenuName}
+          onSelect={onSelectModule} onHome={onGoHome} collapsed={folded} onCollapse={() => setFolded(value => !value)}
+          catalogReady={catalogDataAccessReady} portalView={portalView} developmentVisible={developmentVisible} />
+      )}
       <div className="topbar-nav-slot" ref={navSlotRef}>
         <nav className="mainnav" aria-label={tCommon("navigation.main")}>
           {navMenuStatus === "loading" ? (
@@ -299,12 +320,12 @@ export function AppHeader({
                       className={`more-nav-trigger${moreNavActive ? " active" : ""}${moreNavOpen ? " open" : ""}`}
                       type="button"
                       aria-expanded={moreNavOpen}
-                      aria-label={tCommon("navigation.more")}
+                      aria-label={activePage ? tNavigation("workspace.all") : tCommon("navigation.more")}
                       aria-controls="more-nav-menu"
                     />
                   )}
                 >
-                  {tCommon("navigation.more")}
+                  {activePage ? tNavigation("workspace.all") : tCommon("navigation.more")}
                   <Icon name="chevron" size={13} />
                 </DropdownMenu.Trigger>
                 <DropdownMenu.Content

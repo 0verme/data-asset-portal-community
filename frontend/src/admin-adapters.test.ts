@@ -96,10 +96,12 @@ test("RAG settings stay admin-controlled and preserve existing parameter contrac
   assert.match(ragConfigPage, /checked=\{config\.enabled\}/);
   assert.match(ragConfigPage, /aiManagement\.rag\.retrievalMode/);
   assert.match(ragConfigPage, /aiManagement\.rag\.retrievalModeDescription/);
-  assert.match(ragConfigPage, /disabled=\{!canEdit \|\| !supported/);
+  assert.match(ragConfigPage, /const locked = !canEdit \|\| !supported/);
   assert.match(ragConfigApi, /retrievalMode: "local"/);
   assert.match(ragConfigApi, /retrievalMode: config\.retrievalMode/);
-  assert.match(ragConfigApi, /config\.serviceUrl \? \{ serviceUrl: config\.serviceUrl \} : \{\}/);
+  assert.match(ragConfigApi, /config\.serviceUrl \|\| config\.credentialEditable \? \{ serviceUrl: config\.serviceUrl \} : \{\}/);
+  assert.match(ragConfigPage, /disabled=\{locked/);
+  assert.match(ragConfigApi, /suppressTimeoutPayloadLogging: true/);
   assert.match(ragConfigApi, /\/system\/rag-search-config/);
   assert.match(ragConfigApi, /模拟模式不支持持久化 RAG 配置/);
   assert.match(ragConfigPage, /aiManagement\.rag\.strategyValuesDescription/);
@@ -110,8 +112,10 @@ test("RAG settings stay admin-controlled and preserve existing parameter contrac
 });
 
 test("daily AI quota keeps the same key and does not invent usage in mock or error states", () => {
-  assert.match(aiLlmQuotaPage, /disabled=\{!canEdit \|\| !supported/);
-  assert.match(aiLlmQuotaPage, /usageAvailable \? \(/);
+  assert.match(aiLlmQuotaPage, /const locked = !canEdit \|\| !supported/);
+  assert.match(aiLlmQuotaPage, /usageAvailable \? <AiMeter/);
+  assert.match(aiLlmQuotaPage, /disabled=\{locked/);
+  assert.match(aiLlmQuotaApi, /suppressTimeoutPayloadLogging: true/);
   assert.match(aiLlmQuotaPage, /aiManagement\.quota\.noUsageStats/);
   assert.match(aiLlmQuotaPage, /aiManagement\.quota\.resetTime/);
   assert.match(aiLlmQuotaPage, /aiManagement\.quota\.apiKeyConfigured/);

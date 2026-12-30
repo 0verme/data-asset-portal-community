@@ -2,6 +2,7 @@ import React from "react";
 import { useTranslation } from "react-i18next";
 
 import { todoAssetTarget } from "../../routing/todoAssetTarget.ts";
+import { positiveCatalogId } from "../../utils/catalogId.ts";
 import type { SearchResultGroup, SearchResultItem } from "../../api/search.ts";
 import type { NavigationActions } from "../../hooks/useNavigationController.ts";
 import type { PortalTarget } from "../../routing/portalNavigation.ts";
@@ -93,8 +94,8 @@ function toNavigationTarget(target: SearchNavigationTarget): PortalNavigationTar
     if (ref) navigationTarget.ref = ref;
   }
   if ("assetId" in target && target.assetId != null) {
-    const assetId = Number(target.assetId);
-    if (Number.isInteger(assetId) && assetId > 0) navigationTarget.assetId = assetId;
+    const assetId = positiveCatalogId(target.assetId);
+    if (assetId != null) navigationTarget.assetId = assetId;
   }
   if (target.type === "asset" && "ref" in target && typeof target.ref === "string" && target.ref) {
     navigationTarget.assetName = target.ref;
@@ -123,9 +124,12 @@ const MODULE_RENDERERS: Record<ModuleId, ModuleRenderer> = {
       key={context.askHistoryOwner}
       askHistoryOwner={context.askHistoryOwner}
       onNavigate={(target, term) => context.goToModuleWithQuery(toNavigationTarget(target), term)}
+      onOpenModule={(module) => context.goToModuleWithQuery(module)}
       availableModules={context.visibleModuleKeys}
       publicAccessReady={context.businessAccessReady}
       resetRequest={context.portalResetRequest}
+      onViewChange={context.onPortalViewChange}
+      onDevelopmentAvailabilityChange={context.onDevelopmentAvailabilityChange}
       heroTitle={context.branding.hero.title}
       heroSubtitle={context.branding.hero.subtitle}
       searchPlaceholder={context.branding.hero.search_placeholder}

@@ -185,6 +185,8 @@ class RoutePermissionInventoryTests(unittest.TestCase):
         ("POST", "/api/system/branding-config/assets/{kind}"): "system:param:write",
         ("GET", "/api/system/ai-llm-daily-quota"): "system:param:read",
         ("PUT", "/api/system/ai-llm-daily-quota"): "system:param:write",
+        ("POST", "/api/system/ai-llm-daily-quota/test"): "system:param:write",
+        ("POST", "/api/system/rag-search-config/test"): "system:param:write",
         ("GET", "/api/system/rag-search-config"): "system:param:read",
         ("PUT", "/api/system/rag-search-config"): "system:param:write",
         ("GET", "/api/system/rag-search-config/diagnostics"): "system:param:read",

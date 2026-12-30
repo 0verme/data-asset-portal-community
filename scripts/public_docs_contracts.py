@@ -100,7 +100,8 @@ def check_ai_configuration(root: Path) -> list[str]:
             expected = {
                 "启用问答": [admin, "数据库 · `enabled=false`"],
                 "模型参数": [admin, "OpenAI 兼容模型"],
-                "模型访问密钥": ["服务端环境变量", "部署 Secret"],
+                "模型访问密钥": [admin, "后端加密存储"],
+                "外部 RAG Token": [admin, "后端加密存储"],
             }
         else:
             header = ["Setting", "Configured through", "Default or source"]
@@ -108,7 +109,8 @@ def check_ai_configuration(root: Path) -> list[str]:
             expected = {
                 "Enable Ask AI": [admin, "Database · `enabled=false`"],
                 "Model parameters": [admin, "OpenAI-compatible model"],
-                "Model API key": ["Server-side environment variable", "Deployment secret"],
+                "Model API key": [admin, "Encrypted by the backend"],
+                "External RAG token": [admin, "Encrypted by the backend"],
             }
         rows = _table(text, header)
         for setting, values in expected.items():

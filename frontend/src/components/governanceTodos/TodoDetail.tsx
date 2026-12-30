@@ -160,8 +160,10 @@ export function TodoDetail({ id, edit, access, onOpenAsset, onOpenReports, onCan
               </Button>
             </div>}
           </section>}
-          {(["note", "resolution"] as const).map(key =>
-            <div key={key}><h3>{t(`fields.${key}`)}</h3><p>{todo[key] || t("detail.noValue")}</p></div>)}
+          <div className="todo-notes">
+            {(["note", "resolution"] as const).map(key =>
+              <div key={key}><h3>{t(`fields.${key}`)}</h3><p>{todo[key] || t("detail.noValue")}</p></div>)}
+          </div>
           <div className="todo-row">
             <small>{t("fields.createdBy")} · {todo.createdBy} · {formatDateTime(todo.createdAt)}</small>
             <small>{t("fields.updatedBy")} · {todo.updatedBy} · {formatDateTime(todo.updatedAt)}</small>

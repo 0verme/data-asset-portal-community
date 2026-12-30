@@ -64,6 +64,14 @@ On a restored copy, verify that both JSON columns of `p_push_change_log` and `p_
 
 On a restored copy, confirm both report reference columns are non-null `TEXT` with an empty array default. Check `p_indicator_item.caliber_sql` and both JSON columns in `p_indicator_change_log` are nullable `TEXT` without defaults. Require adoption with no physical DDL. Compare existing values, rerun apply and verify, then test a multi-source update and read both history snapshots. A missing or incompatible column must stop adoption before the ledger advances.
 
+## `0032_account_activity` preflight
+
+Upgrade a restored 0031 instance. Confirm health reports and task links survive the upgrade. Confirm existing users start at session version zero and the activity table distributes by `user_id`. Exercise two accounts saving the same asset, concurrent visits to the same account, and a notification becoming unread on a task update. Confirm password change and password notice commit together and invalidate the old session. Reapply and verify without resetting session versions or read receipts. On a disposable copy, confirm that an incompatible column or primary key blocks the ledger advance.
+
+## `0033_ai_credentials` preflight
+
+Upgrade a restored 0032 instance with no provider credentials. Confirm the new table uses replication, a `kind` primary key and a non-null `TEXT` ciphertext column. Verify the empty table before configuring synthetic LLM and RAG credentials against isolated fixtures. Reapply and verify. Confirm both connections still work without logging stored values. On a separate disposable copy, confirm that an incompatible column or primary key stops the upgrade at 0032.
+
 ## GaussDB timestamp default normalization check
 
 1. Use a restorable non-production validation copy with a valid DWS baseline and ledger. Confirm the profile's physical schema is the intended `dap` schema; do not probe other business schemas.

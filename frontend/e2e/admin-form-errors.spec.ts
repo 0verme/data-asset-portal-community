@@ -504,3 +504,24 @@ test("user role picker keeps a retired selection and discards delayed role searc
   await page.getByRole("option", { name: "新结果" }).click();
   await expect(picker).toContainText("新结果");
 });
+
+test("filtering role grants keeps the selection and never adds public permissions", async ({ page }, testInfo) => {
+  await mockAdminApi(page, () => null);
+  await openAdminPage(page, "/system-management/roles", "角色管理", { width: 1440, height: 1000 });
+  await page.locator(".head-actions").getByRole("button", { name: "新增角色" }).click();
+  const form = page.getByRole("dialog");
+  const filter = form.getByRole("searchbox", { name: "搜索权限名称或编码" });
+  await expect(form.getByText("indicator:read", { exact: true })).toHaveCount(0);
+  const grant = form.getByRole("checkbox", { name: /指标维护/ });
+  await grant.check();
+  await filter.fill("no.results");
+  await expect(form.getByText("无匹配权限")).toBeVisible();
+  await filter.fill("indicator:");
+  await form.getByRole("button", { name: "仅看已选" }).click();
+  await expect(grant).toBeChecked();
+  await page.screenshot({ path: testInfo.outputPath("role-grants.png"), animations: "disabled" });
+  await grant.click();
+  await expect(form.getByText("无匹配权限")).toBeVisible();
+  await form.getByRole("button", { name: "仅看已选" }).click();
+  await expect(grant).not.toBeChecked();
+});

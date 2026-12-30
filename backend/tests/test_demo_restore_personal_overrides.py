@@ -9,6 +9,11 @@ import tempfile
 import unittest
 from contextlib import closing
 from pathlib import Path
+from unittest.mock import patch
+
+from backend.app.db.facade import clear_engine_cache
+from backend.app.services.ai_credentials import _seal
+from deploy.demo.personal_overrides import BaselineError, reconcile
 
 REPO = Path(__file__).resolve().parents[2]
 RESTORE = REPO / "deploy" / "demo" / "restore-personal-overrides.py"
@@ -31,10 +36,14 @@ class DemoRestorePersonalOverridesTests(unittest.TestCase):
             **os.environ,
             "ASSET_DB_CONFIG_PATH": str(config),
             "ASSET_DB_PROFILE": "public_demo",
-            "RAG_SEARCH_SERVICE_TOKEN": self.secret,
+            "APP_SECRET_KEY": "fixture-only-root",
         }
         result = self.run_python("backend/scripts/schema_migrate.py", "apply", "--profile", "public_demo")
         self.assertEqual(result.returncode, 0, result.stderr)
+        with patch.dict(os.environ, self.env):
+            self.envelope = _seal("rag", "http://localhost:18081", self.secret)
+        with closing(sqlite3.connect(self.database)) as db, db:
+            db.execute("INSERT INTO p_ai_credential VALUES ('rag', ?)", (self.envelope,))
 
     def run_python(self, *args):
         return subprocess.run(
@@ -46,6 +55,7 @@ class DemoRestorePersonalOverridesTests(unittest.TestCase):
         self.overrides.write_text(json.dumps({"rag": override}), encoding="utf-8")
         result = self.run_python(str(RESTORE), "--overrides", str(self.overrides))
         self.assertNotIn(self.secret, result.stdout + result.stderr)
+        self.assertNotIn(self.envelope, result.stdout + result.stderr)
         return result
 
     def stored(self):
@@ -60,6 +70,29 @@ class DemoRestorePersonalOverridesTests(unittest.TestCase):
         self.assertEqual(row[1], "DEFAULT")
         self.assertNotIn(self.secret, row[2])
         return row[0], json.loads(row[2])
+
+    def test_baseline_cannot_supply_or_redirect_a_stored_credential(self):
+        initial = self.stored()
+        for payload in (
+            {"enabled": True, "serviceUrl": "http://localhost:18082", "retrievalMode": "external"},
+            {"credential": None},
+        ):
+            self.assertNotEqual(0, self.restore(payload).returncode)
+            self.assertEqual(initial, self.stored())
+
+    def test_rejects_nonempty_credential_without_writing_it_to_a_baseline_file(self):
+        initial = self.stored()
+        self.addCleanup(clear_engine_cache)
+        # Pass the prohibited field directly to the same validation transaction
+        # used by the CLI, so even a synthetic credential stays off disk.
+        with patch.dict(os.environ, self.env), self.assertRaisesRegex(BaselineError, "unknown field") as raised:
+            reconcile({"rag": {"credential": self.secret, "serviceUrl": "http://localhost:18081"}}, apply=True)
+        self.assertNotIn(self.secret, str(raised.exception))
+        self.assertNotIn(self.envelope, str(raised.exception))
+        self.assertFalse(self.overrides.exists())
+        self.assertEqual(initial, self.stored())
+        with closing(sqlite3.connect(self.database)) as db:
+            self.assertEqual([(self.envelope,)], db.execute("SELECT ciphertext FROM p_ai_credential").fetchall())
 
     def test_legacy_override_preserves_omitted_mode_and_is_idempotent(self):
         item_id, _ = self.stored()
@@ -112,6 +145,8 @@ assert 'token' not in config and 'serviceToken' not in config
                     connection.commit()
                 preview = self.run_python(str(export), *database)
                 self.assertEqual(0, preview.returncode, preview.stderr)
+                self.assertNotIn(self.secret, preview.stdout + preview.stderr)
+                self.assertNotIn(self.envelope, preview.stdout + preview.stderr)
                 rag = json.loads(preview.stdout)["rag"]
                 self.assertEqual("external" if enabled else "local", rag["retrievalMode"])
                 self.assertEqual(mode == "hybrid", rag.get("requireIndexProof", False))

@@ -1,4 +1,22 @@
 {
+  "workspace": {
+    "swap": "Swap metrics",
+    "unknown": "No differences in the supplied fields. Open the details to verify missing values.",
+    "compare": "Compare definitions",
+    "selection": "Select two metrics from this page to compare definitions, formulas, and aggregation.",
+    "left": "First metric",
+    "right": "Second metric",
+    "choose": "Select a metric",
+    "differences": "Only differences",
+    "same": "The displayed fields match.",
+    "missing": "A blank field means the list did not provide a value. Check the metric details to verify it.",
+    "toSection": "Jump to editor section",
+    "rules": "Calculation rules",
+    "references": "Source references",
+    "path": "Metric path",
+    "definitionPreview": "Definition preview",
+    "previewNote": "This preview reflects the current form. Registration changes only when saved."
+  },
   "fields": {
     "id": "Indicator ID",
     "name": "Chinese indicator name",

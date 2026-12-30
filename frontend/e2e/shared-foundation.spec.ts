@@ -205,17 +205,32 @@ for (const { width, height, theme, accent } of [
       await test.step(route, async () => {
         await page.goto(route);
         await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
-        if (width < 960) await page.locator(".hamburger").click();
+        const systemTabs = width >= 1200 && route.startsWith("/system-management");
+        const lineageDrawer = width >= 1200 && route === "/lineage";
+        if (width < 960 || lineageDrawer) await page.locator(".hamburger").click();
         await expect(panel).toHaveCount(1);
         await expect(panel).toBeInViewport({ ratio: 0.95 });
         await expect(sidebar).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
         const styles = await measureSurface();
-        baseline ??= styles;
-        expect(styles).toEqual(baseline);
-        expect(styles.borderRadius).toBe("16px");
-        expect(styles.backdropFilter).toContain("blur(16px)");
-        expect(styles.boxShadow).not.toBe("none");
-        await expect(panel.locator(":scope > .sidebar-content")).toHaveCSS("overflow-y", "auto");
+        if (systemTabs) {
+          await expect(panel.locator("nav [aria-current=page]")).toBeVisible();
+          expect(styles.backgroundColor).toBe("rgba(0, 0, 0, 0)");
+          expect(styles.boxShadow).toBe("none");
+          expect(styles.width).toBeGreaterThan(width / 2);
+        } else {
+          if (!lineageDrawer) {
+            baseline ??= styles;
+            expect(styles).toEqual(baseline);
+          } else {
+            expect(styles.width).toBeLessThanOrEqual(290);
+            await expect(sidebar).toHaveCSS("position", "fixed");
+          }
+          const inline = width >= 1200 && !lineageDrawer;
+          expect(styles.borderRadius).toBe(inline ? "14px" : "16px");
+          expect(styles.backdropFilter).toContain(inline ? "none" : "blur(16px)");
+          expect(styles.boxShadow).not.toBe("none");
+          await expect(panel.locator(":scope > .sidebar-content")).toHaveCSS("overflow-y", "auto");
+        }
         const progress = panel.locator(":scope > .sidebar-progress");
         const placeholder = progress.getByRole("region", { name: "模块就绪度" });
         if (route.startsWith("/system-management")) {

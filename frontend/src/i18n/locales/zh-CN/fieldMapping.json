@@ -1,4 +1,23 @@
 {
+  "inspection": {
+    "title": "字段映射明细",
+    "open": "查看字段映射明细 · {{field}}",
+    "fieldId": "映射字段编号",
+    "tableId": "映射表编号",
+    "search": "搜索目标表",
+    "openReferences": "查看辅助引用",
+    "retryChoices": "重新加载登记资产",
+    "retryEditions": "重新加载标准版次",
+    "retryReferences": "重新加载辅助引用",
+    "noChoices": "未找到可用的登记资产。",
+    "registration": "已选登记编号",
+    "edition": "已选版次编号",
+    "column": "已选字段编号"
+  },
+  "workspace": {
+    "discard": "撤销修改",
+    "clear": "移除条件：{{label}}"
+  },
   "page": {
     "title": "字段映射查询",
     "subtitle": "查询源字段与目标字段之间的映射关系，支持字段维度和表维度查看。"

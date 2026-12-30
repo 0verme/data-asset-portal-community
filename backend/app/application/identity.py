@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 
@@ -19,9 +19,12 @@ class Identity:
     role: str
     user: str | None = None
     name: str | None = None
+    # Only trusted in-process subjects (workers and service accounts) lack
+    # a browser session. Never expose this binding in the user profile.
+    session_version: int | None = field(default=None, repr=False)
 
     def as_dict(self) -> dict[str, str | None]:
-        return asdict(self)
+        return {"role": self.role, "user": self.user, "name": self.name}
 
     @property
     def is_admin(self) -> bool:

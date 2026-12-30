@@ -7,19 +7,20 @@ import os
 import sys
 from pathlib import Path
 
-BACKEND = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(BACKEND))
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from app.db.facade import (  # noqa: E402
+from backend.app.db.facade import (  # noqa: E402
     DEFAULT_PROFILE_ENV,
     database_transaction,
     execute_many,
     fetch_all,
     load_db_profiles,
 )
-from app.services.auth_service import build_password_hash  # noqa: E402
+from backend.app.db.tables import admin_user  # noqa: E402
+from backend.app.services.auth_service import build_password_hash, new_session_version  # noqa: E402
 
-TABLE_ADMIN_USER = "p_admin_user"
+TABLE_ADMIN_USER = admin_user.fullname
 
 
 def resolve_profile(explicit_profile: str | None = None) -> str:
@@ -56,15 +57,23 @@ def preview_password_reset(profile: str) -> list[tuple[int, str]]:
 def reset_all_user_passwords(profile: str) -> int:
     with database_transaction():
         users = _load_users(profile)
+        rows = []
+        for user_id, username in users:
+            # Check for collisions against the version at write time, even
+            # when a password was changed after the users were loaded.
+            version = new_session_version()
+            fallback = new_session_version(version)
+            rows.append((build_password_hash(username), version, fallback, version, user_id))
         execute_many(
             profile,
             f"""
 UPDATE {TABLE_ADMIN_USER}
 SET password_hash = ?,
+    session_version = CASE WHEN session_version = ? THEN ? ELSE ? END,
     updated_at = CURRENT_TIMESTAMP
 WHERE id = ?
 """.strip(),
-            [(build_password_hash(username), user_id) for user_id, username in users],
+            rows,
         )
     return len(users)
 
@@ -101,6 +110,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     print("WARNING: Every portal user will be able to sign in with their username as the password.")
+    print("Existing sessions will be invalidated for all reset accounts.")
     if not args.yes and input('Type "RESET ALL" to continue: ').strip() != "RESET ALL":
         print("Cancelled. No passwords were changed.")
         return 1

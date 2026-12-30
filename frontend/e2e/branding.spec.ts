@@ -182,7 +182,7 @@ test("a saved hidden footer policy does not flash links on first load or languag
 
 test("custom branding fits its column across login, language, menu and brand changes", async ({ page }) => {
   await installRemoteFixtures(page);
-  let name = "见远而行数据资产门户软件";
+  let name = "见远资产门户";
   let menus = MENU_ITEMS.filter((menu) => !menu.adminOnly);
   await page.route("**/api/system/public-config?*", (route) => {
     const config = publicBranding(new URL(route.request().url()).searchParams.get("lang")!);
@@ -208,20 +208,27 @@ test("custom branding fits its column across login, language, menu and brand cha
     await expect.poll(() => header.evaluate((node) => {
       const rect = (selector: string) => node.querySelector(selector)!.getBoundingClientRect();
       const button = rect(".brand");
-      const group = rect(".topbar-brand");
+      const group = rect(".workspace-rail");
       const nav = rect(".mainnav");
       const tools = rect(".topbar-actions");
       const frame = node.getBoundingClientRect();
       return button.right <= group.right + 0.5
         && group.right < nav.left && nav.right < tools.left
         && tools.right <= frame.right + 0.5
-        && Math.abs(nav.left + nav.width / 2 - frame.left - frame.width / 2) <= 0.5
+        && group.right === frame.left
+        && rect(".authbar").right <= group.right
+        && rect(".authbar").left >= 0
         && document.documentElement.scrollWidth <= innerWidth;
     })).toBe(true);
   };
 
   await assertFits();
   await expect(tagline).toBeVisible();
+  name = "见远而行数据资产门户软件";
+  await page.evaluate(() => window.dispatchEvent(new Event("dap:branding-config-changed")));
+  await assertFits();
+  await expect(tagline).toBeHidden();
+  await expect(brand).toHaveAccessibleName(name);
   const initial = await header.locator(".mainnav").first().innerText();
   await header.locator(".login-cta").click();
   await page.locator("[autocomplete=username]").fill(username);
@@ -242,7 +249,7 @@ test("custom branding fits its column across login, language, menu and brand cha
   await page.evaluate(() => window.dispatchEvent(new Event("data-asset-portal:menus-changed")));
   await assertFits();
 
-  name = "见远而行数据资产门户软件";
+  name = "见远资产门户";
   menus = MENU_ITEMS.filter((menu) => !menu.adminOnly);
   await header.locator(".language-switcher").click();
   await header.locator(".logout-btn").click();

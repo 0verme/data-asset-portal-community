@@ -258,3 +258,33 @@ test("form error presenter keeps push job context, focuses keyed fields, and cle
   await firstFieldName.fill("customer_id");
   await expect(summary).toHaveCount(0);
 });
+
+test("guest filters by department and navigates to matching push fields by keyboard", async ({ page }, testInfo) => {
+  await setMockAuth(page, "guest");
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.goto("/push?view=card");
+  const department = page.getByRole("combobox", { name: "归属部门" });
+  await department.click();
+  await page.getByRole("option", { name: "经营分析部", exact: true }).click();
+  await expect.poll(() => new URL(page.url()).searchParams.get("dept")).toBe("经营分析部");
+  await expect(page.locator(".sys-card").filter({ hasText: "DEMO_REPL" })).toHaveCount(0);
+  await page.reload();
+  await expect(department).toContainText("经营分析部");
+  await page.getByRole("button", { name: "重置系统筛选" }).click();
+  await expect(page.locator(".sys-card").filter({ hasText: "DEMO_REPL" })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("push-directory.png") });
+  await page.locator(".sys-card").filter({ hasText: "DEMO_BI" }).press("Enter");
+  await page.locator(".push-job-table .push-open").first().press("Enter");
+  const search = page.getByRole("searchbox", { name: /搜索字段名/ });
+  await search.fill("NET_SALES");
+  const rows = page.getByRole("table", { name: "字段清单" }).locator("tbody tr");
+  await expect(rows).toHaveCount(1);
+  await expect(rows.locator(".c-idx")).toHaveText("3");
+  await expect(rows).toContainText("net_sales_amount");
+  await expect(page.locator(".push-job-detail")).not.toContainText("consumer.demo.invalid");
+  await page.screenshot({ path: testInfo.outputPath("push-fields.png") });
+  await search.fill("unmatched-field");
+  await expect(rows).toHaveText("没有匹配的字段");
+  await search.fill("");
+  await expect(rows).toHaveCount(4);
+});

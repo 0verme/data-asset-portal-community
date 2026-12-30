@@ -86,6 +86,27 @@
   "notSpecified": "Not specified",
   "updateCycle": "Update cycle",
   "storageTable": "Storage table",
+  "detail": {
+    "summary": "Field overview",
+    "groups": {
+      "primary": "Primary key fields",
+      "partition": "Partition fields",
+      "nullable": "Nullable fields",
+      "enumerated": "With value notes"
+    },
+    "searchHint": "Find a field, comment, type or value",
+    "filterType": "Filter by data type",
+    "allTypes": "All types",
+    "reset": "Clear filters",
+    "noMatches": "No fields match these filters.",
+    "openField": "View details for {{field}}",
+    "fieldDetails": "Field details",
+    "copyName": "Copy field name",
+    "copyLink": "Copy field link",
+    "close": "Close field details",
+    "constraints": "Constraints",
+    "copyError": "Copy failed. Select the text and copy it manually."
+  },
   "detailTabs": "Table details",
   "fieldsTab": "Fields",
   "fieldName": "Field name",

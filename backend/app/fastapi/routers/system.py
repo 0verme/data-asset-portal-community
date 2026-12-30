@@ -15,6 +15,8 @@ from ...application import RequestContext
 from ...contracts import SystemResponse, validate_contract
 from ...contracts.rag_search import RagSearchConfig, resolve_retrieval_mode
 from ...services.retrieval_provider import external_index_decision
+from ...services import ai_connection_test, ai_credentials
+from ...services.operation_log_service import operation_log_service
 from ...services.system_management_service import (
     MenuAlreadyExistsError,
     MenuNotFoundError,
@@ -749,9 +751,10 @@ def _register_system_management_routes(
         authorization: Any = Depends(get_authorization_service),
         current_service: Any = Depends(get_service),
     ):
-        def check_migration(proposed: RagSearchConfig):
+        def check_migration(proposed: RagSearchConfig, token=None):
             profile, subject = catalog_access_for_request(context, authorization)
-            return external_index_decision(rag_search_service, proposed, profile, subject).reason
+            target = rag_search_service if token is None else rag_search_service.for_migration(proposed, token)
+            return external_index_decision(target, proposed, profile, subject).reason
 
         try:
             data = current_service.update_rag_search_config(_system_payload(payload), check_migration=check_migration)
@@ -804,6 +807,38 @@ def _register_system_management_routes(
                        "eligibleBranches": branches, "externalBlockReason": reason}
         return JSONResponse(content=validate_contract({"data": diagnostics}, SystemResponse),
                             headers={"Cache-Control": "no-store"})
+
+    def probe(kind, payload):
+        headers = {"Cache-Control": "no-store"}
+        try:
+            data = ai_connection_test.test_connection(kind, payload, ai_credentials.lookup)
+        except ai_connection_test.ConnectionTestError as exc:
+            response = JSONResponse(status_code=exc.status_code, content={
+                "error": exc.message, "code": exc.code,
+            }, headers=headers)
+        else:
+            response = JSONResponse(content={"data": data}, headers=headers)
+        operation_log_service.record_best_effort_audit(
+            module_name="系统配置", operation_type="测试连接", operation_object=kind.upper(),
+            operation_desc=("获取模型列表" if isinstance(payload, dict) and payload.get("action") == "models"
+                            else "测试服务连接"),
+            request_params="{}", result_status="success" if response.status_code == 200 else "failure",
+        )
+        return response
+
+    @router.post("/ai-llm-daily-quota/test", response_model=None)
+    def test_llm_connection(
+        payload: Any = Body(default=None),
+        _context: RequestContext = Depends(require_permission("system:param:write")),
+    ):
+        return probe("llm", payload)
+
+    @router.post("/rag-search-config/test", response_model=None)
+    def test_rag_connection(
+        payload: Any = Body(default=None),
+        _context: RequestContext = Depends(require_permission("system:param:write")),
+    ):
+        return probe("rag", payload)
 
     @router.get("/ai-llm-daily-quota", response_model=None)
     def get_ai_llm_daily_quota(

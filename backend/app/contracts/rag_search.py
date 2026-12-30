@@ -132,6 +132,7 @@ class RagSearchConfigView(_RagContractModel):
     top_k: int = Field(default=5, alias="topK", ge=1, le=20)
     timeout_ms: int = Field(default=2000, alias="timeoutMs", ge=250, le=10000)
     token_configured: bool = Field(default=False, alias="tokenConfigured")
+    credential_editable: bool = Field(default=True, alias="credentialEditable")
 
 
 class RagHttpSearchRequest(_RagContractModel):
@@ -282,7 +283,7 @@ def resolve_retrieval_mode(config: RagSearchConfig | dict) -> RetrievalMode:
 
 
 class RagSearchConfigUpdate(_RagContractModel):
-    """Explicit admin update payload. Secrets are supplied by deployment only."""
+    """Non-secret configuration. Credential updates are handled separately."""
 
     enabled: bool = False
     retrieval_mode: RetrievalMode | None = Field(default=None, alias="retrievalMode")
@@ -308,7 +309,7 @@ class RagSearchConfigUpdate(_RagContractModel):
         if isinstance(value, dict) and any(
             key in value for key in ("token", "serviceToken", "authToken", "authorization")
         ):
-            raise ValueError("RAG Service Token 必须由后端 Secret 配置，不能通过浏览器传入")
+            raise ValueError("请使用配置页的专用凭据字段更新 RAG Token。")
         return value
 
     @model_validator(mode="after")

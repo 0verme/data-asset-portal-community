@@ -44,6 +44,10 @@ async function installRemote(page: Page, permissions: string[]) {
     switch (path) {
       case "/auth/me": return route.fulfill({ json: { data: auth } });
       case "/public-catalog/config": return route.fulfill({ json: { profile: "internal", exportEnabled: false } });
+      case "/system/users/page": return route.fulfill({ json: { items: [{
+        id: "USR081", username: "reader_081", displayName: "合同审查", status: "enabled", role: "reviewer",
+        createdAt: "2026-01-01 10:11:12", lastLoginAt: "", email: "reader@example.invalid", remark: "仅限只读查询",
+      }], page: 1, pageSize: 20, total: 1 } });
       case "/system/roles/page": return route.fulfill({ json: { items: [role], page: 1, pageSize: 20, total: 1 } });
       case "/system/param-dicts/categories": return route.fulfill({ json: { items: [category] } });
       case "/system/param-dicts/page": return route.fulfill({ json: { items: [saved], page: 1, pageSize: 20, total: 1 } });
@@ -195,6 +199,66 @@ test.describe("Remote system administration", () => {
     expect(api.writes).toEqual([]);
   });
 
+  test("a user administrator without asset or role grants opens the user editor without another login", async ({ page }) => {
+    const api = await installRemote(page, ["system:user:read", "system:user:write"]);
+    await page.goto("/system-management/users");
+    const row = page.getByRole("row").filter({ hasText: "reader_081" });
+    await row.getByRole("button", { name: "编辑", exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByLabel("用户名", { exact: true })).toHaveValue("reader_081");
+    await dialog.getByRole("button", { name: "取消", exact: true }).click();
+    await page.locator(".head-actions").getByRole("button", { name: "新增用户" }).click();
+    await expect(dialog.getByLabel("用户名", { exact: true })).toHaveValue("");
+    await expect(page.locator("[autocomplete=current-password]")).toHaveCount(0);
+    expect(api.reads.some(url => url.pathname.startsWith("/api/system/roles"))).toBe(false);
+    expect(api.writes).toEqual([]);
+  });
+
+  test("read-only user details keep account values and offer no maintenance actions", async ({ page }, testInfo) => {
+    const api = await installRemote(page, ["system:user:read"]);
+    await page.goto("/system-management/users");
+    await page.getByRole("button", { name: "查看 reader_081 的账号详情" }).press("Enter");
+    const detail = page.getByRole("dialog", { name: "用户详情" });
+    await expect(detail).toContainText("reader@example.invalid");
+    await expect(detail).toContainText("reviewer");
+    await expect(detail).toContainText("仅限只读查询");
+    await expect(detail.getByRole("textbox")).toHaveCount(0);
+    await page.screenshot({ path: testInfo.outputPath("reader-account.png") });
+    await page.keyboard.press("Escape");
+    await expect(detail).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /新增用户|编辑|重置密码|禁用/ })).toHaveCount(0);
+    expect(api.writes).toEqual([]);
+  });
+
+  test("invalid audit ranges avoid requests and failed detail reads retry without resetting filters", async ({ page }) => {
+    const api = await installRemote(page, ["operation_log:read"]);
+    await page.goto("/system-management/operation-logs");
+    const log = page.getByRole("row").filter({ hasText: audit.operationObject });
+    await expect(log).toBeVisible();
+    const start = page.getByLabel("开始时间", { exact: true });
+    const end = page.getByLabel("结束时间", { exact: true });
+    await start.fill("2026-01-01T10:11");
+    const reads = () => api.reads.filter(url => url.pathname === "/api/operation-logs");
+    await expect.poll(() => reads().at(-1)?.searchParams.get("startTime")).toBe("2026-01-01 10:11:00");
+    const count = reads().length;
+    await end.fill("2025-12-31T14:00");
+    await expect(page.getByRole("alert")).toContainText("开始时间不能晚于结束时间");
+    await expect(end).toHaveAttribute("aria-invalid", "true");
+    await expect(log).toHaveCount(0);
+    await end.fill("2026-01-01T10:11");
+    await expect(log).toBeVisible();
+    expect(reads()).toHaveLength(count + 1);
+    expect(reads().at(-1)?.searchParams.get("endTime")).toBe("2026-01-01 10:11:59");
+    await page.route("**/api/operation-logs/873", route => route.fulfill({ status: 503, json: {} }), { times: 1 });
+    await log.getByRole("button", { name: "详情" }).click();
+    const details = page.getByRole("dialog");
+    await details.getByRole("button", { name: "重新加载" }).click();
+    await expect(details).toContainText(audit.operationDesc);
+    await page.keyboard.press("Escape");
+    await expect(start).toHaveValue("2026-01-01T10:11");
+    expect(api.writes).toEqual([]);
+  });
+
   test("audit labels translate while custom values, query and recorded body stay verbatim", async ({ page }, testInfo) => {
     const api = await installRemote(page, ["operation_log:read"]);
     await page.goto("/system-management/operation-logs");
@@ -240,8 +304,7 @@ test.describe("Remote system administration", () => {
   });
 
   test("parameter editor retains draft and saves one canonical payload", async ({ page }, testInfo) => {
-    // The current generic editor gate also requires asset:write; this PR does not change authorization.
-    const api = await installRemote(page, ["asset:write", "system:param:read", "system:param:write"]);
+    const api = await installRemote(page, ["system:param:read", "system:param:write"]);
     await page.goto("/system-management/param-dicts");
     const row = page.getByRole("row").filter({ hasText: parameter.code });
     await row.getByRole("button", { name: "编辑", exact: true }).click();

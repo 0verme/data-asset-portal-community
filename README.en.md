@@ -39,6 +39,7 @@ Who it is built for:
 - **Catalog-Grounded AI Q&A & Metric Development** — Query your authorized catalog in natural language to locate tables, columns, metric definitions, or exact asset counts. In Metric Development mode, decompose candidate formulas into operands and compare them against registered metrics to evaluate reuse. Returned asset citations are verified against the user's visible catalog; when multiple assets share a name, conditions require confirmation, or catalog evidence is insufficient, DAP surfaces explicit disambiguation prompts, partial answers, or insufficient-evidence notices.
 - **Chinese and English UI** — Switch languages for homepage statistics, search states, Ask AI and Metric Development progress, lineage audit labels, and other fixed interface text. Built-in recommendation labels follow the interface language; clicking one still uses the original search term or question. Custom text, catalog metadata, unsaved edits, DDL, and AI answers stay unchanged.
 - **Versioned Ingestion & Access Control** — Publish external metadata and lineage snapshots through idempotent HTTP contracts with `dryRun` validation and column-level ownership rules that protect portal-curated business attributes during re-imports. Includes fine-grained RBAC, configurable public-catalog redaction (`disabled` / `internal` / `strict`), and bilingual (`zh-CN` / `en-US`) UI and custom branding.
+- **Personal workspace** — Sign in to revisit favorites and recent assets across devices, follow assigned tasks in Notifications, and change your own password. [Usage](docs/modules.md#12-门户首页与统一搜索)
 
 ## Product Highlights
 
@@ -130,9 +131,10 @@ The quick-start Compose backend disables AI even when an administrator enables i
 | --- | --- | --- |
 | Enable Ask AI | Administrator · AI management | Database · `enabled=false` |
 | Model parameters | Administrator · AI management | OpenAI-compatible model |
-| Model API key | Server-side environment variable | Deployment secret |
+| Model API key | Administrator · AI management | Encrypted by the backend |
+| External RAG token | Administrator · AI management | Encrypted by the backend |
 
-Once enabled, use local catalog retrieval or optional external RAG. Metric development also requires a separate switch and permission to read metrics. [Configuration reference](./docs/configuration.md)
+Save model settings with or without a key. Add the key, test the connection and enable Ask AI separately. Once enabled, use local catalog retrieval or optional external RAG. Metric development also requires a separate switch and permission to read metrics. [Configuration reference](./docs/configuration.md)
 
 ## Documentation, Contributing & License
 

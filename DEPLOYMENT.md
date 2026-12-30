@@ -44,7 +44,7 @@ docker compose exec backend dap-backend python -m backend.scripts.create_admin
    docker compose exec -T db sh -c 'PGPASSWORD="$(cat /run/secrets/dap_db_password)" exec psql -X -w -h db -U dap -d dap -v ON_ERROR_STOP=1 -f -' < classification.sql
    ```
 
-4. **可选 AI**。快速启动后端固定 `AI_LLM_FORCE_DISABLED=true`。需要问答时，由运维在隔离网络中配置同版本、同门户库、同权限和公开目录策略的 AI 服务，单独注入模型密钥并按[配置指南](./docs/configuration.md)启用。不要暴露内部端口或并发执行迁移。外部检索另需获准的独立服务、[目录快照监听](#可选的目录快照监听)和 [运行索引核验](#external-运行索引核验与旧配置迁移)。同一目录使用同一 catalog ID。单主 PostgreSQL 的 v1 快照只含表和字段，暂不支持外部指标索引。Local 使用门户目录核实指标。文件型 SQLite 的 External 指标检索须分别完成普通问答和研发用途的审批。
+4. **可选 AI**。快速启动后端固定 `AI_LLM_FORCE_DISABLED=true`。需要问答时，由运维在隔离网络中配置同版本、同门户库、同权限和公开目录策略的 AI 服务，由管理员在 AI 管理中录入模型密钥并按[配置指南](./docs/configuration.md)启用。不要暴露内部端口或并发执行迁移。外部检索另需获准的独立服务、[目录快照监听](#可选的目录快照监听)和 [运行索引核验](#external-运行索引核验与旧配置迁移)。同一目录使用同一 catalog ID。单主 PostgreSQL 的 v1 快照只含表和字段，暂不支持外部指标索引。Local 使用门户目录核实指标。文件型 SQLite 的 External 指标检索须分别完成普通问答和研发用途的审批。
 5. 核对结果后再[配置定时同步](./examples/metadata_ingestion/systemd/README.md#交给-systemd)。定时器只更新目录。启用外部检索时，确认每轮同步完整后再取新快照、重建并核验索引。采集异常或权限变化时按[同步后核对](./examples/metadata_ingestion/systemd/README.md#同步后核对)处理。
 
 ### Compose 客户端地址与验证
@@ -201,7 +201,7 @@ sudo chmod 600 backend/.env.local backend/configs/database.yaml
 | --- | --- | --- |
 | DB `enabled` | `false` | System management → AI management |
 
-先在隔离环境核验模型服务，再按[配置指南](./docs/configuration.md#optional-single-turn-ai-asset-qa)注入 Secret 并保存管理员配置。由旧版本升级时，执行[兼容迁移](./docs/configuration.md#upgrade-from-legacy-ai-environment-settings)。验证搜索、问答及所选检索模式；用[运行期限配置](./docs/configuration.md#effective-model-settings-and-emergency-stop)核对浏览器与反代的 SSE 超时。传输方式和兼容入口见 [API 契约](./docs/api-contract.md#统一搜索)。
+先在隔离环境核验模型服务，再按[配置指南](./docs/configuration.md#optional-single-turn-ai-asset-qa)在 AI 管理保存参数和密钥。由旧版本升级时，执行[兼容迁移](./docs/configuration.md#upgrade-from-legacy-ai-environment-settings)。验证搜索、问答及所选检索模式；用[运行期限配置](./docs/configuration.md#effective-model-settings-and-emergency-stop)核对浏览器与反代的 SSE 超时。传输方式和兼容入口见 [API 契约](./docs/api-contract.md#统一搜索)。
 
 ### 3.7 API authentication boundary
 
@@ -311,11 +311,11 @@ backend/.venv/bin/python -m backend.asgi \
 
 ### External 运行索引核验与旧配置迁移
 
-**升级前**，盘点问答入口、客户端、离线基线与仍在处理请求的旧进程。受控保存部署版本和 `RAG_SEARCH_CONFIG / DEFAULT` 非活动行的原始 `ext_json`，保留原来缺省的字段。管理 GET 会归一化模式并隐藏 Local 地址，不能替代原行备份。不得把备份、地址或凭据放入日志或仓库。
+**升级前**，盘点问答入口、客户端、离线基线与仍在处理请求的旧进程。受控保存部署版本和 `RAG_SEARCH_CONFIG / DEFAULT` 非活动行的原始 `ext_json`，保留原来缺省的字段。管理 GET 会归一化模式并隐藏已退役 Hybrid 解析为 Local 时的地址，不能替代原行备份。不得把备份、地址或凭据放入日志或仓库。
 
 **切换时**，先排空旧 API 和 Worker，再整体升级后端和管理前端。新页面遇到仍返回 Hybrid 的旧服务只允许查看。旧客户端显式提交 Hybrid 会收到 422 和升级提示。GET 不改库，省略模式的更新保留原值。已明确的模式不变，缺省模式按开关推导。
 
-- 旧 Hybrid 未启用时使用 Local。已启用时先检查原服务地址、部署 Secret、当前账号授权和目录归属，按下列步骤核验运行索引。核验通过后可使用 External，失败或信息不足时管理页显示原因，问答不检索。管理员可修复后重试或主动选择 Local。普通门户可选推荐单独控制。
+- 旧 Hybrid 未启用时使用 Local。已启用时先检查原服务地址、页面凭据、当前账号授权和目录归属，按下列步骤核验运行索引。核验通过后可使用 External，失败或信息不足时管理页显示原因，问答不检索。管理员可修复后重试或主动选择 Local。普通门户可选推荐单独控制。
 - 管理员确认保存时，启用的 External 需要再次核验。迁移到任一模式均保存 `requireIndexProof: true`。管理诊断不替代各提问人的逐次权限核验。
 - 受控离线恢复工具按开关转换旧 Hybrid 基线并保留证明要求。覆盖仍为旧行的已启用配置时会保留旧标记，需在管理页完成在线核验和保存。
 
@@ -323,7 +323,7 @@ backend/.venv/bin/python -m backend.asgi \
 
 1. 门户、快照监听使用同一文件型 SQLite 或已登记的 PostgreSQL 主库、相同的公开目录策略和部署命名空间。在门户设置 `DAP_SNAPSHOT_CATALOG_ID`、`DAP_SNAPSHOT_WORKLOAD_ID`，分别与监听的 `--catalog-id`、`--workload-id` 一致。重置为另一独立目录时分配新的 catalog ID。替换数据库文件前排空并停止相关进程，再以一致的配置启动。
 2. 由支持 `index-manifest-v2` 的检索服务从 mTLS 监听取得授权快照，构建、发布并核验运行索引。核对模型标识 `BAAI/bge-small-zh-v1.5`、512 维及 SHA-256 指纹。合成验证也支持 `hashing-feature-v1`。服务端须重开并校验模型与向量的实际匹配。
-3. 门户的 `RAG_SEARCH_SERVICE_TOKEN` 与 RAG 服务的 `DAP_RAG_SERVICE_TOKEN` 由部署 Secret 配对。在「系统管理 → AI 管理」保存外部服务根 URL、启用外部服务并显式选择 External。跨主机使用受信 HTTPS。管理页可检查进程健康、ready、当前管理主体的一致性、运行代次、模型及覆盖数。
+3. 在门户的 AI 管理中填写与 RAG 服务 `DAP_RAG_SERVICE_TOKEN` 配对的认证 Token。在「系统管理 → AI 管理」保存外部服务根 URL、启用外部服务并显式选择 External。跨主机使用受信 HTTPS。管理页可检查进程健康、ready、当前管理主体的一致性、运行代次、模型及覆盖数。
 4. 门户对每题固定同一 `indexGeneration`。在 `rag-index-status/v1` 中要求 ready、published、consistent、完整覆盖（含真正的空集）。DAP 比较当前 catalog、workload、scope、projection、policyRevision、dataRevision、manifestHash 和分类型数量。使用 `If-Index-Generation` 搜索，并复核响应代次与当前目录。问答按返回顺序去重并核验类型化身份与父表。
 
 **读取与并发边界。** 一次 capture 最多 2,048 个表和字段文档合计、4 MiB 投影数据、1.5 秒预算。每个执行进程最多并行两个核验 capture。计划、每个实际外部查询发出前及收到响应后各比较一次。普通表字段每题至多一次原问搜索，沿用原有来源证明上限，最多三次有界 capture。超限、过载、数据库不受支持或读取失败均会阻止该次外部检索。没有跨题或定时授权缓存。每次 capture 使用一致读，前后检查当前权限和数据库身份。SQLite 文件被替换或 PostgreSQL 实例指纹变化时，即使内容相同也会中止在途问答的外部检索。比较的效力以当次读取为界，并发提交在后续核验生效，已经发出的网络请求无法撤回。授权范围变化也会在向模型提供证据和返回答案前检查。
@@ -370,6 +370,14 @@ python -m unittest backend.tests.test_hybrid_cross_repo
 升级到 `0031_health_reports` 前，停止写入并验证完整备份。按顺序运行 `status`、`plan`、`apply` 和 `verify`，再执行一次 `apply` 确认无待执行增量。检查原有待办和历史仍可读取。此迁移只增加[报告与跟踪结构](backend/schema/README.md#初始化与增量执行)，不授予机器写权限。生产与公网 Demo 保持机器写入关闭。
 
 从 `0031` 回退时先停止服务，撤销机器写权限，单独保留当前数据库与相关授权、身份记录以备核对。旧版缺少新的资产绑定可见性检查，禁止让旧版应用连接已有机器待办的数据库。核对备份时间点后的更改，先在隔离库还原升级前的完整备份，使用原版 CLI 核验版本、结构、原有待办历史和角色授权，再让原版前后端连接经验证的副本。保留新版副本，不自动删除报告、待办或审计记录。
+
+启用页面凭据前，先在隔离副本备份并验证数据库，按现有流程执行迁移至 `0033_ai_credentials`。旧的模型和 RAG 环境凭据不会被读取或自动导入。升级保留已存参数和开关，建议先关停服务，在 AI 管理中录入新凭据，保存、测试，再打开开关。对原本开着的服务，补齐凭据即可恢复调用。禁止新旧后端同时提供 AI 服务。所有进程须共享持久的 `APP_SECRET_KEY`，并确保根密钥与数据库分开保管，生产入口使用 HTTPS，代理不得记录配置请求体。回退应用前先停用两项服务，保留密文表，按旧版管理方式单独恢复密钥。详见[模型与检索凭据](docs/configuration.md#模型与检索凭据)。
+
+升级到 `0032_account_activity` 前，先用原包核验现有库和可恢复备份。未登记的旧库先按原包的基线核对并登记。停写后按[账号活动与会话版本](backend/schema/README.md#账号活动与会话版本)用新版工具执行 `apply`、`verify`，确认 `p_account_activity` 和 `p_admin_user.session_version` 已就绪。切换所有后端实例后再恢复访问。旧实例不会检查会话版本，升级期间避免新旧实例同时处理请求。在隔离副本验证账号间收藏和通知互不可见、修改密码后旧会话失效、再次迁移后保留账号活动。
+
+批量重置密码前须完成 `0032_account_activity` 升级。默认运行 `backend/scripts/reset_all_user_passwords.py` 仅预览账号数量，密码和会话保持不变。使用 `--apply` 确认重置后，所有受影响账号的旧会话都会失效。该脚本会将密码设为各自的用户名，仅适用于隔离测试环境。
+
+从 `0032` 回退时保留个人记录与会话版本。回退到不识别会话版本的旧应用前，须在所有实例统一轮换 `APP_SECRET_KEY`，使旧签名会话失效，并要求重新登录。整库恢复时核对备份后发生的密码变更，避免重新启用已失效的密码。仅支持到 `0031` 的旧镜像无法识别 `0032` 账本，不可直接换回。若跨越 `0031` 回退，同时遵守上述机器待办与体检报告恢复要求。
 
 ### 5.1 Fresh database
 

@@ -216,6 +216,26 @@ test("shared AppHeader frame, brand, capsule, and common action controls match a
         }
         await expect(root).toHaveAttribute("data-theme", theme);
         await page.mouse.move(0, 0);
+        if (route.name !== "notFound" && viewport.width >= 1200) {
+          const header = page.locator(".app > header.topbar");
+          await expect(header).toHaveCount(1);
+          await expect(header).toHaveAttribute("data-workbench",
+            route.name === "home" ? "portal" : route.name === "warehouse" ? "dwm" : "upstream");
+          await expect(header).toHaveCSS("height", "64px");
+          const rail = header.locator(".workspace-rail");
+          await expect(rail).toHaveCSS("width", "206px");
+          await expect(rail.locator('[aria-current="page"]')).toHaveText(route.activeModule ?? "首页");
+          const brand = header.locator(".brand");
+          await expect(brand).toHaveCSS("width", "206px");
+          await expect(brand.locator("small")).toBeVisible();
+          for (const control of [".theme-toggle", ".appearance-trigger", ".login-cta", ".language-switcher",
+            route.name === "home" ? ".workspace-shortcut" : ".workspace-filter-switch"]) {
+            await expect(header.locator(control)).toBeInViewport({ ratio: 1 });
+          }
+          expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(viewport.width);
+          await page.screenshot({ path: info.outputPath(`shared-shell-header-${route.name}-${viewport.name}-${theme}.png`), animations: "disabled" });
+          continue;
+        }
         const expectedActionBg = await page.evaluate(() => {
           const probe = document.createElement("span");
           probe.style.backgroundColor = "color-mix(in srgb, var(--surface) 50%, transparent)";

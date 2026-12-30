@@ -28,6 +28,7 @@ import { OperationLogFilter } from "./OperationLogFilter.tsx";
 import { OperationLogTable } from "./OperationLogTable.tsx";
 import {
   createOperationLogQueryState,
+  hasReversedLogRange,
   resolveOperationLogPageSize,
   resolveOperationLogRequestPage,
   withOperationLogFilter,
@@ -63,6 +64,7 @@ export function OperationLogPage({ query, canViewAll = true }: OperationLogPageP
     createOperationLogQueryState,
   );
   const { filter, page } = listQuery;
+  const invalidRange = hasReversedLogRange(filter);
   const [logs, setLogs] = React.useState<OperationLogItem[]>([]);
   const [total, setTotal] = React.useState(0);
   const [pageSize, setPageSize] = React.useState(DEFAULT_PAGE_SIZE);
@@ -120,9 +122,9 @@ export function OperationLogPage({ query, canViewAll = true }: OperationLogPageP
   }, [pageSize, queryFilter, requestPage]);
 
   React.useLayoutEffect(() => {
-    void load();
+    if (!invalidRange) void load();
     return () => { requestSeq.current += 1; };
-  }, [load]);
+  }, [invalidRange, load]);
 
   // 筛选或关键词变化时回到第一页
   React.useEffect(() => {
@@ -157,13 +159,13 @@ export function OperationLogPage({ query, canViewAll = true }: OperationLogPageP
 
 
   return (
-    <div className="system-page">
+    <div className="system-page admin-directory-page operation-log-page">
       <div className="page-head">
         <div>
           <div className="page-title">
             <span className="pt-code">{t("operationLogUi.code")}</span>{t("operationLogUi.title")}
           </div>
-          {!loading && error === null ? (
+          {!invalidRange && !loading && error === null ? (
             <div className="page-sub">
               {!canViewAll ? t("operationLogUi.own") : null}
               <Trans t={t} i18nKey="operationLogUi.count" count={total} components={{ b: <b /> }} />
@@ -185,56 +187,60 @@ export function OperationLogPage({ query, canViewAll = true }: OperationLogPageP
         }}
       />
 
-      {loading ? (
-        <div className="state-card" role="status" aria-live="polite">
-          <div className="state-spinner" aria-hidden="true"></div>
-          <h4>{t("operationLogUi.loadingList")}</h4>
-          <p>{t("operationLogUi.preparing")}</p>
-        </div>
-      ) : error !== null ? (
-        <div className="state-card state-card-error" role="alert">
-          <div className="ec">
-            <Icon name="inbox" size={24} />
-          </div>
-          <h4>{t("operationLogUi.listError")}</h4>
-          <p>{error || t("operationLogUi.listFallback")}</p>
-          <Button
-            className="btn state-btn"
-            variant="secondary"
-            type="button"
-            onClick={() => void load()}
-          >
-            {t("operationLogUi.retry")}
-          </Button>
-        </div>
-      ) : !logs.length ? (
-        <div className="empty">
-          <div className="ec">
-            <Icon name="inbox" size={26} />
-          </div>
-          <h4>{t("operationLogUi.empty")}</h4>
-          <p>{t("operationLogUi.emptyHint")}</p>
-        </div>
-      ) : (
-        <OperationLogTable logs={logs} query={query} onView={openDetail} />
-      )}
+      {!invalidRange && (
+        <>
+          {loading ? (
+            <div className="state-card" role="status" aria-live="polite">
+              <div className="state-spinner" aria-hidden="true"></div>
+              <h4>{t("operationLogUi.loadingList")}</h4>
+              <p>{t("operationLogUi.preparing")}</p>
+            </div>
+          ) : error !== null ? (
+            <div className="state-card state-card-error" role="alert">
+              <div className="ec">
+                <Icon name="inbox" size={24} />
+              </div>
+              <h4>{t("operationLogUi.listError")}</h4>
+              <p>{error || t("operationLogUi.listFallback")}</p>
+              <Button
+                className="btn state-btn"
+                variant="secondary"
+                type="button"
+                onClick={() => void load()}
+              >
+                {t("operationLogUi.retry")}
+              </Button>
+            </div>
+          ) : !logs.length ? (
+            <div className="empty">
+              <div className="ec">
+                <Icon name="inbox" size={26} />
+              </div>
+              <h4>{t("operationLogUi.empty")}</h4>
+              <p>{t("operationLogUi.emptyHint")}</p>
+            </div>
+          ) : (
+            <OperationLogTable logs={logs} query={query} onView={openDetail} />
+          )}
 
-      <TablePagination
-        ariaLabel={t("operationLogUi.pagination")}
-        page={page}
-        pageSize={pageSize}
-        total={error !== null ? null : total}
-        pageSizeOptions={PAGE_SIZE_OPTIONS}
-        loading={loading}
-        disabled={error !== null}
-        onPageChange={(nextPage) => {
-          setListQuery((current) => ({ ...current, page: nextPage }));
-        }}
-        onPageSizeChange={(nextPageSize) => {
-          setPageSize(nextPageSize);
-          setListQuery((current) => ({ ...current, page: 1 }));
-        }}
-      />
+          <TablePagination
+            ariaLabel={t("operationLogUi.pagination")}
+            page={page}
+            pageSize={pageSize}
+            total={error !== null ? null : total}
+            pageSizeOptions={PAGE_SIZE_OPTIONS}
+            loading={loading}
+            disabled={error !== null}
+            onPageChange={(nextPage) => {
+              setListQuery((current) => ({ ...current, page: nextPage }));
+            }}
+            onPageSizeChange={(nextPageSize) => {
+              setPageSize(nextPageSize);
+              setListQuery((current) => ({ ...current, page: 1 }));
+            }}
+          />
+        </>
+      )}
 
       <OperationLogDetail
         open={detail.open}
@@ -242,6 +248,7 @@ export function OperationLogPage({ query, canViewAll = true }: OperationLogPageP
         loading={detail.loading}
         error={detail.error === null ? "" : detail.error || t("operationLogUi.detailFallback")}
         onClose={closeDetail}
+        onRetry={() => { if (detail.log) void openDetail(detail.log); }}
       />
     </div>
   );

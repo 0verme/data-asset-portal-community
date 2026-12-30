@@ -133,6 +133,7 @@ function CardLayout({ tables, query, onOpen, onEdit }: TableLayoutProps) {
   const { t } = useTranslation("warehouse");
   return (
     <CardGridView
+      icon="table"
       items={tables}
       getKey={assetKey}
       getAccessibleLabel={onEdit ? undefined : (table) => t("openTableDetails", { tableName: table.name })}

@@ -15,7 +15,8 @@ from ..contracts.rag_search import RagSearchConfig
 from ..contracts.typed_business import KINDS, Publication, Wire
 from ..db.facade import get_db_profile, resolve_db_profile_name
 from ..security.machine_policy import private_dir, private_read
-from ..settings import get_business_search_dir, get_rag_search_service_token
+from ..settings import get_business_search_dir
+from .ai_credentials import matches_rag_token
 from .business_projection import Denied, Facts, capture, control, retire
 from .rag_index_verification import current_catalog_access
 from .rag_search_http_client import RagHttpClientError, RagSearchHttpClient
@@ -35,7 +36,7 @@ def _config():
 
 def _token(directory):
     token = private_read(directory / "service.token", 514).decode("ascii").strip()
-    if (not 32 <= len(token) <= 512 or token == get_rag_search_service_token()
+    if (not 32 <= len(token) <= 512 or matches_rag_token(token)
             or any(not "!" <= c <= "~" for c in token)):
         raise Denied("not_configured")
     return token

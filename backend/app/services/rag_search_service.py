@@ -51,6 +51,7 @@ class RagSearchService:
         config_getter: Callable[[], dict[str, Any] | RagSearchConfig],
         token_getter: Callable[[], str] | None = None,
         *,
+        credential_for_url: Callable[[str], str] | None = None,
         http_client: RagSearchHttpClient | None = None,
         index_decision: IndexDecision | None = None,
     ) -> None:
@@ -58,6 +59,7 @@ class RagSearchService:
         self._assets_service = assets_service
         self._config_getter = config_getter
         self._token_getter = token_getter or (lambda: "")
+        self._credential_for_url = credential_for_url
         self._http_client = http_client or RagSearchHttpClient()
 
     @staticmethod
@@ -87,18 +89,24 @@ class RagSearchService:
     def verify_index(self, config, profile, subject, cancel_event=None) -> IndexDecision:
         if not config.enabled:
             return IndexDecision("disabled")
-        token = self._safe_token()
+        token = self._safe_token(config)
         if not token:
             return IndexDecision("service_auth_not_configured")
         return verify_index(self._assets_service, lambda: self._http_client.index_status(
             config, token=token, cancel_event=cancel_event,
         ), profile, subject)
 
+    def for_migration(self, config: RagSearchConfig, token: str) -> RagSearchService:
+        return RagSearchService(
+            self._assets_service, lambda: config, http_client=self._http_client,
+            credential_for_url=lambda url: token if url == config.service_url else "",
+        )
+
     def for_question(self, config: RagSearchConfig, decision: IndexDecision | None = None) -> RagSearchService:
         # Share client capacity and connection limits across requests.
         return RagSearchService(
             self._assets_service, lambda: config, self._token_getter, http_client=self._http_client,
-            index_decision=decision,
+            index_decision=decision, credential_for_url=self._credential_for_url,
         )
 
     def _config(self) -> RagSearchConfig:
@@ -155,7 +163,7 @@ class RagSearchService:
                 (time.monotonic() - started) * 1000,
             )
 
-        token = self._safe_token()
+        token = self._safe_token(config)
         if not token:
             return self._unavailable(
                 normalized_query,
@@ -639,8 +647,10 @@ class RagSearchService:
     def _safe_text(value: Any) -> str:
         return value.strip() if isinstance(value, str) else ""
 
-    def _safe_token(self) -> str:
+    def _safe_token(self, config: RagSearchConfig) -> str:
         try:
+            if self._credential_for_url is not None:
+                return self._credential_for_url(config.service_url)
             value = self._token_getter()
         except Exception:
             return ""
@@ -653,7 +663,8 @@ class RagSearchService:
         and never returns its URL or credential to the browser.
         """
         try:
-            return self._config().enabled and bool(self._safe_token())
+            config = self._config()
+            return config.enabled and bool(self._safe_token(config))
         except Exception:
             return False
 
@@ -663,16 +674,16 @@ class RagSearchService:
         except ValidationError:
             return {"status": "unavailable", "reasonCode": "service_unavailable"}
         if config.enabled and config.retrieval_mode == "local":
-            return {"status": "not_checked", "health": "unknown", "tokenConfigured": bool(self._safe_token())}
+            return {"status": "not_checked", "health": "unknown", "tokenConfigured": bool(self._safe_token(config))}
         if not config.enabled:
             return {
                 "status": "disabled",
                 "reasonCode": "disabled",
                 "health": "unknown",
                 "ready": False,
-                "tokenConfigured": bool(self._safe_token()),
+                "tokenConfigured": bool(self._safe_token(config)),
             }
-        token = self._safe_token()
+        token = self._safe_token(config)
         if not token:
             return {
                 "status": "unavailable",
@@ -707,10 +718,10 @@ class RagSearchService:
 # package, index, or model is imported into the DAP process.
 from .assets_service import assets_service
 from .system_management_service import system_management_service
-from ..settings import get_rag_search_service_token
+from .ai_credentials import lookup
 
 rag_search_service = RagSearchService(
     assets_service=assets_service,
     config_getter=system_management_service.get_rag_search_config,
-    token_getter=get_rag_search_service_token,
+    credential_for_url=lambda url: lookup("rag", url),
 )

@@ -16,7 +16,8 @@ from ..contracts.typed_indicator_search import Publication, decode_wire
 from ..contracts.typed_indicator_snapshot import Wire
 from ..db.facade import get_db_profile, resolve_db_profile_name
 from ..security.machine_policy import private_dir, private_fd, private_read
-from ..settings import get_indicator_search_dir, get_rag_search_service_token
+from ..settings import get_indicator_search_dir
+from .ai_credentials import matches_rag_token
 from .rag_search_http_client import RagHttpClientError, RagSearchHttpClient
 from .typed_indicator_search import TypedIndicatorSearch
 
@@ -165,7 +166,7 @@ def _config():
 
 def _token(directory):
     token = private_read(directory / "service.token", 4098).decode("ascii").strip()
-    if (not 1 <= len(token) <= 4096 or token == get_rag_search_service_token()
+    if (not 1 <= len(token) <= 4096 or matches_rag_token(token)
             or any(not "!" <= char <= "~" for char in token)):
         return ""
     return token

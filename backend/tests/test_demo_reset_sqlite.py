@@ -21,6 +21,7 @@ from unittest.mock import patch
 from backend.app import settings
 from backend.app.contracts.metadata_ingestion import MetadataSource, metadata_source_key
 from backend.app.db.facade import clear_engine_cache
+from backend.app.services.ai_credentials import _seal
 from backend.app.services.field_mapping_service import FieldMappingService
 from demo.seed_loader import community_seed_plan
 
@@ -59,9 +60,16 @@ class DemoResetTests(unittest.TestCase):
             "PATH": os.environ.get("PATH", os.defpath),
             "ASSET_DB_CONFIG_PATH": str(self.config),
             "ASSET_DB_PROFILE": "public_demo",
-            "RAG_SEARCH_SERVICE_TOKEN": self.secret,
+            "APP_SECRET_KEY": "fixture-only-root",
         }, clear=True))
         self.enterContext(patch.object(settings, "_ENV_FILES", ()))
+        self.envelopes = [
+            ("llm", _seal("llm", "http://localhost:18080/v1", "fixture-only-llm")),
+            ("rag", _seal("rag", self.override["serviceUrl"], self.secret)),
+        ]
+        with closing(sqlite3.connect(self.database)) as db, db:
+            db.execute("CREATE TABLE p_ai_credential (kind VARCHAR(16) PRIMARY KEY, ciphertext TEXT NOT NULL)")
+            db.executemany("INSERT INTO p_ai_credential VALUES (?, ?)", self.envelopes)
         self.lock_path = self.root / "shared.lock"
         self.lock = self.enterContext(self.lock_path.open("w"))
         self.enterContext(patch.dict(GLOBALS, {
@@ -101,6 +109,8 @@ class DemoResetTests(unittest.TestCase):
             result = RESET["Reset"](self.args).run()
         logs = output.getvalue()
         self.assertNotIn(self.secret, logs)
+        for _, value in self.envelopes:
+            self.assertNotIn(value, logs)
         self.assertNotIn(str(self.root), logs)
         self.assertEqual(result, expected, logs)
         return logs
@@ -215,7 +225,19 @@ os._exit(0)
                               ("RAG_SEARCH_CONFIG",)).fetchone()
             self.assertEqual(json.loads(rag), self.override)
             self.assertNotIn(self.secret, rag)
+            self.assertEqual(self.envelopes, db.execute(
+                "SELECT kind, ciphertext FROM p_ai_credential ORDER BY kind").fetchall())
         return rows
+
+    def test_new_endpoint_cannot_reuse_the_previous_credential_after_a_reset(self):
+        self.overrides.write_text(json.dumps({
+            "rag": {**self.override, "serviceUrl": "http://localhost:18082"},
+        }))
+        self.assertIn("stage=restore-personal-overrides", self.reset(1))
+        with closing(sqlite3.connect(self.database)) as db:
+            self.assertEqual([("demo",)], db.execute("SELECT value FROM before_reset").fetchall())
+            self.assertEqual(self.envelopes, db.execute(
+                "SELECT kind, ciphertext FROM p_ai_credential ORDER BY kind").fetchall())
 
     def test_wal_backup_and_two_resets_keep_seed_and_rag_stable(self):
         self.leave_wal("INSERT INTO before_reset VALUES (?)", "committed only in WAL")

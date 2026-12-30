@@ -1182,6 +1182,12 @@ jobs:
           DAP_KUMO_TEST_OUTPUT="${RUNNER_TEMP}/system-admin-i18n-mock" VITE_API_MODE=mock npm run test:browser -- e2e/system-admin-i18n.spec.ts --grep 'Mock system directory' --workers=2
           DAP_KUMO_TEST_OUTPUT="${RUNNER_TEMP}/system-admin-i18n-remote" VITE_API_MODE=remote npm run test:browser -- e2e/system-admin-i18n.spec.ts --grep 'Remote system administration' --workers=2
 
+      - name: Personal library, notifications and password changes (Chromium and WebKit)
+        if: matrix.lane == 'e'
+        run: |
+          DAP_KUMO_TEST_OUTPUT="${RUNNER_TEMP}/account-mock" VITE_API_MODE=mock npm run test:browser -- e2e/session-library.spec.ts e2e/account-panels.spec.ts --workers=2
+          DAP_KUMO_TEST_OUTPUT="${RUNNER_TEMP}/account-remote" VITE_API_MODE=remote npm run test:browser -- e2e/account-panels.spec.ts --workers=2
+
       - name: Menu management operation column regression (Chromium and WebKit)
         if: matrix.lane == 'c'
         env:

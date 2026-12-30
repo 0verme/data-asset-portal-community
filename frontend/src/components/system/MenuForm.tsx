@@ -4,6 +4,7 @@ import { useLayoutEffect, useMemo, useRef, type Dispatch, type SetStateAction } 
 import type { MenuItem } from "../../data/menus.ts";
 import type { MenuFormData, SystemFormFieldError } from "../../hooks/useSystemModule.ts";
 import { BinaryStatusToggle, confirmDeleteAction, DangerZone, FormSection } from "../common/index.ts";
+import { Icon } from "../ui.tsx";
 import { MENU_ICON_OPTIONS } from "./constants.ts";
 import { Checkbox, FormErrorSummary, FormField, focusFirstFormError, Input, Select, Textarea } from "../../ui/index.ts";
 import { formFieldErrorEntries } from "../../utils/formFieldErrorMapping.ts";
@@ -79,10 +80,13 @@ export function MenuForm({
             }} placeholder={t("adminDirectory.menu.nameExample")} />
           </FormField>
           <FormField className="fl" formId={MENU_FORM_ID} name="icon" label={t("adminDirectory.menu.icon")} error={fieldErrors["icon"]}>
-            <Select<string> aria-label={t("adminDirectory.menu.icon")} className="inp" items={MENU_ICON_OPTIONS.map((item) => ({ label: t(`adminDirectory.menu.icons.${item.value}`, { defaultValue: item.name }), value: item.value }))} value={form.icon || null} onValueChange={(value) => {
-              clearField("icon");
-              setForm((prev) => ({ ...prev, icon: value || "" }));
-            }} />
+            <div className="admin-menu-icon">
+              <span aria-hidden><Icon name={form.icon || "grid"} size={18} /></span>
+              <Select<string> aria-label={t("adminDirectory.menu.icon")} className="inp" items={MENU_ICON_OPTIONS.map((item) => ({ label: t(`adminDirectory.menu.icons.${item.value}`, { defaultValue: item.name }), value: item.value }))} value={form.icon || null} onValueChange={(value) => {
+                clearField("icon");
+                setForm((prev) => ({ ...prev, icon: value || "" }));
+              }} />
+            </div>
           </FormField>
           <FormField className="fl" formId={MENU_FORM_ID} name="path" label={t("adminDirectory.menu.path")} error={fieldErrors["path"]}>
             <Input aria-label={t("adminDirectory.menu.path")} className={`inp mono${fieldErrors["path"] ? " invalid" : ""}`} value={form.path} onChange={(event) => {

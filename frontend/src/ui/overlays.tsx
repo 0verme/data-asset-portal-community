@@ -402,6 +402,7 @@ export function confirmDeleteAction({
 }
 
 export interface TooltipProps {
+  disableAnchorTracking?: boolean | undefined;
   trigger: ReactElement;
   content: ReactNode;
   side?: ComponentProps<typeof KumoTooltipPrimitive.Positioner>["side"];
@@ -413,6 +414,7 @@ export interface TooltipProps {
 }
 
 export function Tooltip({
+  disableAnchorTracking = false,
   trigger,
   content,
   side = "top",
@@ -439,7 +441,7 @@ export function Tooltip({
     <KumoTooltipPrimitive.Root open={open} onOpenChange={setOpen}>
       <KumoTooltipPrimitive.Trigger delay={delay} closeDelay={closeDelay} render={describedTrigger} />
       <KumoTooltipPrimitive.Portal container={portalContainer}>
-        <KumoTooltipPrimitive.Positioner side={side} align={align} sideOffset={8}>
+        <KumoTooltipPrimitive.Positioner side={side} align={align} sideOffset={8} disableAnchorTracking={disableAnchorTracking}>
           <KumoTooltipPrimitive.Popup
             id={tooltipId}
             role="tooltip"

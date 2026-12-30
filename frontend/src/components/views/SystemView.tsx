@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import "../system/adminWorkspace.css";
 import type { SystemRoute } from "../../routing/types.ts";
 import { useTranslation } from "react-i18next";
 import { OperationLogPage } from "../OperationLog/OperationLogPage.tsx";

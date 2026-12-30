@@ -221,3 +221,35 @@ test("mobile status drawer leaves a keyboard-accessible summary and clear action
     expect(new URL(page.url()).searchParams.has("status")).toBe(false);
   }
 });
+
+test("standards filters separate proposed and applied mapping changes", async ({ page }, testInfo) => {
+  await setMockAuth(page, "admin");
+  await page.setViewportSize({ width: 1680, height: 960 });
+  await page.goto("/field-mapping");
+  const source = page.getByLabel("源系统表名", { exact: true });
+  const field = page.getByLabel("源字段名", { exact: true });
+  await expect(page.locator(".fm-table tbody tr").first()).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("field-mapping-wide.png") });
+  await source.fill("MEMBER_PROFILE");
+  await source.press("Enter");
+  await field.fill("NEW");
+  await page.locator(".fm-toggle").click();
+  await page.getByRole("button", { name: "移除条件：源系统表名" }).click();
+  await page.locator(".fm-toggle").click();
+  await expect(source).toHaveValue("");
+  await expect(field).toHaveValue("NEW");
+  await page.getByRole("button", { name: "撤销修改" }).click();
+  await expect(field).toHaveValue("");
+});
+
+test("standards filters reset manual entry search and retain the list scope", async ({ page }) => {
+  await setMockAuth(page, "admin");
+  await page.goto("/code-table-maintenance?q=DELIVERY");
+  await page.locator(".std-table-name").first().click();
+  const search = page.locator(".code-table-list input").first();
+  await search.fill("absent");
+  await page.getByRole("button", { name: "清除码值筛选" }).click();
+  await expect(search).toHaveValue("");
+  await page.getByRole("button", { name: "返回码值表列表" }).click();
+  await expect(page.locator(".std-table-name")).toHaveCount(1);
+});

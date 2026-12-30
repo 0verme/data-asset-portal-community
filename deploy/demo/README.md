@@ -268,8 +268,12 @@ the Python executable already configured by the deployed wrappers.
    files. Record permissions and ownership locally.
 2. Acquire the existing lock with `exec 9>>/var/lock/data-asset-portal.lock`
    followed by `flock -x 9`. Use the approved release SHA, migrate the
-   historical AI preferences into the existing database before removing the
-   legacy ENV values, and publish the reviewed baseline. Under an already
+   non-sensitive AI preferences into the existing database before removing the
+   legacy ENV values. After applying `0033_ai_credentials`, enter the required
+   model and RAG credentials in System management → AI management and verify
+   each endpoint before publishing the reviewed baseline. The migration never
+   reads legacy service keys. A new model configuration stays disabled until
+   a matching key has been saved and an administrator enables it. Under an already
    held lock, run the Python commands below directly. Exit the shell to
    release the lock before asking cron or a wrapper to acquire it again.
 
@@ -324,7 +328,7 @@ the Python executable already configured by the deployed wrappers.
 | Event | Configuration action |
 | --- | --- |
 | First initialization | Apply migrations and standard business seed. Provision the reviewed security setup and explicitly restore a reviewed baseline before exposure. |
-| 04:00 full reset | Back up and verify SQLite, rebuild, carry forward the current Shanghai business-day global AI usage, restore the JSON baseline, provision security and run smoke checks. |
+| 04:00 full reset | Back up and verify SQLite, rebuild, carry forward the current Shanghai business-day global AI usage and encrypted provider credentials, restore the JSON baseline, provision security and run smoke checks. |
 | Regular code update | Apply ordinary deployment and compatible migrations to the current DB. |
 | 05:00 NO_UPDATE | Release the shared lock after the normal check. |
 | Explicit restore | A trusted operator runs the restore command under the existing shared lock. |
@@ -346,6 +350,15 @@ preview=$(mktemp "$OPS_DIR/.overrides-preview.XXXXXX")
 flock -x "$LOCK_FILE" "$PY" deploy/demo/export-personal-overrides.py \
   --authorized-database "$DB_FILE" >"$preview"
 ```
+
+The JSON baseline cannot supply, replace or remove service credentials.
+The reset copies encrypted values directly from the verified backup of this
+same database. They work only for their original endpoint with the same
+`APP_SECRET_KEY`. Keep this application secret stable across API, worker and
+maintenance processes. To use a new endpoint or switch to a new application
+secret, enter the matching provider credentials in AI management and verify
+the baseline again before resuming scheduled resets. A missing credential
+blocks the restore of an enabled service that needs it.
 
 Review the complete preview locally against the intended settings. The JSON
 includes public text and endpoint addresses. Review URLs and free-text fields

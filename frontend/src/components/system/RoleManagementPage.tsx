@@ -12,8 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { AdminDirectoryFilter } from "./AdminDirectoryFilter.tsx";
 import { Trans, useTranslation } from "react-i18next";
-import { useLayoutEffect, useMemo, useRef, type Dispatch, type SetStateAction } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 
 import { isPublicPermission } from "../../auth/permissions.ts";
 import type {
@@ -121,6 +122,14 @@ export function RoleForm({
   const selected = new Set(
     (form.permissionCodes || []).filter((code) => assignableCodes.has(code)),
   );
+  const [permissionQuery, setPermissionQuery] = useState("");
+  const [selectedOnly, setSelectedOnly] = useState(false);
+  const needle = permissionQuery.trim().toLowerCase();
+  const visiblePermissions = assignablePermissions.filter((permission) =>
+    (!selectedOnly || selected.has(permission.code)) &&
+    (!needle || [permission.code, permission.name, todoPermissions.get(permission.code)]
+      .some((text) => text?.toLowerCase().includes(needle))),
+  );
   const togglePermission = (code: string) => {
     clearField("permissionCodes");
     setForm((previous) => {
@@ -214,9 +223,16 @@ export function RoleForm({
         <p className="form-hint">
           {t("adminDirectory.role.publicHint")}
         </p>
+        <div className="admin-permission-filter">
+          <AdminDirectoryFilter label={t("adminDirectory.role.permissionSearch")} value={permissionQuery} onChange={setPermissionQuery} />
+          <Button variant="secondary" type="button" aria-pressed={selectedOnly} onClick={() => setSelectedOnly(value => !value)}>
+            <Icon name={selectedOnly ? "check" : "filter"} size={14} />{t("adminDirectory.role.selectedOnly")}
+          </Button>
+        </div>
         <FormField className="fl full" formId={ROLE_FORM_ID} name="permissionCodes" label={t("adminDirectory.role.additional")} error={fieldErrors["permissionCodes"]}>
           <div className="role-permission-grid" role="group" aria-label={t("adminDirectory.role.additional")}>
-            {assignablePermissions.map((permission) => (
+            {!visiblePermissions.length && <span className="admin-filter-empty" role="status">{t("adminDirectory.role.noMatch")}</span>}
+            {visiblePermissions.map((permission) => (
               <label className="role-permission-option" key={permission.code}>
                 <input
                   type="checkbox"
@@ -271,6 +287,7 @@ export interface RoleManagementPageProps {
 
 export function RoleManagementPage({
   roles,
+  permissions = [],
   total,
   page,
   pageSize,
@@ -284,6 +301,7 @@ export function RoleManagementPage({
   deletingRoleCode = "",
 }: RoleManagementPageProps) {
   const { t } = useTranslation("common");
+  const names = new Map(permissions.map(permission => [permission.code, permission.name]));
   const normalizedQuery = query.trim().toLowerCase();
   const filteredRoles = roles.filter((role) =>
     [role.roleCode, role.name, role.description].some((value) =>
@@ -294,7 +312,7 @@ export function RoleManagementPage({
   );
 
   return (
-    <div className="system-page">
+    <div className="system-page admin-directory-page">
       <div className="page-head">
         <div>
           <div className="page-title">
@@ -334,7 +352,7 @@ export function RoleManagementPage({
                 <th>{t("adminDirectory.role.permissions")}</th>
                 <th>{t("adminDirectory.role.users")}</th>
                 <th>{t("adminDirectory.description")}</th>
-                <th style={{ width: 180, textAlign: "right" }}>{t("adminDirectory.actions")}</th>
+                {canEdit && <th style={{ width: 180, textAlign: "right" }}>{t("adminDirectory.actions")}</th>}
               </tr>
             </thead>
             <tbody>
@@ -348,22 +366,34 @@ export function RoleManagementPage({
                       <Highlight text={role.roleCode} q={query} />
                     </div>
                   </td>
-                  <td data-label={t("adminDirectory.type")}>{role.builtin ? t("adminDirectory.role.builtin") : t("adminDirectory.role.custom")}</td>
+                  <td data-label={t("adminDirectory.type")}>
+                    <span className="admin-kind" data-builtin={role.builtin}>{role.builtin ? t("adminDirectory.role.builtin") : t("adminDirectory.role.custom")}</span>
+                  </td>
                   <td data-label={t("adminDirectory.status")}>
                     <StatusBadge
                       status={role.enabled}
                     />
                   </td>
                   <td data-label={t("adminDirectory.role.permissions")}>
-                    {t("adminDirectory.role.permissionCount", { count: role.permissionCodes?.length || 0 })}
+                    {role.permissionCodes?.length ? (
+                      <details className="admin-grants">
+                        <summary>{t("adminDirectory.role.permissionCount", { count: role.permissionCodes.length })}</summary>
+                        <ul>{role.permissionCodes.map((code) => (
+                          <li key={code}>
+                            {names.get(code) && names.get(code) !== code ? <span>{names.get(code)}</span> : null}
+                            <code>{code}</code>
+                          </li>
+                        ))}</ul>
+                      </details>
+                    ) : t("adminDirectory.role.permissionCount", { count: 0 })}
                   </td>
                   <td data-label={t("adminDirectory.role.users")}>{t("adminDirectory.role.userCount", { count: role.userCount || 0 })}</td>
                   <td data-label={t("adminDirectory.description")}>
                     <span className="system-line-clamp">
-                      {role.description || "-"}
+                      <Highlight text={role.description || "-"} q={query} />
                     </span>
                   </td>
-                  <td
+                  {canEdit && <td
                     data-label=""
                     className="mobile-card-actions"
                     style={{ textAlign: "right" }}
@@ -390,7 +420,7 @@ export function RoleManagementPage({
                           : []
                       }
                     />
-                  </td>
+                  </td>}
                 </tr>
               ))}
             </tbody>

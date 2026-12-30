@@ -1,4 +1,23 @@
 {
+  "importTools": {
+    "template": "下载 CSV 模板",
+    "drop": "拖放文件或按回车选择文件",
+    "all": "全部 {{total}}",
+    "filter": "按导入动作筛选预览",
+    "scope": "筛选只影响预览。将提交所有新增和更新的词根，共 {{total}} 条。",
+    "changed": "更新前为「{{before}}」",
+    "noValue": "未填写",
+    "find": "搜索相关资产",
+    "fileType": "请选择 CSV、TSV 或 TXT 格式的文件。"
+  },
+  "workspace": {
+    "category": "按分类筛选词根：{{name}}",
+    "clearRoots": "清除分类和关键词",
+    "clearTables": "清除分类和状态",
+    "clearEntries": "清除码值筛选",
+    "rootRange": "本页 {{visible}} 个 · 匹配 {{matched}} 个",
+    "categoryHint": "选择分类查看对应词根，再次选择可取消筛选。"
+  },
   "library": {
     "categoryCounts": "分类统计（{{count}} 类）",
     "title": "词根库",

@@ -7,9 +7,9 @@ from ..contracts.ai_llm_quota import AiAskLlmStoredConfig
 from ..settings import (
     AIAskLLMConfig,
     ai_llm_force_disabled,
-    get_ai_llm_api_key,
     get_ai_llm_max_concurrency,
 )
+from .ai_credentials import lookup
 from .ai_llm_daily_quota import DailyLLMQuotaUnavailable, daily_llm_quota_service
 
 
@@ -24,7 +24,7 @@ class ResolvedLLMSettings:
 def resolve_llm_settings() -> ResolvedLLMSettings:
     source, stored = daily_llm_quota_service.read_stored_llm_config()
     preferences = stored if stored is not None else AiAskLlmStoredConfig()
-    key = get_ai_llm_api_key()
+    key = lookup("llm", preferences.base_url)
     concurrency = get_ai_llm_max_concurrency()
     runtime = None
     if preferences.base_url and preferences.model and key and concurrency is not None:

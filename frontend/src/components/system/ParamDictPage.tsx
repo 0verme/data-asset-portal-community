@@ -12,6 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { useState } from "react";
+import { AdminDirectoryFilter } from "./AdminDirectoryFilter.tsx";
 import { Trans, useTranslation } from "react-i18next";
 import type {
   ParamDictCategoryWithCount,
@@ -56,6 +58,10 @@ export function ParamDictPage({
   onChangeStatus,
 }: ParamDictPageProps) {
   const { t } = useTranslation("common", { keyPrefix: "systemParameters" });
+  const [categoryQuery, setCategoryQuery] = useState("");
+  const categoryNeedle = categoryQuery.trim().toLowerCase();
+  const visibleCategories = categories.filter(({ code, name }) =>
+    !categoryNeedle || [code, name].some(value => value.toLowerCase().includes(categoryNeedle)));
   const selectedCategory =
     categories.find((item) => item.code === selectedCategoryCode) || null;
   const canEditCategory = Boolean(canEdit && selectedCategory && !selectedCategory.readOnlyReason);
@@ -79,7 +85,7 @@ export function ParamDictPage({
   });
 
   return (
-    <div className="system-page">
+    <div className="system-page admin-directory-page param-directory-page">
       <div className="page-head">
         <div>
           <div className="page-title">
@@ -109,18 +115,21 @@ export function ParamDictPage({
               {t("fields.categoryCode")}
             </h3>
           </div>
+          <AdminDirectoryFilter label={t("categorySearch")} value={categoryQuery} onChange={setCategoryQuery} />
           <div className="system-category-list">
-            {categories.map((category) => (
+            {!visibleCategories.length && <span role="status" className="admin-filter-empty">{t("noCategories")}</span>}
+            {visibleCategories.map((category) => (
               <button
                 key={category.code}
                 type="button"
                 className={`system-category-item${selectedCategoryCode === category.code ? " active" : ""}`}
+                aria-pressed={selectedCategoryCode === category.code}
                 onClick={() => onPickCategory(category.code)}
               >
                 <div>
-                  <div className="system-category-name">{category.name}</div>
+                  <div className="system-category-name"><Highlight text={category.name} q={categoryQuery} /></div>
                   <div className="system-category-code mono">
-                    {category.code}
+                    <Highlight text={category.code} q={categoryQuery} />
                   </div>
                 </div>
                 <span className="system-category-count">
@@ -139,7 +148,7 @@ export function ParamDictPage({
                 {selectedCategory?.usage || selectedCategory?.desc || t("chooseToView")}
               </div>
               {selectedCategory?.readOnlyReason && (
-                <div className="system-panel-sub">{selectedCategory.readOnlyReason}</div>
+                <div className="system-panel-sub admin-read-only"><Icon name="shield" size={14} />{selectedCategory.readOnlyReason}</div>
               )}
             </div>
           </div>

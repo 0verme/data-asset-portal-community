@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import inspect
 import time
+from urllib.parse import unquote
 from collections.abc import Callable
 from dataclasses import replace
 from typing import Any
@@ -155,6 +156,13 @@ def _require_authenticated(
     if admin_only and not service.is_admin(context.identity):
         raise PermissionDeniedError("仅系统管理员可执行此操作。")
     return context
+
+
+def verify_account_header(request: Request, username: str) -> None:
+    """Reject stale-tab requests. The header never supplies the authenticated identity."""
+    owner = request.headers.get("x-dap-account")
+    if owner is not None and unquote(owner) != username:
+        raise AuthenticationRequiredError("登录账号已切换，请重新登录。")
 
 
 def require_authenticated(

@@ -74,13 +74,18 @@ class DatabaseAuthorizationRepository:
             return None
         profile, config, tables = self._profile_and_tables()
         placeholder = get_provider(config["type"]).placeholder
+        session_check = ""
+        params: tuple[Any, ...] = (identity.user,)
+        if identity.session_version is not None:
+            session_check = f" AND u.session_version = {placeholder}"
+            params += (identity.session_version,)
         sql = (
             f"SELECT u.username, u.role, u.status, r.enabled "
             f"FROM {tables['p_admin_user']} u "
             f"LEFT JOIN {tables['p_role']} r ON r.role_code = u.role "
-            f"WHERE u.username = {placeholder} LIMIT 1"
+            f"WHERE u.username = {placeholder}{session_check} LIMIT 1"
         )
-        _columns, rows = fetch_all(profile, sql, (identity.user,))
+        _columns, rows = fetch_all(profile, sql, params)
         if not rows:
             return None
         username, role_code, status, role_enabled = rows[0]

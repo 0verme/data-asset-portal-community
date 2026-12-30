@@ -90,6 +90,28 @@ DWS logical relationship inventory 由测试层的显式 contract 守护：逐�
 3. 执行 `apply`、`verify` 并重复执行。逐项比较迁移前后的报表、指标和历史记录，在副本上验证大批量引用和多字节口径的新增、编辑与审计。MySQL 传输仍受 `max_allowed_packet` 及部署请求大小约束。
 4. 若能独立回退应用进程，须先在副本验证旧代码读写大记录及审计均兼容，确认启动时不会调用旧版迁移工具。保留宽列和迁移记录，用新版 CLI 核验。只认识 `0029` 的 CLI 会拒绝 `0030` 账本。[Compose 升级与回滚](../../DEPLOYMENT.md#compose-升级与回滚)需将镜像和数据库一起考虑。如需恢复旧库，先核对备份后新增数据并演练恢复。禁止直接缩窄、截断或回写旧版本号。
 
+### 账号活动与会话版本
+
+`0032_account_activity` 在 `0031_health_reports` 后增加 `p_account_activity` 和 `p_admin_user.session_version INTEGER NOT NULL DEFAULT 0`。已有账号的初始版本为 0，以兼容升级前的签名会话。账号密码发生变更后，旧版本会话失效。不要把版本重置为 0。迁移不修改用户名、密码散列、角色或权限，不导入浏览器记录。
+
+个人记录的主键为 `(user_id, category, resource, resource_id)`。账号使用内部 ID。各记录的含义如下。
+
+| category | resource | resource_id | sequence_no |
+| --- | --- | --- | --- |
+| `recent`、`saved` | `dwm`、`indicator`、`report`、`apiAsset` | 资产内部主键的十进制文本 | 账号内相应列表的排序值。最近访问最多 30 项 |
+| `notice` | `password` | 最近一次改密通知的标识 | 通知时间，毫秒 |
+| `seen` | `todo`、`password` | 待办 ID 或改密通知键 | 用户已读的版本。待办更新后再次成为未读 |
+
+在隔离恢复副本执行 `apply` 和 `verify`，再重复一次。已有表和会话列必须与目标定义匹配，中断后可补齐缺少的一项。DWS 分布和升级验证见[适配说明](../alembic/DWS_MIGRATION_COMPATIBILITY.md#0032_account_activity)。回退时保留个人记录和会话版本，按[部署手册](../../DEPLOYMENT.md#5-database-migration)处理旧代码的会话识别差异。
+
+### AI 服务凭据
+
+`0033_ai_credentials` 在 `0032_account_activity` 之后新增独立表 `p_ai_credential`。`kind VARCHAR(16)` 为主键，`llm` 和 `rag` 分别标识模型服务与外部检索服务。`ciphertext TEXT NOT NULL` 只存后端加密后的凭据。两类凭据不进入参数字典、目录快照或初始化数据导出。
+
+迁移只创建空表，不读取或导入旧部署中的服务密钥。升级后由管理员在「系统管理 → AI 管理」分别配置需要的凭据。备份时保护数据库副本，单独保管解密所需的密钥材料。测试恢复时用隔离的模拟接口确认凭据可用，避免将内容写入验收记录。
+
+在恢复副本上执行 `apply`、`verify`，重复执行后确认账号活动和已配置凭据保留。已有同名表的列或主键不兼容时停止升级。DWS 见[凭据表适配说明](../alembic/DWS_MIGRATION_COMPATIBILITY.md#0033_ai_credentials)。回退时保留该表，按[部署手册](../../DEPLOYMENT.md#5-database-migration)在隔离副本验证旧版本所需配置。
+
 ### GaussDB(DWS) 8.1.3 fresh-baseline compatibility
 
 当前明确的 DWS fresh-install DDL compatibility 目标为 GaussDB(DWS) 8.1.3，不代表对所有 GaussDB/DWS 8.x 版本作兼容保证。维护者提供的修复前真实 preflight 为 61 条语句中 56 PASS / 5 FAIL；本次针对全部五个实测失败点修复。相关 physical DDL decisions：当次基线中的 42 张表显式声明 `DISTRIBUTE BY REPLICATION/HASH`；不创建 physical `FOREIGN KEY`；不使用 8.1.3 不支持的 `CREATE INDEX IF NOT EXISTS`；`p_operation_log.id` 使用 `BIGSERIAL PRIMARY KEY`，逻辑 schema parser 将其视为 `BIGINT PRIMARY KEY` 并在 DWS reflection 中规范化 sequence-generated default。修复后的完整 DWS preflight 仍需在真实目标环境由维护者执行确认。

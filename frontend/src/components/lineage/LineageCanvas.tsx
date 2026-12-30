@@ -10,6 +10,7 @@ import {
     type LineageViewerCanvasHandle,
 } from "@lineage-viewer/react";
 import { LineageMiniMap } from "./LineageMiniMap.tsx";
+import { Icon } from "../ui.tsx";
 import { Button } from "../../ui/index.ts";
 import { LineageImageMenu } from "./LineageImageMenu.tsx";
 import type { FlowStatus, LineageViewerElement, LineageViewerOptions } from "lineage-viewer";
@@ -90,7 +91,11 @@ export const LineageCanvas = React.forwardRef<
 >(function LineageCanvas({ graph, finder, renderToolbar, comparison = false, mode, truncated, pending = false, traceable = false, detailOpen = false, selectedNodeId, inspectedEdgeId, direction, onInspectEdge, focusRequest, onFocusRequestHandled, onSelect }, ref) {
     const { t, i18n } = useTranslation("lineage");
     const { theme } = useAppearance();
-    const verticalLayout = useVerticalLayout();
+    const preferredVertical = useVerticalLayout();
+    const [layout, setLayout] = React.useState<{ root: string | undefined; mode: string; vertical: boolean } | null>(null);
+    const verticalLayout = layout && layout.root === graph.rootId && layout.mode === mode
+        ? layout.vertical : preferredVertical;
+    const layoutAction = t(verticalLayout ? "workspace.horizontal" : "workspace.vertical");
     const language = i18n.resolvedLanguage;
     const viewerRef = React.useRef<LineageViewerCanvasHandle | null>(null);
     const [viewer, setViewer] = React.useState<LineageViewerElement | null>(null);
@@ -157,8 +162,8 @@ export const LineageCanvas = React.forwardRef<
         [graph, theme, t, comparison],
     );
     const legend = React.useMemo(
-        () => comparison || verticalLayout ? [] : lineageLegend(graph, theme, t),
-        [comparison, verticalLayout, graph, theme, t],
+        () => comparison || preferredVertical ? [] : lineageLegend(graph, theme, t),
+        [comparison, preferredVertical, graph, theme, t],
     );
     // The portal preselects the root. Leave the wires in their domain colors
     // until an explicit inspection or trace asks for a highlighted path.
@@ -261,24 +266,30 @@ export const LineageCanvas = React.forwardRef<
             aria-label={t("zoomIn")} title={t("zoomIn")}>
             <Plus aria-hidden />
         </button>
-        {viewer && <SelectionFocus viewer={viewer} compact={!verticalLayout}
+        {viewer && <SelectionFocus viewer={viewer} compact={!preferredVertical}
             selected={finder && !inspectedEdgeId ? selectedNodeId : null} />}
         <button type="button" className="lineage-view-tool"
             onClick={() => viewerRef.current?.fitNodes(rootNodeIds, ROOT_NEIGHBORHOOD_FIT_OPTIONS)}
             aria-label={t("focusRoot")} title={t("focusRoot")}>
-            {verticalLayout ? t("locate") : <TreeStructure aria-hidden />}
+            {preferredVertical ? t("locate") : <TreeStructure aria-hidden />}
         </button>
         <button type="button" className="lineage-view-tool"
             onClick={() => viewerRef.current?.fitView()}
             aria-label={t("fitAll")} title={t("fitAll")}>
-            {verticalLayout ? t("fit") : <CornersOut aria-hidden />}
+            {preferredVertical ? t("fit") : <CornersOut aria-hidden />}
         </button>
     </>;
 
     const tools = (
         <div className="lineage-view-tools" role="group" aria-label={t("tools")}>
             {finder}
-            {verticalLayout && cameraTools}
+            {preferredVertical && cameraTools}
+            {finder && <button type="button" className="lineage-view-tool lineage-rotate" disabled={!available}
+                aria-label={layoutAction} title={layoutAction}
+                onClick={() => setLayout({ root: graph.rootId, mode, vertical: !verticalLayout })}>
+                <Icon name={verticalLayout ? "columns" : "list"} size={15} />
+                {t(verticalLayout ? "workspace.toHorizontal" : "workspace.toVertical")}
+            </button>}
             {available && viewer && traceable && <Button size="sm" className="lineage-view-tool"
                 disabled={!selection || !graph.edges.some(edge =>
                     (direction !== "upstream" && edge.sourceId === selection) ||
@@ -316,7 +327,7 @@ export const LineageCanvas = React.forwardRef<
                     onNodeSelect={({ nodeId }) => onSelect(nodeId)}
                 />
                 <div className="lineage-canvas-footer">
-                    {!verticalLayout && <div className="lineage-camera-tools" role="group" aria-label={t("tools")}>
+                    {!preferredVertical && <div className="lineage-camera-tools" role="group" aria-label={t("tools")}>
                         {cameraTools}
                     </div>}
                     {legend.length > 1 && <div className="lineage-kind-legend">

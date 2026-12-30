@@ -1,5 +1,7 @@
 {
   "system": {
+    "allDepartments": "全部部门",
+    "reset": "重置系统筛选",
     "list": "系统列表",
     "title": "下游系统推送",
     "create": "新增系统",
@@ -106,6 +108,9 @@
     "tabDelimiter": "{{delimiter}} (Tab)"
   },
   "field": {
+    "search": "搜索字段名、含义、来源或类型",
+    "noMatch": "没有匹配的字段",
+    "empty": "暂无字段",
     "list": "字段清单",
     "position": "字段序号",
     "index": "序号",

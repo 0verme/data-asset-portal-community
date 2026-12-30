@@ -22,10 +22,11 @@ export function GovernanceSidebar({ modules, onOpenTodos, onShowIncomplete }: Go
         </button>
       </nav>
       {links.length > 0 && (
-        <nav className="side-group" aria-label={t("governance.incomplete")}>
+        <nav className="side-group todo-links" aria-label={t("governance.incomplete")}>
           <div className="side-title">{t("governance.incomplete")}</div>
           {links.map((code) => (
             <button type="button" key={code} className="side-item" data-sidebar-dismiss onClick={() => onShowIncomplete(code)}>
+              <Icon name={{ dwm: "db", indicator: "hash", report: "file", apiAsset: "api" }[code]} />
               {t(`menus.${code}`)}<Icon name="arrow" size={14} />
             </button>
           ))}

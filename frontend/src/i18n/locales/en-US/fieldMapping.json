@@ -1,4 +1,23 @@
 {
+  "inspection": {
+    "title": "Field mapping details",
+    "open": "Show field mapping details for {{field}}",
+    "fieldId": "Mapping field ID",
+    "tableId": "Mapping table ID",
+    "search": "Search for target table",
+    "openReferences": "View auxiliary references",
+    "retryChoices": "Reload registered assets",
+    "retryEditions": "Reload standard editions",
+    "retryReferences": "Reload auxiliary references",
+    "noChoices": "No eligible registered assets found.",
+    "registration": "Selected registration ID",
+    "edition": "Selected edition ID",
+    "column": "Selected field ID"
+  },
+  "workspace": {
+    "discard": "Discard changes",
+    "clear": "Remove filter for {{label}}"
+  },
   "page": {
     "title": "Field Mapping",
     "subtitle": "Explore mappings between source and target fields in field-level or table-level views."

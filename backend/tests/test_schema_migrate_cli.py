@@ -175,6 +175,137 @@ class SchemaMigrateCliContractTests(unittest.TestCase):
                 demo_departments,
             )
 
+    def test_ai_credentials_upgrade_starts_empty_and_preserves_opaque_values_on_retry(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "credentials.sqlite"
+            config = Path(directory) / "database.yaml"
+            config.write_text(
+                f"profiles:\n  test:\n    type: sqlite\n    database: {database.as_posix()}\n",
+                encoding="utf-8",
+            )
+            options = ["--profile", "test", "--config", str(config)]
+            previous = "0032_account_activity"
+            profile = {"type": "sqlite", "database": str(database)}
+            with closing(connect(profile)) as db:
+                initialize(db, profile, "sqlite", initial_revision=previous)
+                db.executescript("""
+                    DROP TABLE dwp.p_ai_credential;
+                    INSERT INTO dwp.p_account_activity VALUES (43, 'saved', 'dwm', '1', 7);
+                """)
+            first = _run_cli(["apply", *options])
+            self.assertEqual(0, first.returncode, first.stderr)
+            rows = [("llm", "synthetic-" * 600), ("rag", "synthetic")]
+            with closing(sqlite3.connect(database)) as db:
+                self.assertEqual([], db.execute("SELECT * FROM p_ai_credential").fetchall())
+                db.executemany("INSERT INTO p_ai_credential VALUES (?, ?)", rows)
+                db.execute("UPDATE alembic_version SET version_num = ?", (previous,))
+                db.commit()
+            for command in ("apply", "apply", "verify"):
+                result = _run_cli([command, *options])
+                self.assertEqual(0, result.returncode, result.stderr)
+                self.assertNotIn("synthetic", result.stdout + result.stderr)
+            with closing(sqlite3.connect(database)) as db:
+                self.assertEqual(rows, db.execute("SELECT * FROM p_ai_credential ORDER BY kind").fetchall())
+                self.assertEqual((7,), db.execute("SELECT sequence_no FROM p_account_activity").fetchone())
+                db.executescript("""
+                    UPDATE alembic_version SET version_num = '0032_account_activity';
+                    ALTER TABLE p_ai_credential ADD COLUMN unexpected TEXT;
+                """)
+            failed = _run_cli(["apply", *options])
+            self.assertNotEqual(0, failed.returncode)
+            self.assertIn("p_ai_credential", failed.stderr)
+            with closing(sqlite3.connect(database)) as db:
+                self.assertEqual((previous,), db.execute("SELECT version_num FROM alembic_version").fetchone())
+
+    def test_account_upgrade_preserves_users_versions_and_existing_activity_on_retry(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "account.sqlite"
+            config = Path(directory) / "database.yaml"
+            config.write_text(
+                f"profiles:\n  accounts:\n    type: sqlite\n    database: {database.as_posix()}\n",
+                encoding="utf-8",
+            )
+            options = ["--profile", "accounts", "--config", str(config)]
+            previous = "0031_health_reports"
+            profile = {"type": "sqlite", "database": str(database)}
+            with closing(connect(profile)) as db:
+                initialize(db, profile, "sqlite", initial_revision=previous)
+                db.executescript("""
+                    DROP TABLE dwp.p_ai_credential;
+                    DROP TABLE dwp.p_account_activity;
+                    ALTER TABLE dwp.p_admin_user DROP COLUMN session_version;
+                    INSERT INTO dwp.p_admin_user (id, username, password_hash)
+                        VALUES (43, 'alice', 'synthetic'), (44, 'bob', 'synthetic');
+                """)
+            first = _run_cli(["apply", *options])
+            self.assertEqual(0, first.returncode, first.stderr)
+            with closing(sqlite3.connect(database)) as db:
+                self.assertEqual([("alice", 0), ("bob", 0)], db.execute(
+                    "SELECT username, session_version FROM p_admin_user ORDER BY id"
+                ).fetchall())
+                db.executescript("""
+                    UPDATE p_admin_user SET session_version = 3 WHERE id = 43;
+                    INSERT INTO p_account_activity VALUES
+                        (43, 'recent', 'dwm', '9007199254740993', 1),
+                        (43, 'saved', 'dwm', '9007199254740993', 2),
+                        (44, 'saved', 'dwm', '9007199254740993', 1),
+                        (44, 'seen', 'todo', 't1', 8);
+                """)
+                # Both physical changes completed, but an interruption left the old ledger.
+                db.execute("UPDATE alembic_version SET version_num = ?", (previous,))
+                db.commit()
+            for command in ("apply", "apply", "verify"):
+                result = _run_cli([command, *options])
+                self.assertEqual(0, result.returncode, result.stderr)
+            with closing(sqlite3.connect(database)) as db:
+                self.assertEqual(("0033_ai_credentials",), db.execute(
+                    "SELECT version_num FROM alembic_version"
+                ).fetchone())
+                self.assertEqual([(3,), (0,)], db.execute(
+                    "SELECT session_version FROM p_admin_user ORDER BY id"
+                ).fetchall())
+                self.assertEqual([(43, 2, 3), (44, 2, 9)], db.execute(
+                    "SELECT user_id, COUNT(*), SUM(sequence_no) FROM p_account_activity GROUP BY user_id ORDER BY user_id"
+                ).fetchall())
+                with self.assertRaises(sqlite3.IntegrityError):
+                    db.execute("INSERT INTO p_account_activity VALUES (43, 'saved', 'dwm', '9007199254740993', 9)")
+
+    def test_account_upgrade_checks_incompatible_partial_state_before_writing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "account.sqlite"
+            config = Path(directory) / "database.yaml"
+            config.write_text(
+                f"profiles:\n  accounts:\n    type: sqlite\n    database: {database.as_posix()}\n",
+                encoding="utf-8",
+            )
+            options = ["--profile", "accounts", "--config", str(config)]
+            previous = "0031_health_reports"
+            profile = {"type": "sqlite", "database": str(database)}
+            with closing(connect(profile)) as db:
+                initialize(db, profile, "sqlite", initial_revision=previous)
+                db.executescript("""
+                    DROP TABLE dwp.p_ai_credential;
+                    DROP TABLE dwp.p_account_activity;
+                    ALTER TABLE dwp.p_admin_user DROP COLUMN session_version;
+                    ALTER TABLE dwp.p_admin_user ADD COLUMN session_version INTEGER NOT NULL DEFAULT 1;
+                """)
+            failed = _run_cli(["apply", *options])
+            self.assertNotEqual(0, failed.returncode)
+            self.assertIn("Incompatible p_admin_user.session_version", failed.stderr)
+            with closing(sqlite3.connect(database)) as db:
+                self.assertEqual((previous,), db.execute("SELECT version_num FROM alembic_version").fetchone())
+                self.assertFalse(db.execute("PRAGMA table_info(p_account_activity)").fetchall())
+                db.executescript("""
+                    ALTER TABLE p_admin_user DROP COLUMN session_version;
+                    CREATE TABLE p_account_activity (user_id BIGINT PRIMARY KEY);
+                """)
+            failed = _run_cli(["apply", *options])
+            self.assertNotEqual(0, failed.returncode)
+            self.assertIn("p_account_activity", failed.stderr)
+            with closing(sqlite3.connect(database)) as db:
+                self.assertEqual((previous,), db.execute("SELECT version_num FROM alembic_version").fetchone())
+                self.assertNotIn("session_version", [r[1] for r in db.execute("PRAGMA table_info(p_admin_user)")])
+
     def test_todo_upgrade_resumes_after_interruption_and_preserves_existing_data(self):
         with tempfile.TemporaryDirectory() as directory:
             database = Path(directory) / "tasks.sqlite"
@@ -270,6 +401,9 @@ class SchemaMigrateCliContractTests(unittest.TestCase):
             with closing(connect(profile)) as db:
                 initialize(db, profile, "sqlite", initial_revision=previous)
                 db.executescript("""
+                    DROP TABLE dwp.p_ai_credential;
+                    DROP TABLE dwp.p_account_activity;
+                    ALTER TABLE dwp.p_admin_user DROP COLUMN session_version;
                     DROP TABLE dwp.p_health_receipt;
                     DROP TABLE dwp.p_health_tracking;
                     DROP TABLE dwp.p_health_finding;
@@ -899,7 +1033,7 @@ class SchemaMigrateCliContractTests(unittest.TestCase):
         self.assertEqual(0, proc.returncode, proc.stderr)
         self.assertIn("verify=ok", proc.stdout)
         self.assertIn("0001_baseline", proc.stdout)
-        self.assertIn("tables=64", proc.stdout)
+        self.assertIn("tables=66", proc.stdout)
 
     def test_offline_verify_includes_mysql_baseline(self):
         proc = _run_cli(["verify", "--offline", "--dialect", "mysql"])

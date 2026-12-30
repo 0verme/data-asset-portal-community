@@ -65,6 +65,7 @@ COLUMN_MAP = {
 }
 SENSITIVE_FIELD_NAMES = {
     "password", "passwordhash", "token", "secret", "cookie", "authorization", "jdbcurl", "connectionstring",
+    "currentpassword", "newpassword", "confirmpassword", "credential", "apikey", "ciphertext",
 }
 REDACTED_VALUE = "[REDACTED]"
 
