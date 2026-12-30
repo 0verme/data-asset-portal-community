@@ -198,7 +198,7 @@ V1 lineage 只支持 self-contained `replace` snapshot：新 snapshot 先以 `IN
 - `frontend/src/App.tsx` 负责应用编排、登录态和模块路由；`frontend/src/components/app/` 负责容器边界，`frontend/src/api/` 统一访问 `/api`。
 - `VITE_API_MODE=mock` 使用受控前端演示数据；`remote` 访问真实后端数据库。两种模式默认使用同一仓库模块集合，数据和外部执行能力可以不同。
 - Schema deployment contract 是 `backend/schema` 下四份 versioned dialect baseline 加 `backend/alembic` immutable forward revisions；baseline 是 fresh-install/offline physical artifact set，Alembic 负责 existing-database/head upgrade，二者不是同一个来源。`backend/app/db/tables.py` 只承载 runtime SQLAlchemy Core 查询子集，`demo/seed_*.py` 负责完整仓库模块的虚构演示数据。完整职责与编辑顺序见 [ADR-002](./adr/002-schema-canonical-source.md)。
-- 前端业务与测试位于 `frontend/src/`，采用严格 TypeScript。DAP 负责血缘事实、API、权限与脱敏、业务适配、证据面板和主题。通用图渲染和交互只从官方 npm 获取，核心、React 封装及领域适配器统一锁定 1.4.0。宿主使用 `edge.id` 连接权威事实和证据，`edgeKey` 仅供渲染器标识图元。[开发与依赖说明](../DEVELOPMENT.md)
+- 前端业务与测试位于 `frontend/src/`，采用严格 TypeScript。DAP 负责血缘事实、API、权限与脱敏、业务适配、证据面板和主题。通用图渲染和交互只从官方 npm 获取，核心、React 封装及领域适配器统一锁定 1.5.0。宿主使用 `edge.id` 连接权威事实和证据，`edgeKey` 仅供渲染器标识图元。[开发与依赖说明](../DEVELOPMENT.md)
 - `backend/app/db/` 隔离 SQLite、PostgreSQL、MySQL 和 GaussDB/DWS 的 Provider 差异；数据库 profile 只表达部署连接能力。`docs/pg/`、`docs/dws/` 是方言参考和部署说明，不再作为隐藏模块的 schema 边界。
 - 正式部署由 Nginx 托管前端静态资源，并将 `/api` 代理到 ASGI runtime；详细环境变量、health check 与 Nginx 配置见 [DEPLOYMENT.md](../DEPLOYMENT.md)。
 
@@ -212,7 +212,7 @@ V1 lineage 只支持 self-contained `replace` snapshot：新 snapshot 先以 `IN
 
 仓库已有模块均默认进入统一的 route、repository-module capability contract、schema、seed、search 和 portal statistics contract。`backend/configs/database.community.yaml` 提供本地演示的数据库 profile 示例；`p_menu.status` 仍是实例级可见性配置。WAIT_DB 或外部存储/驱动未配置时，模块 route 仍存在，由现有 Service error contract 返回可诊断状态。
 
-血缘工作台由 DAP 查询有界且授权的子图，维护稳定业务 ID、对账分类、证据与页面导航。React 封装拥有 Viewer 实例，DAP 通过公开元素接口提供主动路径追踪及已加载图谱下载，在实例旁挂载小地图。语义缩放、路径计算、绘图和图片编码由 npm lineage-viewer 1.4.0 提供。[接口与模式矩阵](evidence/lineage-742-v2/README.md)
+血缘工作台由 DAP 查询有界且授权的子图，维护稳定业务 ID、对账分类、证据与页面导航。React 封装管理 Viewer 实例。Viewer 原生节点卡片展示资产类型、名称和根节点标记，圆形端口连接上下游。DAP 通过公开元素接口提供主动路径追踪及已加载图谱下载，在实例旁挂载小地图。语义缩放、路径计算、绘图和图片编码由 npm lineage-viewer 1.5.0 提供。[历史接口与模式矩阵](evidence/lineage-742-v2/README.md)
 
 ## 版本化机器读取
 

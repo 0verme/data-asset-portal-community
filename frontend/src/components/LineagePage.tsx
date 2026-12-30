@@ -1,4 +1,5 @@
 import React from "react";
+import { CornersIn, CornersOut, TreeStructure } from "@phosphor-icons/react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -27,7 +28,7 @@ import {
   resolveLineageSearchMatches,
 } from "./lineage/lineageSearch.ts";
 import { Icon } from "./ui.tsx";
-import { Button, Input, Select } from "../ui/index.ts";
+import { Button, IconButton, Input, Select } from "../ui/index.ts";
 
 const MAX_NODES = 100;
 type LineageDirection = LineageRoute["direction"];
@@ -118,6 +119,7 @@ export function LineagePage({
   const graph = loaded?.graph;
   const [pendingFilters, setPendingFilters] = React.useState<PendingLineageFilters>(() => routeFilters(route));
   const [query, setQuery] = React.useState("");
+  const queryInput = React.useRef<HTMLInputElement>(null);
   const [queryError, setQueryError] = React.useState("");
   const [querying, setQuerying] = React.useState(false);
   const [candidates, setCandidates] = React.useState<LineageNode[]>([]);
@@ -126,7 +128,7 @@ export function LineagePage({
   const [bootstrap, setBootstrap] = React.useState<LineageBootstrap | null>(null);
   const [noticeCode, setNoticeCode] = React.useState<string | null>(null);
   const [comparison, setComparison] = React.useState<null | {table: string; environment: string; sql_profile: string} | "all">(null);
-  const [audit, setAudit] = React.useState(false);
+  const [audit, setAudit] = React.useState<false | "issues" | "coverage">(false);
   const [impactRoot, setImpactRoot] = React.useState<LineageNode | null>(null);
   const [assetFilter, setAssetFilter] = React.useState({ query: "", kind: "" });
   const listTrigger = React.useRef<HTMLButtonElement | null>(null);
@@ -328,17 +330,43 @@ export function LineagePage({
   };
 
   const errorMessage = error === null ? "" : error || t("errorDescription");
-  const modes = supportsRemoteReconciliation && modules.includes("dwm") && (
-    <nav className="impact-toolbar lineage-modes" aria-label={t("audit.modes")}>
-      <Button size="sm" aria-pressed={!comparison && !audit} onClick={() => { setAudit(false); setComparison(null); }}>{t("audit.explore")}</Button>
-      <Button size="sm" aria-pressed={!!comparison} onClick={() => { setAudit(false); setComparison("all"); }}>{t("rec.title")}</Button>
-      <Button size="sm" aria-pressed={audit} onClick={() => { setComparison(null); setAudit(true); }}>{t("audit.title")}</Button>
+  const canReview = supportsRemoteReconciliation && modules.includes("dwm");
+  const showAssets = (list: boolean) => {
+    if (listView && !list && graph && selectedNodeId && !inspectedEdgeId && selectedNodeId !== graph.rootId) {
+      onLocateNode(selectedNodeId);
+    }
+    setAudit(false);
+    setComparison(null);
+    setListView(list);
+  };
+  const modes = (
+    <nav className="lineage-modes" aria-label={t("audit.modes")}>
+      <Button size="sm" variant="tertiary" aria-pressed={!comparison && !audit && !listView} onClick={() => showAssets(false)}>
+        <TreeStructure aria-hidden />{t("showGraph")}
+      </Button>
+      <Button size="sm" variant="tertiary" aria-pressed={!comparison && !audit && listView} onClick={() => showAssets(true)}>
+        <Icon name="list" />{t("showList")}
+      </Button>
+      {canReview && <>
+        <Button size="sm" variant="tertiary" aria-pressed={!!comparison} onClick={() => { setAudit(false); setComparison("all"); }}>
+          <Icon name="link" />{t("rec.title")}
+        </Button>
+        <Button size="sm" variant="tertiary" aria-pressed={audit === "issues"} onClick={() => { setComparison(null); setAudit("issues"); }}>
+          <Icon name="shield" />{t("audit.title")}
+        </Button>
+        <Button size="sm" variant="tertiary" aria-pressed={audit === "coverage"} onClick={() => { setComparison(null); setAudit("coverage"); }}>
+          <Icon name="checklist" />{t("audit.coverage")}
+        </Button>
+      </>}
     </nav>
   );
-  if (audit) {
+  if (audit === "coverage") {
+    return <>{modes}<LineageCoveragePanel back={<Button size="sm" onClick={() => setAudit("issues")}>{t("audit.issues")}</Button>} /></>;
+  }
+  if (audit === "issues") {
     const canLocate = !loading && error === null && bootstrap?.mode === "persistent"
       && (graph?.view === "detail" || graph?.businessFactStatus === "explicit");
-    return <>{modes}<LineageAuditPanel coveragePanel={<LineageCoveragePanel />} graph={canLocate ? graph : null}
+    return <>{modes}<LineageAuditPanel graph={canLocate ? graph : null}
       onLocate={(id) => { setAudit(false); setListView(false); setInspectedEdgeId(null); onSelectedNodeChange(id); setDetailOpen(true); }} /></>;
   }
   if (comparison) return <>{modes}<ReconciliationPanel origin={comparison === "all" ? null : comparison} onBack={() => setComparison(null)}/></>;
@@ -359,8 +387,7 @@ export function LineagePage({
     || graph.nodes.find((node) => node.id === graph.rootId);
   const unverified = graph.businessFactStatus === "unverified";
   const root = graph.nodes.find((node) => node.id === graph.rootId);
-  const verticalLayout = graph.view === "detail"
-    && Boolean(bootstrap?.recommendedAssets?.some((asset) => asset.id === graph.rootId));
+  const rootLabel = root && describeLineageNode(root);
   const sourceLabel = t(bootstrap?.mode === "persistent" ? "persistent" : "demo");
 
   if (impactRoot && !loading) return <LineageImpactPanel key={JSON.stringify([impactRoot.id, graph.snapshot.snapshotId])}
@@ -399,22 +426,27 @@ export function LineagePage({
   const notice = noticeCode === "ROOT_NOT_IN_SNAPSHOT" ? t("rootMissing")
     : noticeCode === "TABLE_VIEW_REQUIRES_TABLE_ROOT" ? t("tableRootRequired") : "";
 
-  return (
-    <div className="lineage-page">
-      <div className="lineage-toolbar">
-        <div className="page-head">
-          <div>
-            <div className="lineage-title-row">
-              <div className="page-title">{t("title")}</div>
-              {modes}
-            </div>
-            <div className="page-sub">{t("snapshotDescription", { id: graph.snapshot.snapshotId })}</div>
-          </div>
+  const impact = canAnalyze && root?.kind === "table" && !detailOpen && (
+    <Button className="lineage-impact-action" variant="primary" disabled={pending} onClick={() => setImpactRoot(root)}>
+      <TreeStructure aria-hidden />{t("impact.title")}
+    </Button>
+  );
+  const heading = t("graphHeading", { source: sourceLabel, root: rootLabel?.title || graph.rootId, view: t(`viewType.${applied.view}`) });
+
+  const renderToolbar = (tools?: React.ReactNode) => (
+    <>
+      <div className="lineage-card-head">
+        <div className="lineage-applied-heading">
+          <span className={fullscreen || filtersChanged ? undefined : "lineage-sr-only"}>{heading}</span>
+          {filtersChanged && <small className="lineage-applied" role="status">{t("explore.applied", { direction: t(`directionType.${applied.direction}`), depth: applied.depth })}</small>}
         </div>
-        <div className="lineage-options">
+        {fullscreen ? <>
+          {impact}
+          <Button size="sm" onClick={() => showAssets(!listView)}>{t(listView ? "showGraph" : "showList")}</Button>
+        </> : (
           <div className="lineage-actions">
             <label>
-              {t("view")}
+              <span className="lineage-field-label">{t("view")}</span>
               <Select<string>
                 aria-label={t("viewLabel")}
                 disabled={loading || querying}
@@ -424,7 +456,7 @@ export function LineagePage({
               />
             </label>
             <div className="lineage-direction" role="radiogroup" aria-label={t("directionLabel")}>
-              <span>{t("direction")}</span>
+              <span className="lineage-field-label">{t("direction")}</span>
               <div className="lineage-direction-choices">
                 {DIRECTIONS.map((direction) => (
                   <label key={direction}>
@@ -442,7 +474,7 @@ export function LineagePage({
               </div>
             </div>
             <label>
-              {t("depth")}
+              <span className="lineage-field-label">{t("depth")}</span>
               <Select<string>
                 aria-label={t("depthLabel")}
                 disabled={loading || querying}
@@ -451,14 +483,50 @@ export function LineagePage({
                 onValueChange={(value) => setPendingFilters((current) => ({ ...current, depth: Number(value || 1) }))}
               />
             </label>
-            <Button className="btn" variant="secondary" type="button" onClick={() => void loadGraph({ ...pendingFilters, rootId: route.rootId })} disabled={pending}>
+            <Button size="sm" variant={filtersChanged ? "primary" : "tertiary"} type="button" onClick={() => void loadGraph({ ...pendingFilters, rootId: route.rootId })} disabled={pending}>
               <Icon name="refresh" size={15} />{loading ? t("loading") : t("refresh")}
             </Button>
           </div>
-          <form className="lineage-query" onSubmit={(event) => void submitQuery(event)}>
-            <label htmlFor="lineage-node-name">{t("queryLabel")}</label>
+        )}
+        {tools}
+        <div className="lineage-panel-actions">
+          <span className="lineage-count">{t("graphCount", { nodes: graph.nodes.length, edges: graph.edges.length })}</span>
+          <Button size="sm" variant="tertiary" ref={toggleRef} aria-expanded={detailOpen} aria-controls="lineage-inspector" onClick={() => detailOpen ? closeDetail() : setDetailOpen(true)}><Icon name="info" />{t("detail")}</Button>
+          {document.fullscreenEnabled && <Button variant="tertiary" size="sm" onClick={() => void toggleFullscreen()}>
+            {fullscreen ? <CornersIn aria-hidden /> : <CornersOut aria-hidden />}
+            {t(fullscreen ? "exitFullscreen" : "fullscreen")}
+          </Button>}
+        </div>
+      </div>
+      {fullscreen && <div className="lineage-fullscreen-status" role="status">
+        {unverified && <span>{t("businessFactsUnverified")}</span>}
+        {graph.truncated && <span>{t("truncated")}</span>}
+        {errorMessage && <span>{t("explore.stale")}</span>}
+      </div>}
+      {fullscreenError && <p role="alert">{t("fullscreenError")}</p>}
+    </>
+  );
+
+  return (
+    <div className="lineage-page">
+      <div className="lineage-toolbar">
+        <div className="page-head">
+          <div>
+            <h1 className="page-title">{t("title")}</h1>
+            <div className="page-sub">
+              <strong title={heading}>{rootLabel?.subtitle || rootLabel?.title || graph.rootId}</strong>
+              {rootLabel?.subtitle && <code>{rootLabel.title}</code>}
+              <span>{t("snapshotDescription", { id: graph.snapshot.snapshotId })}</span>
+              {bootstrap?.mode !== "persistent" && <span>{sourceLabel}</span>}
+            </div>
+          </div>
+        </div>
+        <form className="lineage-query" aria-label={t("queryLabel")} onSubmit={(event) => void submitQuery(event)}>
+          <div className="lineage-query-field">
+            <Icon name="search" />
             <Input
               id="lineage-node-name"
+              ref={queryInput}
               aria-label={t("queryInput")}
               value={query}
               onChange={(event) => { setQuery(event.target.value); setQueryError(""); setCandidates([]); }}
@@ -466,18 +534,17 @@ export function LineagePage({
               readOnly={querying}
               aria-describedby="lineage-query-status"
             />
-            <Button className="btn primary" variant="primary" type="submit" disabled={pending}>
-              {querying ? t("searching") : t("search")}
-            </Button>
-            <Button className="btn" variant="secondary" type="button" onClick={() => { setQuery(""); setQueryError(""); setCandidates([]); }} disabled={!query || querying}>
-              {t("clear")}
-            </Button>
-            <span id="lineage-query-status" className="lineage-query-status" role={queryError ? "alert" : "status"} aria-live="polite">
-              {queryError}
-            </span>
-          </form>
-        </div>
+            {query && <IconButton size="sm" type="button" variant="tertiary" aria-label={t("clear")} icon={<Icon name="close" />}
+              onClick={() => { setQuery(""); setQueryError(""); setCandidates([]); queryInput.current?.focus(); }} disabled={querying} />}
+          </div>
+          <Button type="submit" disabled={pending}>{querying ? t("searching") : t("search")}</Button>
+          <span id="lineage-query-status" className="lineage-query-status" role={queryError ? "alert" : "status"} aria-live="polite">
+            {queryError}
+          </span>
+        </form>
+        {impact}
       </div>
+      {modes}
       {candidates.length ? (
         <div className="lineage-candidates" role="group" aria-label={t("candidates")}>
           {candidates.map((candidate) => {
@@ -504,27 +571,9 @@ export function LineagePage({
       {graph.diagnostics?.length ? <details className="lineage-diagnostics"><summary>{t("diagnostics", { count: graph.diagnostics.length })}</summary><ul>{graph.diagnostics.map((item, index) => { const diagnostic = diagnosticValue(item); return <li key={diagnosticKey(item, index)}><b>{diagnostic.code || t("diagnosticLabel")}</b>{diagnostic.message || String(item)}</li>; })}</ul></details> : null}
       <div className="lineage-layout" data-inspecting={detailOpen} ref={workspaceRef}>
         <section className="lineage-card" aria-busy={loading}>
-          <div className="lineage-card-head"><span>{t("graphHeading", { source: sourceLabel, root: root ? describeLineageNode(root).title : graph.rootId, view: t(`viewType.${applied.view}`) })}
-            {filtersChanged && <small className="lineage-applied" role="status">{t("explore.applied", { direction: t(`directionType.${applied.direction}`), depth: applied.depth })}</small>}</span><span className="tag tag-info">{t("graphCount", { nodes: graph.nodes.length, edges: graph.edges.length })}</span>
-            <div className="lineage-panel-actions">
-              {canAnalyze && root?.kind === "table" && !detailOpen && <Button size="sm" disabled={pending} onClick={() => setImpactRoot(root)}>{t("impact.title")}</Button>}
-              <Button size="sm" onClick={() => {
-                if (listView && selected && !inspectedEdge && selected.id !== graph.rootId) onLocateNode(selected.id);
-                setListView(!listView);
-              }}>{t(listView ? "showGraph" : "showList")}</Button>
-              <Button size="sm" ref={toggleRef} aria-expanded={detailOpen} aria-controls="lineage-inspector" onClick={() => detailOpen ? closeDetail() : setDetailOpen(true)}>{t("detail")}</Button>
-              {document.fullscreenEnabled && <Button size="sm" onClick={() => void toggleFullscreen()}>{t(fullscreen ? "exitFullscreen" : "fullscreen")}</Button>}
-            </div>
-          </div>
-          {fullscreen && <div className="lineage-fullscreen-status" role="status">
-            {unverified && <span>{t("businessFactsUnverified")}</span>}
-            {graph.truncated && <span>{t("truncated")}</span>}
-            {errorMessage && <span>{t("explore.stale")}</span>}
-          </div>}
-          {fullscreenError && <p role="alert">{t("fullscreenError")}</p>}
-          {listView ? finder : <LineageCanvas finder={finder} mode={graph.view} truncated={graph.truncated}
+          {listView ? <>{renderToolbar()}{finder}</> : <LineageCanvas renderToolbar={renderToolbar} finder={finder} mode={graph.view} truncated={graph.truncated}
             pending={pending || error !== null} traceable={graph.view === "detail" || graph.businessFactStatus === "explicit"}
-            verticalLayout={verticalLayout} detailOpen={detailOpen} graph={graph} selectedNodeId={selectedNodeId} inspectedEdgeId={inspectedEdgeId}
+            detailOpen={detailOpen} graph={graph} selectedNodeId={selectedNodeId} inspectedEdgeId={inspectedEdgeId}
             direction={applied.direction} onInspectEdge={inspectEdge} focusRequest={focusRequest}
             onFocusRequestHandled={onFocusRequestHandled} onSelect={inspectNode} />}
         </section>

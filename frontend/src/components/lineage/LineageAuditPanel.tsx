@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { useGovernanceQuery } from "../../api/governance.ts";
@@ -351,38 +351,7 @@ function Results({
   );
 }
 
-export function LineageAuditPanel({
-  coveragePanel,
-  ...props
-}: Props & { coveragePanel?: ReactNode }) {
-  const { t } = useTranslation("lineage");
-  const [coverage, setCoverage] = useState(false);
-  return (
-    <>
-      {coveragePanel && (
-        <nav className="impact-toolbar" aria-label={t("audit.title")}>
-          <Button
-            size="sm"
-            aria-pressed={!coverage}
-            onClick={() => setCoverage(false)}
-          >
-            {t("audit.issues")}
-          </Button>
-          <Button
-            size="sm"
-            aria-pressed={coverage}
-            onClick={() => setCoverage(true)}
-          >
-            {t("audit.coverage")}
-          </Button>
-        </nav>
-      )}
-      {coverage && coveragePanel ? coveragePanel : <AuditFindings {...props} />}
-    </>
-  );
-}
-
-function AuditFindings(props: Props) {
+export function LineageAuditPanel(props: Props) {
   const { t } = useTranslation("lineage");
   const [attempt, update] = useState(0);
   const [scope, setScope] = useState<Record<string, string>>({});

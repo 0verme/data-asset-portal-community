@@ -1,0 +1,113 @@
+.lineage-surface .lineage-canvas > lineage-viewer {
+  --lineage-canvas-pattern: radial-gradient(circle, color-mix(in srgb, var(--ink-3) 21%, transparent) 0.9px, transparent 1.2px);
+  --lineage-node-radius: 11px;
+  --lineage-node-border: color-mix(in srgb, var(--line-strong) 85%, var(--ink-3));
+  --lineage-node-shadow: drop-shadow(0 2px 2px #1923500c) drop-shadow(0 1px 1px #19235006);
+  --lineage-flow-color: var(--accent);
+  --lineage-dimmed-opacity: 0.38;
+}
+
+.lineage-canvas > lineage-viewer::part(svg) {
+  background-size: 18px 18px;
+}
+
+.lineage-canvas > lineage-viewer::part(node-title) {
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.lineage-canvas > lineage-viewer::part(node-subtitle) {
+  font: 400 11px/16px var(--lineage-mono-font-family);
+  letter-spacing: -0.25px;
+}
+
+.lineage-canvas > lineage-viewer::part(node-context) {
+  letter-spacing: 0.12px;
+}
+
+.lineage-canvas > lineage-viewer::part(node-badge) {
+  font-weight: 600;
+}
+
+.lineage-canvas > lineage-viewer::part(node-emphasis) {
+  fill: var(--accent-soft);
+}
+
+.lineage-surface {
+  container: lineage-surface / inline-size;
+}
+
+.lineage-canvas-footer {
+  display: contents;
+}
+
+@media (min-width: 601px) {
+  .lineage-canvas-footer {
+    position: absolute;
+    inset-inline: 12px;
+    bottom: 12px;
+    display: flex;
+    align-items: flex-end;
+    gap: 12px;
+    pointer-events: none;
+  }
+
+  .lineage-canvas-footer .lineage-minimap-slot {
+    position: static;
+    pointer-events: auto;
+  }
+}
+
+.lineage-camera-tools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  margin-inline-end: auto;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  box-shadow: var(--shadow-sm);
+}
+
+.lineage-camera-tools .lineage-view-tool {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 16px;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.lineage-camera-tools .lineage-view-tool:first-child { order: -2; }
+.lineage-camera-tools .lineage-zoom { order: -1; min-width: 44px; }
+.lineage-camera-tools .lineage-view-tool:is(:hover, :focus-visible, [data-small="true"]) {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.lineage-kind-legend {
+  display: none;
+  align-items: center;
+  gap: 14px;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  color: var(--ink-2);
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+@container lineage-surface (min-width: 960px) {
+  .lineage-kind-legend { display: flex; }
+}
+
+.lineage-kind-legend span { display: flex; align-items: center; gap: 6px; }
+.lineage-kind-legend i { width: 15px; border-top: 3px solid; }
+.lineage-kind-legend i[data-kind="push_job"] { border-top-style: dashed; }

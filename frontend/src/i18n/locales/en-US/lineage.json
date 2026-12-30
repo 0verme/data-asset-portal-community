@@ -1,4 +1,5 @@
 {
+  "canvasCurrent": "Current",
   "v2": {
     "map": "MiniMap",
     "keys": "Arrow keys pan, +/− zoom, Home fits the graph, Escape collapses the map.",

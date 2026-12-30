@@ -17,7 +17,14 @@ test("the Remote comparison graph obeys the upstream filter and selects the same
   const paths = panel.locator("lineage-viewer path.edge");
   await expect(paths).toHaveCount(1);
   await expect(paths).toHaveAttribute("data-edge-source", "ODS.ONLINE_ORDER");
+  await expect(paths).toHaveAttribute("data-edge-target", "DWD.DWD_TRADE_ORDER");
   await expect(paths).toHaveAttribute("part", "edge edge-match");
+  // The comparison queries upstream dependencies, but the arrows still flow left to right.
+  const card = (id: string) => panel.locator(`lineage-viewer [data-node-id="${id}"]`);
+  const source = await card("ODS.ONLINE_ORDER").locator('[part~="node-surface"]').boundingBox();
+  const target = await card("DWD.DWD_TRADE_ORDER").locator('[part~="node-surface"]').boundingBox();
+  expect(target!.x).toBeGreaterThan(source!.x + source!.width);
+  await expect(card("DWD.DWD_TRADE_ORDER").locator('[part~="node-emphasis"]')).toBeVisible();
   await expect(panel.locator(".rec-table tbody tr")).toHaveCount(1);
   await panel.locator(".rec-table tbody").getByRole("button", { name: "关系证据" }).press("Enter");
   const witness = panel.locator(".rec-witness");

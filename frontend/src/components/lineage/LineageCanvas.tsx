@@ -1,4 +1,5 @@
 import React from "react";
+import { CornersOut, Crosshair, Minus, Play, Plus, Stop, TreeStructure } from "@phosphor-icons/react";
 import { useTranslation } from "react-i18next";
 import {
     getRootNeighborhoodNodeIds,
@@ -15,11 +16,26 @@ import type { FlowStatus, LineageViewerElement, LineageViewerOptions } from "lin
 
 import type { LineageFocusRequest } from "./lineageAssetNavigation.ts";
 import { toViewerGraph } from "./lineageAdapter.ts";
+import { useAppearance } from "../../appearance/AppearanceProvider.tsx";
+import { lineageLegend, lineageTheme } from "./lineageTheme.ts";
+import "./lineageTheme.css";
 
 const SELECTION_FIT_OPTIONS = { padding: 24, maxScale: 1 };
 const ROOT_NEIGHBORHOOD_FIT_OPTIONS = { padding: 48, maxScale: 1 };
 
-function SelectionFocus({ viewer, selected }: { viewer: LineageViewerElement; selected: string | null }) {
+// A split inspector changes the drawing area, not the desktop reading direction.
+function useVerticalLayout() {
+    const [query] = React.useState(() => window.matchMedia("(max-width: 600px)"));
+    const [vertical, setVertical] = React.useState(query.matches);
+    React.useEffect(() => {
+        const update = () => setVertical(query.matches);
+        query.addEventListener("change", update);
+        return () => query.removeEventListener("change", update);
+    }, [query]);
+    return vertical;
+}
+
+function SelectionFocus({ viewer, selected, compact }: { viewer: LineageViewerElement; selected: string | null; compact: boolean }) {
     const { t } = useTranslation("lineage");
     const [zoom, setZoom] = React.useState<number | null>(null);
     React.useEffect(() => {
@@ -34,22 +50,23 @@ function SelectionFocus({ viewer, selected }: { viewer: LineageViewerElement; se
     return <>
         <span className="lineage-zoom">{zoom !== null && `${zoom}%`}</span>
         {selected && <button type="button" className="lineage-view-tool" data-small={zoom !== null && zoom < 65}
+            title={t("explore.focus")} aria-label={t("explore.focus")}
             onClick={() => {
                 viewer.fitNodes([selected], SELECTION_FIT_OPTIONS);
                 viewer.scrollIntoView({ block: "nearest" });
-            }}>{t("explore.focus")}</button>}
+            }}>{compact ? <Crosshair aria-hidden /> : t("explore.focus")}</button>}
     </>;
 }
 
 export interface LineageCanvasProps {
     graph: DomainLineageGraph;
     finder?: React.ReactNode;
+    renderToolbar?: (tools: React.ReactNode) => React.ReactNode;
     comparison?: boolean;
     mode: string;
     truncated: boolean;
     pending?: boolean;
     traceable?: boolean;
-    verticalLayout?: boolean;
     detailOpen?: boolean;
     selectedNodeId: string | null;
     inspectedEdgeId: string | null;
@@ -70,8 +87,10 @@ export interface LineageCanvasHandle {
 export const LineageCanvas = React.forwardRef<
     LineageCanvasHandle,
     LineageCanvasProps
->(function LineageCanvas({ graph, finder, comparison = false, mode, truncated, pending = false, traceable = false, verticalLayout = false, detailOpen = false, selectedNodeId, inspectedEdgeId, direction, onInspectEdge, focusRequest, onFocusRequestHandled, onSelect }, ref) {
+>(function LineageCanvas({ graph, finder, renderToolbar, comparison = false, mode, truncated, pending = false, traceable = false, detailOpen = false, selectedNodeId, inspectedEdgeId, direction, onInspectEdge, focusRequest, onFocusRequestHandled, onSelect }, ref) {
     const { t, i18n } = useTranslation("lineage");
+    const { theme } = useAppearance();
+    const verticalLayout = useVerticalLayout();
     const language = i18n.resolvedLanguage;
     const viewerRef = React.useRef<LineageViewerCanvasHandle | null>(null);
     const [viewer, setViewer] = React.useState<LineageViewerElement | null>(null);
@@ -133,35 +152,60 @@ export const LineageCanvas = React.forwardRef<
         () => getRootNeighborhoodNodeIds(graph),
         [graph],
     );
+    const appearance = React.useMemo(
+        () => lineageTheme(graph, theme, t, comparison),
+        [graph, theme, t, comparison],
+    );
+    const legend = React.useMemo(
+        () => comparison || verticalLayout ? [] : lineageLegend(graph, theme, t),
+        [comparison, verticalLayout, graph, theme, t],
+    );
+    // The portal preselects the root. Leave the wires in their domain colors
+    // until an explicit inspection or trace asks for a highlighted path.
+    const highlightMode = !detailOpen && selectedNodeId === graph.rootId ? "none" : direction;
     const viewerOptions = React.useMemo<LineageViewerOptions>(
         () => ({
+            ...appearance,
             direction: verticalLayout ? "TB" : "LR",
-            // Explicitly restore the Viewer 1.4 gaps when returning to the horizontal layout.
-            layerGap: verticalLayout ? 22 : 72,
-            nodeGap: verticalLayout ? 110 : 32,
+            layerGap: verticalLayout ? 26 : mode === "detail" ? 48 : 72,
+            nodeGap: verticalLayout ? 22 : 42,
             fitOnLoad: true,
             semanticZoom: true,
             flowAnimationStyle: "flight",
             flowAnimation: "off",
-            nodeWidth: 260,
-            nodeHeight: 72,
-            highlightMode: direction,
+            nodeWidth: verticalLayout ? 208 : 224,
+            nodeHeight: verticalLayout ? 84 : 94,
+            highlightMode,
             showSelfLoops: true,
             validationMode: "strict",
         }),
-        [direction, verticalLayout],
+        [appearance, highlightMode, mode, verticalLayout],
     );
 
-    // For tall job diagrams, start with the root's immediate context when the
-    // overview is too small to read. Never refit on resize, selection or zoom.
+    // Long job chains can shrink beyond readability in either direction.
+    // Only refit on a new graph or direction change, never on zoom or split.
     React.useEffect(() => {
-        if (!verticalLayout) return;
+        if (mode !== "detail" || !rootNodeIds.length || rootNodeIds.length === graph.nodes.length) return;
         const viewer = viewerRef.current?.getElement();
         const scale = viewer?.getViewportTransform()?.scale;
-        if (viewer && scale && scale < 0.65) {
-            viewer.fitNodes(rootNodeIds, ROOT_NEIGHBORHOOD_FIT_OPTIONS);
+        if (!viewer || !scale || scale >= 0.65) return;
+
+        // A table's immediate neighbors can all be jobs. Include their inputs
+        // and outputs when two hops still fit at a readable desktop scale.
+        if (!verticalLayout) {
+            const adjacent = new Set(rootNodeIds);
+            const context = new Set(adjacent);
+            for (const { sourceId, targetId } of graph.edges) {
+                if (adjacent.has(sourceId)) context.add(targetId);
+                if (adjacent.has(targetId)) context.add(sourceId);
+            }
+            if (context.size > adjacent.size) {
+                viewer.fitNodes([...context], SELECTION_FIT_OPTIONS);
+                if ((viewer.getViewportTransform()?.scale ?? 0) >= 0.75) return;
+            }
         }
-    }, [verticalLayout, rootNodeIds]);
+        viewer.fitNodes(rootNodeIds, ROOT_NEIGHBORHOOD_FIT_OPTIONS);
+    }, [mode, verticalLayout, rootNodeIds, graph]);
 
     React.useEffect(() => {
         if (inspectedEdgeId !== null) {
@@ -172,9 +216,8 @@ export const LineageCanvas = React.forwardRef<
         viewerRef.current?.inspectEdgeById(null);
         if (!selectedNodeId || !graph.nodes.some((node) => node.id === selectedNodeId)) return;
         viewerRef.current?.selectNode(selectedNodeId);
-        // The vertical neighborhood is wider than the split view. Keep its
-        // selected node visible without changing the user's zoom.
-        if (verticalLayout && detailOpen) viewerRef.current?.focusNode(selectedNodeId);
+        // Keep the selected asset visible in split view without changing zoom.
+        if (detailOpen) viewerRef.current?.focusNode(selectedNodeId);
     }, [graph.nodes, selectedNodeId, inspectedEdgeId, viewerGraph, verticalLayout, detailOpen]);
 
     React.useEffect(() => {
@@ -207,69 +250,56 @@ export const LineageCanvas = React.forwardRef<
         [rootNodeIds],
     );
 
+    const cameraTools = <>
+        <button type="button" className="lineage-view-tool"
+            onClick={() => viewerRef.current?.zoomBy(1 / 1.2)}
+            aria-label={t("zoomOut")} title={t("zoomOut")}>
+            <Minus aria-hidden />
+        </button>
+        <button type="button" className="lineage-view-tool"
+            onClick={() => viewerRef.current?.zoomBy(1.2)}
+            aria-label={t("zoomIn")} title={t("zoomIn")}>
+            <Plus aria-hidden />
+        </button>
+        {viewer && <SelectionFocus viewer={viewer} compact={!verticalLayout}
+            selected={finder && !inspectedEdgeId ? selectedNodeId : null} />}
+        <button type="button" className="lineage-view-tool"
+            onClick={() => viewerRef.current?.fitNodes(rootNodeIds, ROOT_NEIGHBORHOOD_FIT_OPTIONS)}
+            aria-label={t("focusRoot")} title={t("focusRoot")}>
+            {verticalLayout ? t("locate") : <TreeStructure aria-hidden />}
+        </button>
+        <button type="button" className="lineage-view-tool"
+            onClick={() => viewerRef.current?.fitView()}
+            aria-label={t("fitAll")} title={t("fitAll")}>
+            {verticalLayout ? t("fit") : <CornersOut aria-hidden />}
+        </button>
+    </>;
+
+    const tools = (
+        <div className="lineage-view-tools" role="group" aria-label={t("tools")}>
+            {finder}
+            {verticalLayout && cameraTools}
+            {available && viewer && traceable && <Button size="sm" className="lineage-view-tool"
+                disabled={!selection || !graph.edges.some(edge =>
+                    (direction !== "upstream" && edge.sourceId === selection) ||
+                    (direction !== "downstream" && edge.targetId === selection))}
+                onClick={() => {
+                    if (flow === "playing") viewer.stopFlowAnimation();
+                    else if (viewer.options.flowAnimation === "selection") viewer.replayFlowAnimation();
+                    else viewer.setOptions({ flowAnimation: "selection", highlightMode: direction });
+                }}>
+                {flow === "playing" ? <Stop aria-hidden /> : <Play aria-hidden />}
+                {t(flow === "playing" ? "v2.stop" : flow === "idle" ? "v2.play" : "v2.replay")}
+            </Button>}
+            {available && viewer && <LineageImageMenu key={JSON.stringify([graph.rootId, mode, direction, truncated])}
+                viewer={viewer} asset={graph.rootId || graph.nodes[0]!.id} mode={mode} truncated={truncated} />}
+            {available && traceable && flow.startsWith("static-") && <span role="status">{t("v2.static")}</span>}
+        </div>
+    );
+
     return (
         <div className={verticalLayout ? "lineage-canvas-shell lineage-canvas-vertical" : "lineage-canvas-shell"}>
-            <div
-                className="lineage-view-tools"
-                role="group"
-                aria-label={t("tools")}
-            >
-                {finder}
-                <button
-                    type="button"
-                    className="lineage-view-tool"
-                    onClick={() => viewerRef.current?.zoomBy(1 / 1.2)}
-                    aria-label={t("zoomOut")}
-                    title={t("zoomOut")}
-                >
-                    −
-                </button>
-                <button
-                    type="button"
-                    className="lineage-view-tool"
-                    onClick={() => viewerRef.current?.zoomBy(1.2)}
-                    aria-label={t("zoomIn")}
-                    title={t("zoomIn")}
-                >
-                    +
-                </button>
-                {finder && viewer && <SelectionFocus viewer={viewer} selected={inspectedEdgeId ? null : selectedNodeId} />}
-                <button
-                    type="button"
-                    className="lineage-view-tool"
-                    onClick={() =>
-                        viewerRef.current?.fitNodes(
-                            rootNodeIds,
-                            ROOT_NEIGHBORHOOD_FIT_OPTIONS,
-                        )
-                    }
-                    aria-label={t("focusRoot")}
-                    title={t("focusRoot")}
-                >
-                    {t("locate")}
-                </button>
-                <button
-                    type="button"
-                    className="lineage-view-tool"
-                    onClick={() => viewerRef.current?.fitView()}
-                    aria-label={t("fitAll")}
-                    title={t("fitAll")}
-                >
-                    {t("fit")}
-                </button>
-                {available && viewer && traceable && <Button size="sm" className="lineage-view-tool"
-                    disabled={!selection || !graph.edges.some(edge =>
-                        (direction !== "upstream" && edge.sourceId === selection) ||
-                        (direction !== "downstream" && edge.targetId === selection))}
-                    onClick={() => {
-                        if (flow === "playing") viewer.stopFlowAnimation();
-                        else if (viewer.options.flowAnimation === "selection") viewer.replayFlowAnimation();
-                        else viewer.setOptions({ flowAnimation: "selection" });
-                    }}>{t(flow === "playing" ? "v2.stop" : flow === "idle" ? "v2.play" : "v2.replay")}</Button>}
-                {available && viewer && <LineageImageMenu key={JSON.stringify([graph.rootId, mode, direction, truncated])}
-                    viewer={viewer} asset={graph.rootId || graph.nodes[0]!.id} mode={mode} truncated={truncated} />}
-                {available && traceable && flow.startsWith("static-") && <span role="status">{t("v2.static")}</span>}
-            </div>
+            {renderToolbar ? renderToolbar(tools) : tools}
             <div className="lineage-surface">
                 <LineageViewerCanvas
                     ref={viewerRef}
@@ -285,7 +315,18 @@ export const LineageCanvas = React.forwardRef<
                     }}
                     onNodeSelect={({ nodeId }) => onSelect(nodeId)}
                 />
-                {available && viewer && <LineageMiniMap viewer={viewer} />}
+                <div className="lineage-canvas-footer">
+                    {!verticalLayout && <div className="lineage-camera-tools" role="group" aria-label={t("tools")}>
+                        {cameraTools}
+                    </div>}
+                    {legend.length > 1 && <div className="lineage-kind-legend">
+                        {legend.map(item => <span key={item.kind}>
+                            <i style={{ borderColor: item.color }} data-kind={item.kind} />
+                            {item.label}
+                        </span>)}
+                    </div>}
+                    {available && viewer && <LineageMiniMap viewer={viewer} jobDetail={mode === "detail"} />}
+                </div>
             </div>
         </div>
     );
