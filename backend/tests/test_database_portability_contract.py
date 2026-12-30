@@ -9,6 +9,7 @@ PORTABLE_CORE_SERVICES = (
     "assets_service.py",
     "api_asset_service.py",
     "field_mapping_service.py",
+    "field_mapping_queries.py",
     "governance_todo_catalog.py",
     "governance_todos.py",
     "indicator_service.py",

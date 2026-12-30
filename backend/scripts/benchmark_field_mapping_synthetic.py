@@ -166,7 +166,7 @@ def create_database(
 
 
 def query_plan(statement, engine) -> list[str]:
-    compiled = statement.compile(dialect=sqlite.dialect())
+    compiled = statement.compile(dialect=sqlite.dialect(), compile_kwargs={"render_postcompile": True})
     sql = str(compiled).replace("__app__.", "dwp.")
     params = tuple(compiled.params[name] for name in compiled.positiontup)
     with engine.connect() as connection:

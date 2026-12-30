@@ -619,7 +619,9 @@ Base Path: `/api/field-mappings`
 
 #### FieldMappingStats
 
-`sourceTableCount` counts persisted table-mapping entities, not unique `(sourceSystemId, srcTable)` pairs.
+`sourceTableCount` 按持久化的 `tablePk` 计数。同一系统的同名来源表可以有多条独立映射。统计和列表可单独请求。统计覆盖所有匹配的有效字段，以及至少有一个匹配字段的有效表和上游系统。没有公共数据源关联的映射仍可通过上游系统访问。
+
+关键字命中表名或系统等上层属性时，该表所有满足其他条件的字段都计入。仅命中部分字段时，表行中的字段数、已映射数和空注释数也只统计这些字段。`loadMode` 按原值精确匹配，大小写或尾空格不同的旧码值不会计为配置完整。
 
 ```json
 {
@@ -670,7 +672,7 @@ Base Path: `/api/field-mappings`
 下列参数由 `stats`、`fields`、`tables` 共用：
 
 - `keyword`：全局关键字
-- `sourceSystemId`：规范的上游系统主键筛选，值为 `p_upstream_system.system_pk`；“全部”不发送该参数
+- `sourceSystemId` 为规范的上游系统主键筛选，对应 `p_upstream_system.system_pk`。选择“全部”时省略该参数。兼容拼写为 `source_system_id`
 - `upstreamSystemId`：兼容别名，内部同样按上游系统主键（或既有唯一技术标识）解析
 - `srcSystem`：deprecated 的展示名称筛选，仅按名称匹配，不承担唯一系统身份；同名系统会同时返回
 - `dataSourceId`：deprecated 的公共数据源兼容筛选，不会被当作上游系统主键
@@ -679,12 +681,19 @@ Base Path: `/api/field-mappings`
 - `emptyComment`：`yes` / `no`
 - `targetTable`：目标表名，模糊匹配
 - `targetField`：目标字段名，模糊匹配
-- `tablePk`：字段所属表映射的持久化主键，用于精确定位一条表映射及其字段
+- `tablePk` 为字段所属表映射的持久化主键，用于精确定位一条表映射及其字段
 
-`GET /api/field-mappings/fields` 额外支持：
+依次取 `sourceSystemId`、`source_system_id`、`upstreamSystemId` 中首个非空白值。旧链接携带的非数字系统技术标识仍可查询。三者均为空白或缺省时才使用 `dataSourceId`。`tablePk` 与上述范围取交集。数字键支持十进制 0 到 9223372036854775807。非法表号、非法数据源号或超出范围的数字键返回空集合，导出仅返回表头。请以原始十进制编号构造查询，避免大整数舍入。
 
-- `page`：页码，默认 `1`
-- `pageSize` / `limit`：每页条数，默认 `20`
+`GET /api/field-mappings/fields` 和 `GET /api/field-mappings/tables` 均支持以下分页参数。
+
+- `page` 从 `1` 开始，默认 `1`。越界时返回空 `items` 及匹配范围的精确 `total`。
+- `pageSize` 默认为 `50`，上限为 `200`。字段列表也接受原有的 `limit` 参数，二者同时提供时优先使用 `pageSize`。
+
+表列表按上游系统名称、简称、系统主键、来源表名、目标表名和 `tablePk` 稳定排序。每次表列表请求在同一条 SQL 中取得总数和本页聚合。两次独立的 HTTP 请求之间如有写入，统计和列表都能看到各自查询时已提交的数据。
+
+`GET /api/field-mappings/fields` 还支持以下排序参数。
+
 - `sortKey`：排序字段，允许 `srcSystem` / `srcTable` / `srcField` / `srcType` / `srcComment` / `targetTable` / `targetField` / `mappingRule`
 - `sortDirection`：`asc` / `desc`
 
