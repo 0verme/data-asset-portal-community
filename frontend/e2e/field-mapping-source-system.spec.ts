@@ -195,6 +195,8 @@ test("source-system navigator searches on the server and filters table/field que
   expect(requests.sourceSystems).toHaveLength(1);
   expect(requests.sourceSystems[0]?.searchParams.get("view")).toBe("options");
   expect(requests.sourceSystems[0]?.searchParams.get("pageSize")).toBe("20");
+  const advance = page.getByRole("button", { name: "下一页源系统" });
+  await expect(advance).toBeInViewport({ ratio: 0.99 });
   const listMetrics = await systemList.evaluate((element) => ({
     clientHeight: element.clientHeight,
     scrollHeight: element.scrollHeight,
@@ -213,7 +215,7 @@ test("source-system navigator searches on the server and filters table/field que
 
   const tableRequestCount = requests.tables.length;
   const fieldRequestCount = requests.fields.length;
-  await page.getByRole("button", { name: "下一页源系统" }).click();
+  await advance.click();
   await expect(systemList.locator(".mapping-system-code")).toHaveCount(16);
   expect(requests.sourceSystems.at(-1)?.searchParams.get("page")).toBe("2");
   await search.fill(longSystemName.slice(0, 10));
@@ -336,6 +338,7 @@ test("source-system navigator searches on the server and filters table/field que
   await expect.poll(() => mobileSidebar.evaluate((element) => document.activeElement === element)).toBe(true);
   await mobileSidebar.locator(".sidebar-content").evaluate((element) => { element.scrollTop = 0; });
   await expect(page.getByRole("navigation", { name: "源系统列表" })).toBeVisible();
+  await expect(advance).toBeInViewport({ ratio: 0.99 });
   await expect(search).toBeVisible();
   const sidebarBounds = await mobileSidebar.evaluate((element) => {
     const rect = element.getBoundingClientRect();

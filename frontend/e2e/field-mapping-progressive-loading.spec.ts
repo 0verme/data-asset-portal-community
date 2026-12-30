@@ -263,6 +263,7 @@ test("source options failure stays visible and can be retried independently", as
   await page.goto("/field-mapping");
   await expect(page.getByText("源系统清单加载失败", { exact: true })).toBeVisible();
   await page.locator(".mapping-system-retry").click();
+  await expect(page.getByText("暂无可用源系统", { exact: true })).toBeVisible();
   await expect(page.getByText("源系统清单加载失败", { exact: true })).toHaveCount(0);
   expect(attempts).toBe(2);
 });
