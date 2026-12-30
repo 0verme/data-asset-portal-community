@@ -20,11 +20,14 @@ from ...contracts import (
     FieldMappingImportResponse,
     FieldMappingListResponse,
     FieldMappingTableListResponse,
+    ItemsResponse,
+    MappingSourceOption,
     MappingStats,
     SourceSystemListResponse,
     validate_contract,
 )
 from ...services.field_mapping_service import FieldMappingDataSourceError
+from ...services.portal_service import PortalService
 from ..dependencies import (
     catalog_export_profile,
     check_catalog_export,
@@ -116,10 +119,8 @@ def _register_field_mapping_routes(app: FastAPI, service: Any) -> None:
             value, profile=profile_for_request(context, authorization)
         )
 
-    def project_mapping_stats_for_request(
-        value: Any, context: RequestContext, authorization: Any
-    ) -> Any:
-        projected = project_for_request(value, context, authorization)
+    def project_mapping_stats_for_request(value: Any, profile: Any) -> Any:
+        projected = project_public_catalog_value(value, profile=profile)
         # Owner-approved endpoint-scoped contract: keep fieldCount globally hidden,
         # but return this aggregate on the existing field-mapping stats endpoint.
         if (
@@ -222,11 +223,28 @@ def _register_field_mapping_routes(app: FastAPI, service: Any) -> None:
 
     @router.get("/source-systems", response_model=None)
     def get_source_systems(
+        view: str | None = Query(default=None),
+        keyword: str | None = Query(default=None),
+        page: str | None = Query(default=None),
+        page_size: str | None = Query(default=None, alias="pageSize"),
+        source_id: str | None = Query(default=None, alias="sourceSystemId"),
+        source_id_snake: str | None = Query(default=None, alias="source_system_id"),
+        upstream_id: str | None = Query(default=None, alias="upstreamSystemId"),
         current_service: Any = Depends(get_service),
         context: RequestContext = Depends(get_request_context),
         authorization: Any = Depends(get_authorization_service),
     ):
         try:
+            if view == "options":
+                profile = profile_for_request(context, authorization)
+                params = {
+                    "keyword": keyword, "page": page, "pageSize": page_size,
+                    "sourceSystemId": source_id, "source_system_id": source_id_snake,
+                    "upstreamSystemId": upstream_id,
+                }
+                result = current_service.get_source_options(params, profile=profile)
+                payload = project_public_catalog_value(result, profile=profile)
+                return JSONResponse(content=validate_contract(payload, ItemsResponse[MappingSourceOption]))
             items = current_service.get_source_systems()
         except FieldMappingDataSourceError as error:
             return _service_error_response(error, 500)
@@ -237,6 +255,7 @@ def _register_field_mapping_routes(app: FastAPI, service: Any) -> None:
 
     @router.get("/stats", response_model=None)
     def get_mapping_stats(
+        include_readiness: str | None = Query(default=None, alias="includeReadiness"),
         params: dict[str, str | None] = Depends(mapping_query_parameters),
         current_service: Any = Depends(get_service),
         context: RequestContext = Depends(get_request_context),
@@ -246,10 +265,19 @@ def _register_field_mapping_routes(app: FastAPI, service: Any) -> None:
             data = current_service.get_stats(params)
         except FieldMappingDataSourceError as error:
             return _service_error_response(error, 500)
-        data = project_mapping_stats_for_request(data, context, authorization)
-        return JSONResponse(
-            content=validate_contract({"data": data}, DataEnvelope[MappingStats])
-        )
+        profile = profile_for_request(context, authorization)
+        payload = {"data": project_mapping_stats_for_request(data, profile)}
+        if include_readiness == "1" and not any(
+            (value or "").strip() for key, value in params.items()
+            if key not in {"page", "pageSize", "sortKey", "sortDirection"}
+        ):
+            # Same predicate and snapshot as global readiness. Filtered counts
+            # and the rounded integer coverage must never feed the sidebar.
+            readiness = PortalService.readiness_from_counts(
+                "mapping", data["mappedFieldCount"], data["fieldCount"], 0,
+            )
+            payload["readiness"] = project_public_catalog_value(readiness, profile=profile)
+        return JSONResponse(content=validate_contract(payload, DataEnvelope[MappingStats]))
 
     @router.get("/export", response_model=None)
     def export_field_mappings(

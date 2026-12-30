@@ -4,7 +4,9 @@ from dataclasses import dataclass
 
 from sqlalchemy import BigInteger, and_, case, distinct, false, func, literal, or_, select, true
 
+from ..db.catalog_labels import TrimBrowserLabel, public_catalog_label
 from ..db.code_ownership import ExactCode
+from ..db.field_labels import FieldSearchText
 from ..db.tables import data_source, mapping_field, mapping_table, upstream_system
 from ..utils.catalog_id import decimal_catalog_id
 from ..utils.like_utils import LIKE_ESCAPE_CHAR, escape_like_keyword
@@ -17,12 +19,15 @@ _D = data_source.c
 _SUPPORTED_LOAD_MODES = ("full", "incr", "incr_zip", "full_zip")
 
 
-def active_tables():
+def active_tables(*, include_data_source=True):
     # The upstream system owns the mapping. A legacy catalog link is optional.
-    return mapping_table.join(
+    tables = mapping_table.join(
         upstream_system,
         and_(_T.upstream_system_id == _U.system_pk, _T.is_deleted == "N", _U.is_deleted == "N"),
-    ).outerjoin(data_source, _D.source_id == _T.data_source_id)
+    )
+    if include_data_source:
+        return tables.outerjoin(data_source, _D.source_id == _T.data_source_id)
+    return tables
 
 
 def active_mappings():
@@ -34,6 +39,16 @@ def active_mappings():
 def _identifier(column, raw):
     key = decimal_catalog_id(raw)
     return column == key if key is not None else false()
+
+
+def _upstream_filter(params):
+    # Old links can carry the technical system_id, including hyphens.
+    for key in ("sourceSystemId", "source_system_id", "upstreamSystemId"):
+        raw = params.get(key)
+        source = "" if raw is None else str(raw).strip()
+        if source:
+            return _identifier(_U.system_pk, source) if source.isdigit() else _U.system_id == source
+    return None
 
 
 def _like(column, pattern):
@@ -62,10 +77,9 @@ class MappingFilters:
 
         tables = []
         fields = []
-        source = value("sourceSystemId") or value("source_system_id") or value("upstreamSystemId")
-        if source:
-            # Old links can carry the technical system_id, including hyphens.
-            tables.append(_identifier(_U.system_pk, source) if source.isdigit() else _U.system_id == source)
+        source = _upstream_filter(params)
+        if source is not None:
+            tables.append(source)
         elif value("dataSourceId"):
             tables.append(_identifier(_D.source_id, value("dataSourceId")))
         if value("srcSystem"):
@@ -133,7 +147,7 @@ def mapping_stats(filters):
         headers = mapping_table
     else:
         counts = counts.where(*filters.active_fields())
-        headers = active_tables()
+        headers = active_tables(include_data_source=False)
     per_table = counts.group_by(_F.table_pk).subquery("per_table")
     configured = and_(
         _length(_T.target_layer_code) > 0,
@@ -170,6 +184,44 @@ def _matching_table_keys(filters):
 def _position(value):
     # Only the comparisons saturate. The response echoes the requested page.
     return literal(min(value, 2**63 - 1), BigInteger())
+
+
+def source_options_page(params, profile, size, offset):
+    """An upstream appears once if any live table has a live field."""
+    field_exists = select(1).where(
+        _F.table_pk == _T.table_pk, _F.is_deleted == "N",
+    ).correlate(mapping_table).exists()
+    table_exists = select(1).where(
+        _T.upstream_system_id == _U.system_pk, _T.is_deleted == "N", field_exists,
+    ).correlate(upstream_system).exists()
+    statement = select(
+        _U.system_pk, _U.system_name, _U.system_abbr, func.count().over().label("total"),
+    ).where(_U.is_deleted == "N", table_exists)
+    source = _upstream_filter(params)
+    if source is not None:
+        statement = statement.where(source)
+
+    keyword = (params.get("keyword") or "").strip(TrimBrowserLabel.spaces).lower()
+    if keyword:
+        # Match the visible name and abbreviation, including text spanning both.
+        def label(column):
+            return func.coalesce(TrimBrowserLabel(public_catalog_label(column, profile)), "")
+
+        display = label(_U.system_name) + " " + label(_U.system_abbr)
+        statement = statement.where(FieldSearchText(display, keyword).like(
+            f"%{escape_like_keyword(keyword)}%", escape=LIKE_ESCAPE_CHAR,
+        ))
+
+    order = (_U.system_name, _U.system_abbr, _U.system_pk)
+    if not offset:
+        return statement.order_by(*order).limit(size)
+    # Return just the first row for its exact count if the page is past the end.
+    ranked = statement.add_columns(func.row_number().over(order_by=order).label("pos")).subquery()
+    start = _position(offset)
+    return select(ranked).where(or_(
+        and_(ranked.c.pos > start, ranked.c.pos <= _position(offset + size)),
+        and_(ranked.c.pos == 1, ranked.c.total <= start),
+    )).order_by(ranked.c.pos).limit(size)
 
 
 def table_page(filters, order, size, offset):

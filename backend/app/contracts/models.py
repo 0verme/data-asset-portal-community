@@ -325,6 +325,13 @@ class AssetPageResponse(ItemsResponse[AssetItem]):
     pass
 
 
+class MappingSourceOption(ContractModel):
+    id: int
+    sourceSystemId: int
+    name: str
+    systemCode: str | None
+
+
 class SourceSystem(ContractModel):
     # ``id``/``sourceSystemId`` are programmatic identities only. The
     # frontend combines name and systemCode for the visible label.
