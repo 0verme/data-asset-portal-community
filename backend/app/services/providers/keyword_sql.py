@@ -169,8 +169,11 @@ class KeywordSQL:
             self.params.append(f"[^{TrimCatalogLabel.spaces}]")
             return f"REGEXP_LIKE(CONCAT({', '.join(values)}), ?)"
         self.params.append(TrimCatalogLabel.spaces)
-        trim = "TRIM" if self.dialect == "sqlite" else "BTRIM"
-        return f"LENGTH({trim}({' || '.join(values)}, ?)) > 0"
+        text = " || ".join(values)
+        if self.dialect == "sqlite":
+            # SQLite length(text) stops at NUL, unlike Python str.strip().
+            return f"TRIM({text}, ?) <> ''"
+        return f"LENGTH(BTRIM({text}, ?)) > 0"
 
     def _postgres_evidence(self, keys_by_pattern, select, limit):
         # A global window can force a complete hash join of the field

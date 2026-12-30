@@ -255,7 +255,7 @@ test("expanded totals and evidence use the full record union even when the previ
   ];
   try {
     DWM_TABLES.splice(0, DWM_TABLES.length, ...sources);
-    for (const limit of [1, 2, 5]) {
+    for (const limit of [1, 1.5, 2, 5]) {
       const result = buildMockSearchResult("库存", "asset", limit, ALL_MODULES);
       const group = assetGroup(result);
       assert.equal(result.total, 4);

@@ -743,7 +743,7 @@ export function buildMockSearchResult(
     return { query: '', scope, groups: [], total: 0 };
   }
 
-  const safeLimit = Math.min(Math.max(Number(limit) || DEFAULT_LIMIT, 1), 50);
+  const safeLimit = Math.trunc(Math.min(Math.max(Number(limit) || DEFAULT_LIMIT, 1), 50));
   const entities = (
     scope === SCOPE_ALL ? MOCK_ENTITIES : MOCK_ENTITIES.filter((entity) => entity.type === scope)
   ).filter((entity) => {
