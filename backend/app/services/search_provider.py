@@ -34,6 +34,7 @@ from ..db.facade import (
     _rollback_if_needed,
     connect_with_profile,
     fetch_all,
+    get_db_profile,
     resolve_db_profile_name,
 )
 from ..security.public_field_policy import (
@@ -43,7 +44,8 @@ from ..security.public_field_policy import (
 from ..settings import get_public_catalog_profile
 from .asset_field_match import asset_field_match_value
 from .providers import list_search_entities, module_scope_aliases
-from .search_synonyms import expand_search_query
+from .providers.keyword_sql import KeywordSQL
+from .search_synonyms import SearchExpansion, expand_search_query
 from .system_management_service import system_management_service
 
 
@@ -208,9 +210,6 @@ class KeywordSearchProvider(SearchProvider):
         )
         return f"%{escaped}%"
 
-    def _text_expr(self, expr):
-        return f"COALESCE(CAST({expr} AS TEXT), '')"
-
     @staticmethod
     def _matcher_column(expr):
         """Map a matcher expression to the row column it reads, if plain."""
@@ -219,19 +218,6 @@ class KeywordSearchProvider(SearchProvider):
             return ""
         token = text.split(".")[-1].strip().strip('"').strip("'").strip("`")
         return token if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", token) else ""
-
-    def _matchers_for(self, config, profile):
-        """Return matchers visible under the active public catalog profile.
-
-        Filtering here (before SQL is built) keeps searchable fields a subset
-        of publicly visible fields, so a hidden field cannot be used as a
-        search side channel or leak through matchedFields.
-        """
-        return [
-            matcher
-            for matcher in config["matchers"]
-            if public_field_class_visible(matcher.get("class"), profile)
-        ]
 
     def _hidden_columns_for(self, config, profile):
         """Row columns backing matchers that the profile hides."""
@@ -243,69 +229,6 @@ class KeywordSearchProvider(SearchProvider):
             if column:
                 hidden.add(column)
         return hidden
-
-    def _matcher_condition(self, matcher):
-        return f"LOWER({self._text_expr(matcher['expr'])}) LIKE ? ESCAPE ?"
-
-    def _field_match_spec(self, config):
-        """Optional child-table matcher (e.g. asset fields) declared by the entity."""
-        spec = config.get("field_match")
-        return spec if isinstance(spec, dict) else None
-
-    def _field_match_condition(self, spec):
-        """Correlated EXISTS clause: the parent row must not be duplicated."""
-        conditions = [self._matcher_condition(matcher) for matcher in spec["matchers"]]
-        inner = "(" + " OR ".join(conditions) + ")"
-        return (
-            f"EXISTS (SELECT 1 FROM {spec['table']} "
-            f"WHERE {spec['asset_ref']} AND {spec['active_where']} AND {inner})"
-        )
-
-    def _build_where(self, config, profile):
-        conditions = [
-            self._matcher_condition(matcher)
-            for matcher in self._matchers_for(config, profile)
-        ]
-        field_match = self._field_match_spec(config)
-        if field_match:
-            conditions.append(self._field_match_condition(field_match))
-        clause = "(" + " OR ".join(conditions) + ")"
-        if config.get("base_where"):
-            clause = f"{config['base_where']} AND {clause}"
-        return clause
-
-    def _build_match_select(self, config, profile):
-        label_cases = []
-        value_cases = []
-        for matcher in self._matchers_for(config, profile):
-            condition = self._matcher_condition(matcher)
-            label = matcher["label"].replace("'", "''")
-            label_cases.append(f"WHEN {condition} THEN '{label}'")
-            value_cases.append(f"WHEN {condition} THEN {self._text_expr(matcher['expr'])}")
-
-        return (
-            "CASE "
-            + " ".join(label_cases)
-            + " ELSE '' END AS matched_field_label, "
-            + "CASE "
-            + " ".join(value_cases)
-            + " ELSE '' END AS matched_field_value"
-        )
-
-    def _build_match_params(self, config, pattern, profile):
-        params = []
-        for _matcher in self._matchers_for(config, profile):
-            params.extend([pattern, self.LIKE_ESCAPE])
-        return params
-
-    def _build_where_params(self, config, pattern, profile):
-        """Parameters for ``_build_where`` in clause order (entity, then fields)."""
-        params = self._build_match_params(config, pattern, profile)
-        field_match = self._field_match_spec(config)
-        if field_match:
-            for _matcher in field_match["matchers"]:
-                params.extend([pattern, self.LIKE_ESCAPE])
-        return params
 
     def _normalize_limit(self, limit):
         try:
@@ -430,130 +353,96 @@ class KeywordSearchProvider(SearchProvider):
             LOGGER.exception("search unexpected failure for type=%s", config["type"])
             raise SearchDataSourceError("部分搜索模块暂时不可用，请重试。")
 
-    def _count_matches(self, conn, config, query, profile):
-        """Exact matched total for one entity (single COUNT, never per-row)."""
-        pattern = self._like_pattern(query)
-        count_sql = (
-            f"SELECT COUNT(*) AS matched_total FROM {config['from']} "
-            f"WHERE {self._build_where(config, profile)}"
-        )
-        rows = self._fetch_rows_with_conn(
-            conn,
-            count_sql,
-            params=self._build_where_params(config, pattern, profile),
-        )
-        if not rows:
-            return 0
-        return int(rows[0].get("matched_total") or 0)
-
     def _load_field_matches(
         self, conn, config, rows, pattern, profile=None, *, include_field_ids=False
     ):
-        """Batch matched child fields for the current page (one query, no N+1)."""
-        field_match = self._field_match_spec(config)
-        if not field_match or not rows:
+        """Fetch evidence only for this page and each parent's winning term."""
+        spec = config.get("field_match")
+        if not spec or not rows:
             return {}
-        row_key = field_match["row_key"]
-        keys = []
+        query = KeywordSQL(config, profile, self.LIKE_ESCAPE)
+        if not query.fields:
+            return {}
+        keys_by_pattern = {}
         for row in rows:
-            value = row.get(row_key)
-            if value is None or value in keys:
-                continue
-            keys.append(value)
-        if not keys:
+            key = row.get(spec["row_key"])
+            if key is not None:
+                selected = row.get("evidence_pattern", pattern)
+                keys_by_pattern.setdefault(selected, []).append(key)
+        if not keys_by_pattern:
             return {}
 
-        conditions = [self._matcher_condition(matcher) for matcher in field_match["matchers"]]
-        inner = "(" + " OR ".join(conditions) + ")"
-        placeholders = ", ".join("?" for _ in keys)
-        select_columns = ", ".join(field_match["display"])
-        field_id_select = (
-            f", {field_match['field_id']} AS matched_field_id"
-            if include_field_ids and field_match.get("field_id")
-            else ""
+        dialect = get_db_profile(self._profile())["type"] if spec.get("require_display") else None
+        sql, params = query.evidence(
+            keys_by_pattern, include_field_ids=include_field_ids, dialect=dialect
         )
-        sql = (
-            f"SELECT {field_match['field_key']}{field_id_select}, {select_columns} "
-            f"FROM {field_match['table']} "
-            f"WHERE {field_match['active_where']} "
-            f"AND {field_match['field_key']} IN ({placeholders}) "
-            f"AND {inner} "
-            f"ORDER BY {field_match['order']}"
-        )
-        params = list(keys) + self._build_match_params(field_match, pattern, profile)
         matches = {}
-        max_fields = int(field_match.get("max_fields") or 1)
         for row in self._fetch_rows_with_conn(conn, sql, params=params):
-            key = row.get(row_key)
-            bucket = matches.setdefault(key, [])
-            if len(bucket) >= max_fields:
-                continue
             value = asset_field_match_value(row)
             if not value:
                 continue
-            matched_field = {"label": field_match["label"], "value": value}
-            if include_field_ids and field_match.get("field_id"):
-                matched_field["fieldId"] = row.get("matched_field_id")
-            bucket.append(matched_field)
+            field = {"label": spec["label"], "value": value}
+            if include_field_ids and spec.get("field_id"):
+                field["fieldId"] = row.get("matched_field_id")
+            matches.setdefault(row[spec["row_key"]], []).append(field)
         return matches
 
     def _search_one(self, conn, config, query, limit, profile=None, *, include_field_ids=False):
         started_at = time.perf_counter()
-        pattern = self._like_pattern(query)
-        where = self._build_where(config, profile)
-        where_params = self._build_where_params(config, pattern, profile)
-        match_select = self._build_match_select(config, profile)
-        match_params = self._build_match_params(config, pattern, profile)
-        list_sql = (
-            "SELECT * FROM ("
-            f"SELECT {config['select']}, {match_select} "
-            f"FROM {config['from']} "
-            f"WHERE {where} "
-            f"ORDER BY {config['order']}"
-            ") matched "
-            "LIMIT ?"
-        )
         page_limit = min(SEARCH_MAX_LIMIT, max(1, int(limit or SEARCH_MODULE_LIMIT)))
-        list_params = match_params + match_params + where_params + [page_limit]
-        rows = self._fetch_rows_with_conn(conn, list_sql, params=list_params)
-        total_matches = self._count_matches(conn, config, query, profile)
-        field_match = self._field_match_spec(config)
+        expansion = query if isinstance(query, SearchExpansion) else None
+        terms = expansion.terms if expansion else (query,)
+        patterns = [self._like_pattern(term) for term in terms]
+        builder = KeywordSQL(config, profile, self.LIKE_ESCAPE)
+        if expansion:
+            sql, params = builder.expanded_page(patterns, page_limit)
+        else:
+            group_key = config.get("postgres_page_group")
+            if group_key and get_db_profile(self._profile())["type"] != "postgres":
+                group_key = None
+            sql, params = builder.page(patterns[0], page_limit, group_key=group_key)
+        rows = self._fetch_rows_with_conn(conn, sql, params=params)
+        # The search endpoint always requests the first page with a positive
+        # limit. An empty page therefore proves an exact zero.
+        total = int(rows[0]["matched_total"]) if rows else 0
+        for row in rows:
+            index = next(i for i in range(len(terms)) if row[f"hit_{i}"]) if expansion else 0
+            row["evidence_pattern"] = patterns[index]
+            hit = int(row[f"hit_{index}"])
+            row["matched_field_label"] = builder.columns[hit - 1]["label"] if hit > 0 else ""
+            if hit <= 0:
+                # A later term may match a parent value after a field-only hit.
+                row["matched_field_value"] = ""
+            if expansion:
+                row["expansion_term"] = terms[index]
+
         field_matches = self._load_field_matches(
-            conn, config, rows, pattern, profile,
-            include_field_ids=include_field_ids,
+            conn, config, rows, patterns[0], profile, include_field_ids=include_field_ids,
         )
-        row_key = field_match["row_key"] if field_match else None
-        items = [
-            self._map_item(
-                config,
-                row,
-                field_matches.get(row.get(row_key)) if row_key else None,
-                profile=profile,
-            )
-            for row in rows
-        ]
-        # ``count`` is the matched total, so ``hasMore`` only reports whether the
-        # current page is truncated instead of re-probing with an extra row.
-        has_more = total_matches > len(items)
-        elapsed_ms = round((time.perf_counter() - started_at) * 1000, 2)
+        row_key = builder.child["row_key"] if builder.child else None
+        items = []
+        for row in rows:
+            evidence = field_matches.get(row[row_key]) if row_key else None
+            item = self._map_item(config, row, evidence, profile=profile)
+            if expansion:
+                item["matchedFields"].insert(0, {
+                    "label": expansion.label,
+                    "value": f"{expansion.original} → {row['expansion_term']}",
+                })
+            items.append(item)
+
+        has_more = total > len(items)
         LOGGER.info(
             "search module timing type=%s elapsed_ms=%s limit=%s returned=%s matched_total=%s has_more=%s",
-            config["type"],
-            elapsed_ms,
-            page_limit,
-            len(items),
-            total_matches,
-            has_more,
+            config["type"], round((time.perf_counter() - started_at) * 1000, 2),
+            page_limit, len(items), total, has_more,
         )
-
-        return {
-            "type": config["type"],
-            "label": config["label"],
-            "module": config["module"],
-            "count": total_matches,
-            "hasMore": has_more,
-            "items": items,
-        }
+        result = {**self._empty_group(config), "count": total, "hasMore": has_more, "items": items}
+        if expansion:
+            result["used_terms"] = [
+                term for i, term in enumerate(terms) if rows and rows[0][f"used_{i}"]
+            ]
+        return result
 
     def _run_keyword_search(
         self,
@@ -593,89 +482,6 @@ class KeywordSearchProvider(SearchProvider):
                 connection_state, has_more_groups=index + 1 < len(configs)
             )
         return groups, failed_groups
-
-    def _run_expanded_search(
-        self,
-        connection_state,
-        configs,
-        expansion,
-        normalized_limit,
-        selected_profile,
-        *,
-        include_field_ids=False,
-    ):
-        merged_by_type = {
-            config["type"]: {
-                "type": config["type"],
-                "label": config["label"],
-                "module": config["module"],
-                "items": [],
-                "seen_ids": set(),
-                "count": 0,
-                "hasMore": False,
-            }
-            for config in configs
-        }
-        used_terms: list[str] = []
-
-        for term in expansion.terms:
-            term_groups, _failed = self._run_keyword_search(
-                connection_state,
-                configs,
-                term,
-                normalized_limit,
-                selected_profile,
-                include_field_ids=include_field_ids,
-            )
-            term_hit = False
-            for group in term_groups:
-                if group["count"] <= 0:
-                    continue
-                term_hit = True
-                bucket = merged_by_type[group["type"]]
-                added_here = 0
-                for item in group["items"]:
-                    item_key = (item.get("type"), item.get("id"))
-                    if item_key in bucket["seen_ids"]:
-                        continue
-                    bucket["seen_ids"].add(item_key)
-                    added_here += 1
-                    existing_matches = list(item.get("matchedFields") or [])
-                    expansion_badge = {
-                        "label": expansion.label,
-                        "value": f"{expansion.original} → {term}",
-                    }
-                    annotated = {
-                        **item,
-                        "matchedFields": [expansion_badge, *existing_matches],
-                    }
-                    if len(bucket["items"]) < normalized_limit:
-                        bucket["items"].append(annotated)
-                    else:
-                        bucket["hasMore"] = True
-                if group.get("hasMore"):
-                    bucket["hasMore"] = True
-                bucket["count"] = max(
-                    len(bucket["seen_ids"]),
-                    bucket["count"] + max(0, group["count"] - len(group["items"])),
-                )
-            if term_hit and term not in used_terms:
-                used_terms.append(term)
-
-        groups = []
-        for config in configs:
-            bucket = merged_by_type[config["type"]]
-            groups.append(
-                {
-                    "type": bucket["type"],
-                    "label": bucket["label"],
-                    "module": bucket["module"],
-                    "count": bucket["count"],
-                    "hasMore": bucket["hasMore"] or bucket["count"] > len(bucket["items"]),
-                    "items": bucket["items"],
-                }
-            )
-        return groups, used_terms
 
     def search(
         self,
@@ -717,7 +523,11 @@ class KeywordSearchProvider(SearchProvider):
             if expand_terms and exact_total == 0 and not failed_groups:
                 expansion = expand_search_query(keyword)
                 if expansion is not None:
-                    expanded_groups, used_terms = self._run_expanded_search(
+                    if connection_state.connection is None:
+                        # Rollback after the last exact group discarded the
+                        # connection. Open another only if expansion is needed.
+                        connection_state.connection = self._open_connection()
+                    groups, failed_groups = self._run_keyword_search(
                         connection_state,
                         configs,
                         expansion,
@@ -725,10 +535,12 @@ class KeywordSearchProvider(SearchProvider):
                         selected_profile,
                         include_field_ids=include_field_ids,
                     )
-                    if sum(group["count"] for group in expanded_groups) > 0:
-                        groups = expanded_groups
+                    if not groups and failed_groups:
+                        raise SearchDataSourceError("搜索模块暂时不可用，请稍后重试。")
+                    used = {term for group in groups for term in group.pop("used_terms")}
+                    if used:
                         expanded_from = expansion.original
-                        expanded_terms = used_terms
+                        expanded_terms = [term for term in expansion.terms if term in used]
 
         if normalized_scope == SCOPE_ALL:
             groups = [group for group in groups if group["count"] > 0]

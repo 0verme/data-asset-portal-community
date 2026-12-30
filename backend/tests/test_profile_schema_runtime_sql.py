@@ -203,6 +203,7 @@ CREATE TABLE dwp.p_asset_table (
 );
 CREATE TABLE dwp.p_asset_domain (domain_code TEXT, domain_name TEXT);
 CREATE TABLE dwp.p_asset_field (
+    field_id INTEGER PRIMARY KEY,
     asset_id INTEGER,
     field_order INTEGER,
     field_name TEXT,
