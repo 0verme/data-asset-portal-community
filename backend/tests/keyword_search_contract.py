@@ -3,11 +3,13 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
-from sqlalchemy import insert, update
+from sqlalchemy import BigInteger, insert, literal, update
 
 from backend.app.db.core import execute_statements_core, next_pk
 from backend.app.db.facade import database_transaction
-from backend.app.db.tables import asset_field, indicator_source
+from backend.app.db.tables import (
+    asset_field, data_source, indicator_item, indicator_source, mapping_field, report_asset,
+)
 from backend.app.services.search_provider import KeywordSearchProvider, SearchDataSourceError
 from backend.app.services.search_synonyms import SearchExpansion
 
@@ -320,3 +322,87 @@ class KeywordSearchContract:
         internal, _ = self._keyword(query, "indicator", terms=terms, profile="internal")
         self.assertEqual(internal["total"], 7)
         self.assertEqual(internal["expandedTerms"], list(terms))
+
+    def test_keyword_search_projected_indicator_counts_and_source_evidence(self):
+        secret = self.prefix + "hidden"
+        host = self.prefix + "local"
+        visible = self.prefix + "visible"
+        query = self.prefix + "unknown"
+        with database_transaction():
+            execute_statements_core(self.profile, [
+                update(indicator_item).where(indicator_item.c.indicator_pk == self.indicator_ids[0])
+                .values(meaning_desc=f"path={secret}"),
+                update(asset_field).where(asset_field.c.field_id == self.field_ids[0])
+                .values(field_desc=f"host={host} user={secret} {visible}"),
+            ])
+        for profile, hidden in (("strict", (secret, host)), ("internal", (secret,))):
+            for term in hidden:
+                with self.subTest(profile=profile, term=term):
+                    result, reads = self._keyword(term, "indicator", profile=profile)
+                    self.assertEqual((result["total"], reads), (0, [0]))
+            # A hidden source cannot win an earlier slot, displace the
+            # parent match, or appear as an off-page expansion hit.
+            terms = (self.indicator_codes[2], visible)
+            result, reads = self._keyword(
+                query, "indicator", 2, terms=hidden + terms, profile=profile, include_field_ids=True,
+            )
+            self.assertEqual((result["total"], reads), (7, [0, 2, 1]))
+            self.assertEqual(result["expandedTerms"], list(terms))
+            first, second = result["groups"][0]["items"]
+            self.assertEqual([first["id"], second["id"]], [self.indicator_codes[2], self.indicator_codes[0]])
+            self.assertEqual(second["matchedFields"][1]["fieldId"], self.field_ids[0])
+            self.assertNotIn(secret, str(result))
+        internal, reads = self._keyword(host, "indicator", 2, profile="internal")
+        self.assertEqual((internal["total"], reads), (7, [2, 2]))
+
+    def test_keyword_search_projected_free_text_with_nested_and_long_values(self):
+        hidden = self.prefix + "password_value"
+        shown = self.prefix + "public_value"
+        query = self.prefix + "unknown"
+        with database_transaction():
+            execute_statements_core(self.profile, [
+                update(report_asset).where(report_asset.c.report_pk == self.report_ids[0]).values(
+                    purpose_desc=f"https://demo.invalid/?next=https://inner.invalid/?loginName={hidden}&mode={shown}",
+                ),
+                update(indicator_item).where(indicator_item.c.indicator_pk == self.indicator_ids[0]).values(
+                    caliber_sql="https://demo.invalid/" + "🦊" * 18500 + f"?pwd={hidden}&mode={shown}",
+                ),
+            ])
+        for scope in ("indicator", "report"):
+            for profile in ("internal", "strict"):
+                with self.subTest(scope=scope, profile=profile):
+                    hidden_only, _ = self._keyword(hidden, scope, profile=profile)
+                    self.assertEqual(hidden_only["total"], 0)
+                    result, reads = self._keyword(query, scope, terms=(hidden, shown), profile=profile)
+                    self.assertNotIn(hidden, str(result["groups"]))
+                    if profile == "internal":
+                        self.assertEqual(result["expandedTerms"], [shown])
+                        self.assertEqual(result["total"], 1)
+                        self.assertEqual(reads, [0, 1, 0] if scope == "indicator" else [0, 1])
+                    else:
+                        self.assertEqual((result["total"], reads), (0, [0, 0]))
+
+    def test_keyword_search_projected_mapping_parent_and_child_hits(self):
+        _, tables, source, _ = self._mapping_fixture()
+        hidden = self.prefix + "private"
+        parent = self.prefix + "shared"
+        child = self.prefix + "literal%_!\\"
+        with database_transaction():
+            execute_statements_core(self.profile, [
+                update(data_source).where(data_source.c.source_id == literal(source, BigInteger()))
+                .values(source_name=f"path={hidden} {parent}"),
+                update(mapping_field).where(
+                    mapping_field.c.table_pk == literal(tables[1], BigInteger()), mapping_field.c.field_order == 1,
+                ).values(source_field_comment=f"password={hidden} {child}"),
+            ])
+        for term, count in ((hidden, 0), (parent, 10), (child, 1)):
+            with self.subTest(term=term):
+                result, reads = self._keyword(term, "field", 2, profile="strict")
+                self.assertEqual((result["total"], reads), (count, [min(count, 2)]))
+                self.assertNotIn(hidden, str(result["groups"]))
+        result, reads = self._keyword(
+            self.prefix + "absent", "field", 2, terms=(hidden, child, parent), profile="strict",
+        )
+        self.assertEqual((result["total"], reads), (10, [0, 2]))
+        self.assertEqual(result["expandedTerms"], [child, parent])
+        self.assertIn(child, result["groups"][0]["items"][0]["subtitle"])

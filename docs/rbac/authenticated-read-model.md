@@ -111,7 +111,11 @@ Display fields and searchable fields use the same profile policy. Credentials
 (account, username, password, token, secret, credential, private key, access
 key, cookie, authorization/authentication) are permanently hidden in every
 profile, and JDBC/connection strings are sanitized so credential query
-parameters never leak even in `internal`.
+parameters never leak even in `internal`. This applies to URLs embedded
+in free text, including nested connection addresses. All nine built-in
+keyword search groups apply the same policy before counting matches,
+selecting synonyms and loading evidence for the current page. A match
+on visible text still counts when the same field also contains hidden text.
 
 Authentication, health checks, and the non-secret `/api/public-catalog/config`
 policy endpoint remain available. Invalid profile values fail application

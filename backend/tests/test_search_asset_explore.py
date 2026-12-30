@@ -336,20 +336,31 @@ class AssetExploreSearchTestCase(unittest.TestCase):
 class AssetFieldMatchContractTestCase(unittest.TestCase):
     """Both asset read entries must share the same field-match declaration."""
 
-    def test_expanded_asset_query_binds_long_policy_values_once_per_scope(self):
-        asset = next(entity for entity in list_search_entities() if entity["type"] == "asset")
+    def test_keyword_queries_bind_long_policy_values_once_per_scope(self):
         provider = KeywordSearchProvider()
         patterns = [provider._like_pattern(term) for term in ("用户", "会员", "顾客", "member", "customer", "user")]
-        longest = max(map(len, patterns))
-        for dialect in ("sqlite", "mysql", "postgres", "gaussdb"):
-            for profile in ("strict", "internal"):
-                with self.subTest(dialect=dialect, profile=profile):
-                    sql, params = KeywordSQL(asset, profile, provider.LIKE_ESCAPE, dialect).expanded_page(patterns, 5)
-                    self.assertEqual(sql.count("?"), len(params))
-                    # Only the policy binds long text in this fixture.
-                    # Its size must not multiply by every column and term.
-                    constants = Counter(item for item in params if isinstance(item, str) and len(item) > longest)
-                    self.assertLessEqual(max(constants.values(), default=0), 2)  # parent and field aggregate
+        for entity in list_search_entities():
+            for dialect in ("sqlite", "mysql", "postgres", "gaussdb"):
+                for profile in ("strict", "internal"):
+                    with self.subTest(entity=entity["type"], dialect=dialect, profile=profile):
+                        def builder():
+                            return KeywordSQL(entity, profile, provider.LIKE_ESCAPE, dialect)
+
+                        def check(statement, scopes):
+                            sql, params = statement
+                            self.assertEqual(sql.count("?"), len(params))
+                            constants = Counter(item for item in params if isinstance(item, str) and len(item) > 40)
+                            if dialect != "sqlite":
+                                self.assertTrue(constants)
+                            self.assertLessEqual(max(constants.values(), default=0), scopes)
+
+                        grouped = dialect == "postgres" and entity.get("postgres_page_group")
+                        child = bool(entity.get("field_match"))
+                        check(builder().page(patterns[0], 5), 3 if grouped else 1)
+                        check(builder().expanded_page(patterns, 5), 2 if child else 1)
+                        if child:
+                            pairs = {pattern: [i] for i, pattern in enumerate(patterns)}
+                            check(builder().evidence(pairs, include_field_ids=True), 1)
 
     def _asset_field_match(self):
         config = next(

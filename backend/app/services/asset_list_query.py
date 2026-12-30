@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from sqlalchemy import BigInteger, case, func, literal, or_, select
 
-from ..db.catalog_labels import TrimCatalogLabel, asset_like
+from ..db.catalog_labels import TrimCatalogLabel, catalog_like
 from ..db.tables import asset_domain, asset_field, asset_table
 from ..security.public_field_policy import public_key_visible
 from ..utils.like_utils import LIKE_ESCAPE_CHAR, escape_like_keyword
@@ -30,7 +30,7 @@ def _matches(columns, keyword, profile, dialect):
         escaped = escape_like_keyword(text)
         escape = LIKE_ESCAPE_CHAR if escaped != text or "\\" in text else None
         patterns.append((f"%{escaped}%", escape))
-    return or_(*(asset_like(column, profile, patterns, dialect) for column in columns))
+    return or_(*(catalog_like(column, profile, patterns, dialect) for column in columns))
 
 
 def _matching_field(keyword, profile, dialect):
