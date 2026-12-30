@@ -227,18 +227,20 @@ class CommonCodeService:
                 cached[category_code] = entry
 
         if uncached:
-            # Up to MAX_BATCH_CATEGORIES indexed keys. Multiple spellings can
-            # resolve to the same MySQL row. Carry each requested key through
-            # the single item join instead of indexing the cache by raw data.
-            matches = union_all(*(
-                select(literal(code).label("requested"), code_category.c.category_code,
-                       code_category.c.display_order)
-                .where(code_category.c.category_code == code, code_category.c.is_active == "Y")
-                for code in uncached
-            )).subquery()
+            # The database may equate multiple requested spellings. Join the
+            # bounded list of keys, not a separate catalog query for each key.
+            category = code_category.c.category_code
+            source = code_category
+            requested = literal(uncached[0])
+            if len(uncached) > 1:
+                keys = union_all(*(
+                    select(literal(code).label("requested")) for code in uncached
+                )).subquery()
+                requested = keys.c.requested
+                source = source.join(keys, category == requested)
             statement = (
                 select(
-                    matches.c.requested.label("category_code"),
+                    requested.label("category_code"),
                     code_item.c.item_code,
                     code_item.c.item_name,
                     code_item.c.item_value,
@@ -248,17 +250,15 @@ class CommonCodeService:
                     code_item.c.is_active,
                 )
                 .select_from(
-                    matches.outerjoin(
+                    source.outerjoin(
                         code_item,
-                        and_(
-                            matches.c.category_code == code_item.c.category_code,
-                            code_item.c.is_active == "Y",
-                        ),
+                        and_(category == code_item.c.category_code, code_item.c.is_active == "Y"),
                     )
                 )
+                .where(category.in_(uncached), code_category.c.is_active == "Y")
                 .order_by(
-                    matches.c.display_order,
-                    matches.c.category_code,
+                    code_category.c.display_order,
+                    category,
                     code_item.c.display_order,
                     code_item.c.item_code,
                 )

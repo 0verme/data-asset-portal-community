@@ -10,7 +10,7 @@ from backend.app.contracts.parameter_dictionary import PORTAL_PARAM_CATEGORIES
 from backend.app.db.core import next_pk
 from backend.app.db.facade import database_transaction
 from backend.app.db.tables import code_category, code_item, manual_code_table
-from backend.app.services.common_code_service import CommonCodeService, common_code_service
+from backend.app.services.common_code_service import MAX_BATCH_CATEGORIES, CommonCodeService, common_code_service
 from backend.app.services.operation_log_service import AuditLogError, operation_log_service
 from backend.app.services.system_management_service import (
     ParamDictAlreadyExistsError, ParamDictNotFoundError, SystemManagementService, SystemValidationError,
@@ -225,6 +225,27 @@ class ParameterWriteContract:
             self.assertEqual([empty, *found], batch["categoryCodes"])
             self.assertEqual(found, [row["categoryCode"] for row in batch["items"]])
             self.assertEqual([code for code in codes if code not in [empty, *found]], batch["missingCodes"])
+
+    def test_parameter_write_option_batch_uses_one_header_and_item_join(self):
+        with self._parameter_transaction() as service:
+            references = []
+            for size in (2, MAX_BATCH_CATEGORIES):
+                code = self.prefix + str(size)
+                _ensure_group(service, code)
+                missing = [self.prefix + "M" + str(i) for i in range(size - 1)]
+                self.executed_sql.clear()
+                batch = CommonCodeService().get_items_batch([code, *missing])
+                self.assertEqual([code], batch["categoryCodes"])
+                self.assertEqual(missing, batch["missingCodes"])
+                self.assertEqual([], batch["items"])
+                reads = [sql.lower() for sql, _, _ in self.executed_sql
+                         if sql.lstrip().lower().startswith("select") and code_item.name in sql.lower()]
+                self.assertEqual(1, len(reads))
+                # A UNION of one catalog lookup per key defeats the single
+                # round trip. Only the input values may grow with the batch.
+                references.append(reads[0].count(code_category.name))
+            self.assertGreater(references[0], 0)
+            self.assertEqual(references[0], references[1])
 
     @contextmanager
     def _committed_parameter(self):
