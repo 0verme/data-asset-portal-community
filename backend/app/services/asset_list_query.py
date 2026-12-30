@@ -21,12 +21,20 @@ def asset_keyword(raw, mode) -> str | SearchExpansion:
 
 def _matches(columns, keyword):
     terms = keyword.terms if isinstance(keyword, SearchExpansion) else (keyword,)
-    patterns = [f"%{escape_like_keyword(term.lower())}%" for term in terms]
+    # PostgreSQL can re-run like_escape for each row of a generic plan.
+    # Keep an explicit escape whenever a literal could change meaning,
+    # including a backslash (the default escape on some databases).
+    patterns = []
+    for term in terms:
+        text = term.lower()
+        escaped = escape_like_keyword(text)
+        escape = LIKE_ESCAPE_CHAR if escaped != text or "\\" in text else None
+        patterns.append((f"%{escaped}%", escape))
     # Use the same text conversion as the portal. In MySQL, CAST AS CHAR
     # compares in the connection collation, which may differ from the column.
     return or_(*(
-        func.lower(func.coalesce(cast(column, String), "")).like(pattern, escape=LIKE_ESCAPE_CHAR)
-        for column in columns for pattern in patterns
+        func.lower(func.coalesce(cast(column, String), "")).like(pattern, escape=escape)
+        for column in columns for pattern, escape in patterns
     ))
 
 

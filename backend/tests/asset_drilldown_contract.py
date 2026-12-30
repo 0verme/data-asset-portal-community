@@ -27,7 +27,7 @@ class AssetDrilldownContract:
                 update(asset_table).where(asset_table.c.asset_id == key).values(
                     layer_code=self.drill_layer, owner_name=owner, schema_name=schema, table_cn_name=label,
                 ) for key, owner, schema, label in (
-                    (a, "two", "second", "other %_!"),
+                    (a, "two", "second", r"other %_! \a~b"),
                     (b, "one", "first", "member xy!"),
                 )
             ] + [
@@ -90,13 +90,19 @@ class AssetDrilldownContract:
     def test_asset_drilldown_literal_patterns_and_ordered_field_preview(self):
         self._drilldown_catalog()
         service = AssetsService()
-        for word, count in (("%", 1), ("_", 2), ("_!", 1), ("!", 2), ("%_!", 1), ("removed", 0)):
+        for word, count in (
+            ("%", 1), ("_", 2), ("_!", 1), ("!", 2), ("%_!", 1), ("~", 1), ("\\", 1), ("removed", 0),
+        ):
             with self.subTest(word=word):
                 page = service.get_asset_table_page(layer=self.drill_layer, keyword=word)
                 self.assertEqual(count, page["total"])
                 self.assertEqual(self.asset_ids[:count], [item["assetId"] for item in page["items"]])
+        self.executed_sql.clear()
         row = service.get_asset_table_page(layer=self.drill_layer, keyword="common")["items"][0]
         self.assertEqual("common customer", row["_fieldMatch"])
+        # PostgreSQL generic plans can evaluate LIKE_ESCAPE for every row.
+        # A literal without a wildcard, escape character or backslash needs no conversion.
+        self.assertNotIn(" ESCAPE ", self.executed_sql[-1][0].upper())
 
     def test_asset_drilldown_overflow_does_not_repeat_field_search(self):
         self._drilldown_catalog()
