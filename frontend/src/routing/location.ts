@@ -577,8 +577,14 @@ export function buildNavigationLocation({
     if (asset.domain) params.set("domain", asset.domain);
     if (asset.selectedLayer) params.set("layer", asset.selectedLayer);
     if (assetLayout !== DEFAULT_LAYOUT) params.set("layout", assetLayout);
-    if (routes.asset?.assetId) params.set("assetId", String(routes.asset.assetId));
-    if (routes.asset?.page === "detail" && routes.asset.fieldId) params.set("fieldId", String(routes.asset.fieldId));
+    const assetId = positiveCatalogId(routes.asset?.assetId);
+    const fieldId = positiveCatalogId(routes.asset?.fieldId);
+    if ((routes.asset?.assetId != null && !assetId) || (routes.asset?.fieldId != null && (!fieldId || !assetId))) {
+      // Never serialize an already rounded number as a seemingly precise catalog link.
+      return buildNavigationLocation({ module, query, urlState });
+    }
+    if (assetId) params.set("assetId", String(assetId));
+    if (routes.asset?.page === "detail" && fieldId) params.set("fieldId", String(fieldId));
     if (routes.asset?.page === "detail" && assetDetailTab !== DEFAULT_DETAIL_TAB) {
       params.set("tab", assetDetailTab);
     }

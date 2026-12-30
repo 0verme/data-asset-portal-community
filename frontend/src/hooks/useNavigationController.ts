@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type SetStateAction } from 'react';
 
+import { positiveCatalogId } from '../utils/catalogId.ts';
 import {
   DEFAULT_ASSET_ROUTE,
   DEFAULT_API_ASSET_FILTER,
@@ -255,8 +256,8 @@ export function useNavigationController({
       const pushTarget = typeof target === 'object' && target ? target : null;
       const pushNavigation =
         nextModule === 'push' ? getPortalPushNavigation(pushTarget, DEFAULT_PUSH_ROUTE) : null;
-      const targetAssetId = typeof target === 'object' && target ? Number(target.assetId) : NaN;
-      const assetId = Number.isInteger(targetAssetId) && targetAssetId > 0 ? targetAssetId : null;
+      const assetId = positiveCatalogId(pushTarget?.assetId);
+      const fieldId = positiveCatalogId(pushTarget?.fieldId);
 
       setNavigationState((current) => {
         const next: ExtendedNavigationState = {
@@ -264,12 +265,12 @@ export function useNavigationController({
           module: nextModule,
           query: resolvePortalNavigationQuery(pushTarget, nextQuery, pushNavigation),
         };
-        if (nextModule === 'dwm' && assetId !== null) {
-          next.route = {
+        if (nextModule === 'dwm' && (pushTarget?.assetId != null || pushTarget?.fieldId != null)) {
+          next.route = assetId === null || (pushTarget?.fieldId != null && fieldId === null) ? DEFAULT_ASSET_ROUTE : {
             page: 'detail',
             table: pushTarget?.assetName ?? null,
             assetId,
-            ...(pushTarget?.fieldId != null ? { fieldId: pushTarget.fieldId } : {}),
+            ...(fieldId != null ? { fieldId } : {}),
           };
         }
         if (nextModule === 'indicator') next.indicatorRoute = pushTarget?.indicatorRoute || DEFAULT_INDICATOR_ROUTE;

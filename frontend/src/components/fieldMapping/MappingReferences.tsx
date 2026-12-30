@@ -1,6 +1,7 @@
 import "./mappingReferences.css";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
+import { warehouseReferencePath } from "../../utils/catalogId.ts";
 import { getAssetFieldPage, type FieldOption } from "../../api/assets.ts";
 import { ReferencePageError, type ReferenceQuery } from "../../api/referenceOptions.ts";
 import { useReferencePage } from "../../hooks/useReferencePage.ts";
@@ -39,17 +40,12 @@ function ReferenceRow({ item, onRevoke }: { item: Reference; onRevoke?: (r: Refe
   const { t } = useTranslation("fieldMapping");
   const { mapping } = item;
   const asset = [item.sourceKey, item.schema, item.assetName, item.fieldName].filter(Boolean).join(" / ");
-  const link =
-    "/data-warehouse/" +
-    encodeURIComponent(item.assetName ?? "") +
-    "?assetId=" +
-    item.assetId +
-    (item.fieldId ? "&fieldId=" + item.fieldId : "");
+  const link = item.assetAvailable ? warehouseReferencePath(item.assetName, item.assetId, item.fieldId) : null;
   return (
     <article className="mapping-reference-row">
       <strong>{t(`references.roles.${item.sourceRole}`)}</strong> · {t(`references.states.${item.status}`)}
       <p>
-        {item.assetAvailable && item.assetName ? <a href={link}>{asset}</a> : asset}{" "}
+        {link ? <a href={link}>{asset}</a> : asset}{" "}
         {item.fieldId
           ? t("references.assetAndFieldIds", { assetId: item.assetId, fieldId: item.fieldId })
           : t("references.assetId", { assetId: item.assetId })}

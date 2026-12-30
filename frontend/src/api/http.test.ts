@@ -158,3 +158,25 @@ test("exact catalog reads share only identical decoding and retain integer wire 
     globalThis.fetch = originalFetch;
   }
 });
+
+test("engines without JSON source context can read exact catalog IDs after a committed write", async t => {
+  const parse = JSON.parse;
+  t.mock.method(JSON, "parse", (text: string, reviver?: (key: string, value: unknown) => unknown) =>
+    parse(text, reviver ? (key, value: unknown) => reviver(key, value) : undefined));
+  const label = 'verbatim \\ "assetId":9007199254740993, {"fieldId":12345678901234567}';
+  const wire = '{"data":{"label":' + JSON.stringify(label) + ',"sources":[{"assetId":42, ' +
+    '"field\\u0049d" : 9007199254740993 , "relationId":-9007199254740995}],"total":9007199254740992}}';
+  const methods: string[] = [];
+  t.mock.method(globalThis, "fetch", async (_input: unknown, init: RequestInit) => {
+    methods.push(init.method!);
+    return new Response(wire, { status: init.method === "POST" ? 201 : 200, headers: { "Content-Type": "application/json" } });
+  });
+  for (const method of ["POST", "PUT", "GET"]) {
+    const payload = await requestRemote("/reports", { method, exactCatalogIds: true });
+    assert.deepEqual(payload, { data: {
+      label, sources: [{ assetId: 42, fieldId: "9007199254740993", relationId: "-9007199254740995" }],
+      total: 9007199254740992,
+    } });
+  }
+  assert.deepEqual(methods, ["POST", "PUT", "GET"]);
+});

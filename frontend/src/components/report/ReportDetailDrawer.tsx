@@ -2,7 +2,7 @@ import { useTranslation } from "react-i18next";
 import type { ReactNode } from "react";
 
 import type { MockReportItem, RelatedIndicatorSource, RelatedIndicatorSummary, RelatedTableSummary } from "../../data/reports.ts";
-import { positiveCatalogId } from "../../utils/catalogId.ts";
+import { warehouseReferencePath } from "../../utils/catalogId.ts";
 import { formatDate, formatDateTime } from "../../utils/date.ts";
 import { RowActions, StatusBadge } from "../common/index.ts";
 import { Icon } from "../ui.tsx";
@@ -26,13 +26,6 @@ function MetaItem({ label, value, mono = false }: MetaItemProps) {
 
 function referenceText(value: unknown): string {
   return String(value ?? "");
-}
-
-function warehouseLink(item: RelatedTableSummary | RelatedIndicatorSource, field?: unknown) {
-  const assetId = positiveCatalogId(item.assetId);
-  const fieldId = positiveCatalogId(field);
-  if (item.availability === "unknown" || !item.tableName || !assetId || (field != null && !fieldId)) return null;
-  return `/data-warehouse/${encodeURIComponent(item.tableName)}?assetId=${assetId}${fieldId ? `&fieldId=${fieldId}` : ""}`;
 }
 
 interface ReferenceChipsProps<T extends Record<string, unknown>> {
@@ -179,7 +172,7 @@ export function ReportDetailDrawer({ report, open, onClose, onEdit, onDelete, ca
                 labelKey="displayName"
                 mono
                 empty={tableStatus === "unconfigured" ? t("references.tablesUnconfigured") : t("references.tablesEmpty")}
-                getHref={warehouseLink}
+                getHref={(item) => item.availability === "unknown" ? null : warehouseReferencePath(item.tableName, item.assetId)}
               />
             </div>
             <div className="report-detail-section">
@@ -205,7 +198,8 @@ export function ReportDetailDrawer({ report, open, onClose, onEdit, onDelete, ca
                   refKey: source.relationId != null
                     ? `source:${source.relationId}`
                     : `source:${source.assetId || "?"}:${source.fieldId || index}`,
-                  displayName: [source.qualifiedName || source.tableName, source.fieldName].filter(Boolean).join("."),
+                  displayName: [source.qualifiedName || source.tableName, source.fieldName].filter(Boolean).join(".")
+                    || t("references.sourcesUnavailable"),
                 }));
                 return (
                   <div className="report-detail-section" key={indicator.indicatorId}>
@@ -216,7 +210,8 @@ export function ReportDetailDrawer({ report, open, onClose, onEdit, onDelete, ca
                       labelKey="displayName"
                       mono
                       empty={sourceStatus === "unconfigured" ? t("references.sourcesEmpty") : t("references.sourcesUnavailable")}
-                      getHref={(item) => warehouseLink(item, item.fieldId)}
+                      getHref={(item) => item.availability === "unknown" ? null
+                        : warehouseReferencePath(item.tableName, item.assetId, item.fieldId)}
                     />
                   </div>
                 );

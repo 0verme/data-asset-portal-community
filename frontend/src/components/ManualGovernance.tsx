@@ -3,6 +3,7 @@ import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { governanceErrorMessage, type GovernanceError } from "./manualGovernanceError.ts";
 import { RegisteredReferences } from "./fieldMapping/MappingReferences.tsx";
+import { warehouseReferencePath } from "../utils/catalogId.ts";
 import { getAssetFieldPage } from "../api/assets.ts";
 import type { ReferenceQuery } from "../api/referenceOptions.ts";
 import { useReferencePage } from "../hooks/useReferencePage.ts";
@@ -299,6 +300,7 @@ export function GovernanceDetail({
   if (error) return <ErrorState title={t("detail.loadError")} desc={governanceErrorMessage(error, t)} onRetry={() => refresh(rev + 1)} />;
   if (!data) return <LoadingState title={t("detail.loading")} desc={t("detail.loadingHint")} />;
   const { item, standards } = data;
+  const assetLink = item.identity && warehouseReferencePath(item.identity.tableName, item.identity.assetId);
   const labels = governanceLabels(t);
   const button = (a: Action) => (
     <Button variant="secondary" onClick={() => setAction(a)}>
@@ -340,18 +342,9 @@ export function GovernanceDetail({
       ) : null}
       {item.identity ? <Identity asset={item.identity} /> : null}
       {item.bindingState === "UNAVAILABLE" ? <p>{t("detail.inactive")}</p> : null}
-      {item.bindingState === "BOUND" && item.identity ? (
+      {item.bindingState === "BOUND" && item.identity && assetLink ? (
         <>
-          <a
-            href={
-              "/data-warehouse/" +
-              encodeURIComponent(item.identity.tableName) +
-              "?assetId=" +
-              item.identity.assetId
-            }
-          >
-            {t("detail.viewAsset")}
-          </a>
+          <a href={assetLink}>{t("detail.viewAsset")}</a>
           <RegisteredFields key={item.identity.assetId} assetId={item.identity.assetId} />
         </>
       ) : null}

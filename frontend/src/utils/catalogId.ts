@@ -13,15 +13,34 @@ export function positiveCatalogId(value: unknown): CatalogId | null {
   return isWideId(digits) ? digits : Number(digits);
 }
 
+export function warehouseReferencePath(tableName: string | undefined | null, asset: unknown, field?: unknown) {
+  const assetId = positiveCatalogId(asset);
+  const fieldId = positiveCatalogId(field);
+  if (!tableName || !assetId || (field != null && !fieldId)) return null;
+  return `/data-warehouse/${encodeURIComponent(tableName)}?assetId=${assetId}${fieldId ? `&fieldId=${fieldId}` : ""}`;
+}
+
 const referenceKeys = new Set(["assetId", "fieldId", "asset_id", "field_id", "relationId", "sourceAssetId", "resultFieldId"]);
 
+// Older JSON.parse implementations omit the original number. Consume entire JSON
+// strings (including escaped quotes) so a name or SQL text can never become a key.
+// Quote only a wide integer immediately following an actual catalog property.
+function preserveWideKeys(text: string): string {
+  const stringAndValue = /"(?:[^"\\]|\\.)*"(?:\s*:\s*(-?[1-9]\d{15,})(?=\s*[,}]))?/g;
+  return text.replace(stringAndValue, (token, digits: string | undefined) => {
+    if (!isWideId(digits)) return token;
+    const key = JSON.parse(token.slice(0, token.lastIndexOf('"') + 1));
+    if (!referenceKeys.has(key)) return token;
+    return token.slice(0, -digits.length) + '"' + digits + '"';
+  });
+}
+
 export function parseCatalogJson(text: string): unknown {
-  // Ordinary integer keys need no per-property reviver. A match only selects the
-  // parser, so text in a name or description is never rewritten.
+  // Ordinary integer keys need no per-property reviver.
   if (!/\d{16}|\d[.eE][+-]?\d/.test(text)) return JSON.parse(text);
-  return JSON.parse(text, (key, value: unknown, context?: { source?: string }) => {
+  const hasSource = JSON.parse("1", (_key, _value, context?: { source?: string }) => context?.source === "1");
+  return JSON.parse(hasSource ? text : preserveWideKeys(text), (key, value: unknown, context?: { source?: string }) => {
     if (typeof value !== "number" || Number.isSafeInteger(value) || !referenceKeys.has(key)) return value;
-    // Older engines may omit the original token. Never put a rounded key in a write or a link.
     if (!isWideId(context?.source)) throw new Error("Invalid or imprecise catalog ID");
     return context.source;
   });
