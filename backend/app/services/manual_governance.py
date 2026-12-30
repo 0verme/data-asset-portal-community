@@ -13,6 +13,7 @@ from ..db.mapping_reference import reference
 from ..db.manual_governance import registration as reg, standard
 from ..db.tables import asset_table as asset, manual_code_table as header, operation_log as log
 from ..utils.like_utils import LIKE_ESCAPE_CHAR, escape_like_keyword
+from .audit_scope import audit_actor_matches, audit_replay, log_actor_id
 from .manual_code_table_service import (
     ManualCodeTableAlreadyExistsError, ManualCodeTableDataSourceError,
     ManualCodeTableService, ManualCodeTableValidationError,
@@ -350,14 +351,17 @@ class ManualGovernanceService(ManualCodeTableService):
         }
         target = table_id if table_id is not None else body.assetId
         namespace = "header" if table_id is not None else "asset"
-        key = hashlib.sha256(
-            json.dumps([resolve_actor().id, namespace, target, request_key]).encode()
-        ).hexdigest()
+
+        def receipt(user):
+            payload = json.dumps([user, namespace, target, request_key]).encode()
+            return "request:" + hashlib.sha256(payload).hexdigest()
+
         fingerprint = hashlib.sha256(
             json.dumps([action, version, edition_id, body.model_dump(mode="json")], sort_keys=True).encode()
         ).hexdigest()
         try:
             with database_transaction() as transaction:
+                remark = body.reason
                 if request_key:
                     # Acquire the same object lock before replay lookup and version validation.
                     # A zero-match UPDATE also starts the SQLite writer transaction.
@@ -372,13 +376,12 @@ class ManualGovernanceService(ManualCodeTableService):
                         self._fetch_rows(
                             select(asset.c.asset_id).where(asset.c.asset_id == target).with_for_update()
                         )
-                    previous = self._fetch_rows(
-                        select(log.c.request_params)
-                        .where(log.c.module_name == MODULE, log.c.remark == "request:" + key)
-                        .order_by(log.c.id.desc())
-                        .limit(1)
-                        .with_for_update()
+                    remark, replay = audit_replay(
+                        select(log.c.request_params).where(log.c.module_name == MODULE),
+                        log.c.remark, resolve_actor().id, receipt,
+                        lambda user: audit_actor_matches(log.c.user_id, log_actor_id(user)),
                     )
+                    previous = self._fetch_rows(replay.order_by(log.c.id.desc()).limit(1).with_for_update())
                     if previous:
                         saved = json.loads(previous[0]["request_params"])["after"]
                         if saved["fingerprint"] != fingerprint:
@@ -388,7 +391,7 @@ class ManualGovernanceService(ManualCodeTableService):
                     module_name=MODULE,
                     operation_type=OPERATION_TYPE_CREATE if action == "register" else OPERATION_TYPE_UPDATE,
                     operation_desc=descriptions[action],
-                    remark="request:" + key if request_key else body.reason,
+                    remark=remark,
                     transaction=transaction,
                 ) as audit:
                     if action == "standards":

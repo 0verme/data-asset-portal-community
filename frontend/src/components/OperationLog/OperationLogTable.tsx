@@ -17,7 +17,7 @@ import { useTranslation } from "react-i18next";
 import type { CSSProperties } from "react";
 
 import { operationLogStatusLabel } from "./operationLogUiLabels.ts";
-import type { MockOperationLogItem } from "../../data/operationLogs.ts";
+import type { OperationLogItem } from "../../data/operationLogs.ts";
 import { formatDateTime } from "../../utils/date.ts";
 import { RowActions, StatusBadge, WideTableScroll } from "../common/index.ts";
 import { Highlight } from "../ui.tsx";
@@ -30,9 +30,9 @@ export function formatCost(ms: unknown): string {
 }
 
 export interface OperationLogTableProps {
-  logs: readonly MockOperationLogItem[];
+  logs: readonly OperationLogItem[];
   query: string;
-  onView: (log: MockOperationLogItem) => void;
+  onView: (log: OperationLogItem) => void;
 }
 
 export function OperationLogTable({

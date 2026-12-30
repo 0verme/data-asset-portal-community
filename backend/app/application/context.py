@@ -51,6 +51,9 @@ class RequestContext:
     user_agent: str = ""
     started_at: float | None = None
     elapsed_time_ms: int | None = None
+    # Only for retries from a verified session predating registered-name
+    # audit attribution. Never use this as an authorization or history scope.
+    previous_session_user: str | None = None
 
     def elapsed_ms(self) -> int:
         try:
@@ -64,7 +67,7 @@ class RequestContext:
 
     def with_identity(self, identity: Identity | None) -> RequestContext:
         """Return this context with the adapter's current actor identity."""
-        return replace(self, identity=identity)
+        return replace(self, identity=identity, previous_session_user=None)
 
     def require_authenticated(self) -> Identity:
         if self.identity is None:

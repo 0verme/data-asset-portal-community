@@ -1,3 +1,5 @@
+import type { CatalogId } from "../utils/catalogId.ts";
+
 export const OPERATION_MODULES = [
   "数据仓库",
   "指标维护",
@@ -30,8 +32,8 @@ export const OPERATION_RESULTS: readonly OperationResultOption[] = [
   { value: "failed", name: "失败" },
 ] as const;
 
-export interface MockOperationLogItem {
-  id: number;
+export interface OperationLogItem {
+  id: CatalogId;
   userId: string;
   userName: string;
   deptName: string;
@@ -50,6 +52,8 @@ export interface MockOperationLogItem {
   remark: string;
   createdAt: string;
 }
+
+export type MockOperationLogItem = OperationLogItem & { id: number };
 
 type SubjectTuple = [string, string, string, string];
 

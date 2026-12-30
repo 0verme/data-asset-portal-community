@@ -35,8 +35,10 @@ from ..db.facade import (
 )
 from ..db.service import CoreAccess
 from ..db.tables import operation_log
+from ..utils.catalog_id import decimal_catalog_id
 from ..utils.like_utils import LIKE_ESCAPE_CHAR, escape_like_keyword
 from ..settings import get_page_size_limits
+from .audit_scope import audit_actor_matches, log_actor_id
 
 logger = logging.getLogger(__name__)
 
@@ -137,7 +139,7 @@ class OperationLogService:
     def _build_where(self, filters: dict, *, scoped_user_id: str | None = None):
         clauses = []
         if scoped_user_id is not None:
-            clauses.append(operation_log.c.user_id == scoped_user_id)
+            clauses.append(audit_actor_matches(operation_log.c.user_id, scoped_user_id))
         keyword = str(filters.get("keyword") or "").strip().lower()
         module = str(filters.get("module") or "").strip()
         operation_type = str(filters.get("operationType") or "").strip()
@@ -206,21 +208,24 @@ class OperationLogService:
         where = self._build_where(filters, scoped_user_id=normalized_scoped_user_id)
         page, page_size = self._resolve_paging(filters)
         count_statement = select(func.count().label("total")).select_from(operation_log).where(*where)
-        page_statement = (
-            select(*self._columns())
-            .select_from(operation_log)
-            .where(*where)
-            .order_by(operation_log.c.created_at.desc(), operation_log.c.id.desc())
-            .limit(page_size)
-            .offset((page - 1) * page_size)
-        )
+        offset = (page - 1) * page_size
         with database_transaction():
             count_rows = self._fetch_rows(count_statement)
-            rows = self._fetch_rows(page_statement)
-        return {
-            "items": [self._row_to_log(row) for row in rows],
-            "total": self._coerce_int(count_rows[0]["total"]) if count_rows else 0,
-        }
+            total = self._coerce_int(count_rows[0]["total"]) if count_rows else 0
+            if offset >= total:
+                return {"items": [], "total": total}
+            # Keep request bodies and diagnostics out of the pagination sort.
+            order = (operation_log.c.created_at.desc(), operation_log.c.id.desc())
+            keys = (
+                select(operation_log.c.id).where(*where).order_by(*order)
+                .limit(page_size).offset(offset).subquery()
+            )
+            rows = self._fetch_rows(
+                select(*self._columns())
+                .join(keys, operation_log.c.id == keys.c.id)
+                .order_by(*order)
+            )
+        return {"items": [self._row_to_log(row) for row in rows], "total": total}
 
     def get_log_detail(
         self,
@@ -228,15 +233,15 @@ class OperationLogService:
         *,
         scoped_user_id: str | None = None,
     ) -> dict:
-        value = str(log_id or "").strip()
-        if not value.isdigit():
+        value = decimal_catalog_id(log_id)
+        if value is None:
             raise OperationLogNotFoundError(f"Operation log not found: {log_id}")
-        where = [operation_log.c.id == self._coerce_int(value)]
+        where = [operation_log.c.id == value]
         if scoped_user_id is not None:
             normalized_scoped_user_id = str(scoped_user_id).strip()
             if not normalized_scoped_user_id:
                 raise OperationLogNotFoundError(f"Operation log not found: {log_id}")
-            where.append(operation_log.c.user_id == normalized_scoped_user_id)
+            where.append(audit_actor_matches(operation_log.c.user_id, normalized_scoped_user_id))
         statement = select(*self._columns()).where(*where)
         rows = self._fetch_rows(statement)
         if not rows:
@@ -299,7 +304,7 @@ class OperationLogService:
             ctx["ipAddress"] = (context.client_address or "")[:64]
             ctx["userAgent"] = (context.user_agent or "")[:512]
         resolved = resolve_actor(explicit_actor=actor, system_actor=system_actor)
-        ctx["userId"] = (resolved.id or "")[:64]
+        ctx["userId"] = log_actor_id(resolved.id)
         ctx["userName"] = resolved.operation_name[:128]
         return ctx
 
@@ -313,7 +318,7 @@ class OperationLogService:
         request_is_authenticated = request_context is not None and request_context.identity is not None
         actor_is_declared = actor is not None or system_actor is not None or current_operation_actor() is not None
         if not request_is_authenticated and not actor_is_declared and user_id is not None:
-            ctx["userId"] = (user_id or "")[:64]
+            ctx["userId"] = log_actor_id(user_id)
         if not request_is_authenticated and not actor_is_declared and user_name is not None:
             ctx["userName"] = (user_name or "")[:128]
         if request_params is None:

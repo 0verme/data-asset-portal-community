@@ -5,9 +5,11 @@ from __future__ import annotations
 import inspect
 import time
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Any
 
 from fastapi import Depends, Request  # pyright: ignore[reportAttributeAccessIssue]
+from starlette.concurrency import run_in_threadpool
 
 from ..application import (
     RequestContext,
@@ -117,6 +119,27 @@ def _authentication_decision(
     return decision
 
 
+async def _account_context(
+    request: Request,
+    context: RequestContext = Depends(get_request_context),
+    service: AuthorizationService = Depends(get_authorization_service),
+) -> RequestContext:
+    """Use the registered spelling even for previously issued sessions."""
+    if context.identity is None:
+        return context
+    # Reuse the same request-local decision as the permission gates. Install
+    # the actor on the ASGI task before sync handlers copy its context.
+    decision = await run_in_threadpool(_authentication_decision, request, context, service)
+    if decision.allowed and decision.subject is not None:
+        username = decision.subject.username
+        if username and username != context.identity.user:
+            identity = replace(context.identity, user=username)
+            context = replace(context, identity=identity, previous_session_user=context.identity.user)
+            set_request_context(context)
+            return context
+    return context
+
+
 def _require_authenticated(
     context: RequestContext,
     service: AuthorizationService,
@@ -136,7 +159,7 @@ def _require_authenticated(
 
 def require_authenticated(
     request: Request,
-    context: RequestContext = Depends(get_request_context),
+    context: RequestContext = Depends(_account_context),
     service: AuthorizationService = Depends(get_authorization_service),
 ) -> RequestContext:
     """Require a current enabled identity without checking a permission code."""
@@ -145,7 +168,7 @@ def require_authenticated(
 
 def require_admin(
     request: Request,
-    context: RequestContext = Depends(get_request_context),
+    context: RequestContext = Depends(_account_context),
     service: AuthorizationService = Depends(get_authorization_service),
 ) -> RequestContext:
     """Compatibility gate resolved against the current database role."""
@@ -176,7 +199,7 @@ def require_catalog_export(permission: str) -> Callable[..., RequestContext]:
 
     def dependency(
         request: Request,
-        context: RequestContext = Depends(get_request_context),
+        context: RequestContext = Depends(_account_context),
         service: AuthorizationService = Depends(get_authorization_service),
     ) -> RequestContext:
         authentication = _authentication_decision(request, context, service)
@@ -216,7 +239,7 @@ def require_permission(permission: str) -> Callable[..., RequestContext]:
 
     def dependency(
         request: Request,
-        context: RequestContext = Depends(get_request_context),
+        context: RequestContext = Depends(_account_context),
         service: AuthorizationService = Depends(get_authorization_service),
     ) -> RequestContext:
         decision = service.authorize(
