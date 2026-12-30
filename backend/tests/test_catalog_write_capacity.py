@@ -57,15 +57,24 @@ class PostgresReportCapacityTests(unittest.TestCase):
                     "related_tables_json VARCHAR(4000) NOT NULL DEFAULT '[]', "
                     "related_indicators_json VARCHAR(32) NOT NULL DEFAULT '[]')")
             execute(f"""INSERT INTO {qualified} (related_tables_json) VALUES ('["跨域"]')""")
+            # An unqualified ALTER could target the session-local table instead.
+            execute(f"CREATE TEMPORARY TABLE {table} (shadow INTEGER)")
+            execute(f"INSERT INTO pg_temp.{table} VALUES (7)")
             sequence = inspect(db).get_columns(table, schema=schema)[0]["default"]
             with Operations.context(MigrationContext.configure(db, opts={"version_table_schema": schema})):
                 with self.assertRaisesRegex(RuntimeError, "related_indicators_json"):
                     revision.upgrade()
                 first = inspect(db).get_columns(table, schema=schema)[1]
                 self.assertEqual(4000, first["type"].length)
-                execute(f"ALTER TABLE {qualified} ALTER COLUMN related_indicators_json TYPE TEXT")
+                execute(f"ALTER TABLE {qualified} ALTER COLUMN related_indicators_json TYPE VARCHAR(4000)")
+                revision.upgrade()
+                self.assertEqual(["TEXT", "TEXT"], [
+                    str(c["type"]) for c in inspect(db).get_columns(table, schema=schema)[1:]
+                ])
+                execute(f"ALTER TABLE {qualified} ALTER COLUMN related_tables_json TYPE VARCHAR(4000)")
                 revision.upgrade()
                 revision.upgrade()
+            self.assertEqual(7, execute(f"SELECT shadow FROM pg_temp.{table}").scalar_one())
             columns = inspect(db).get_columns(table, schema=schema)
             self.assertEqual(sequence, columns[0]["default"])
             self.assertEqual(["TEXT", "TEXT"], [str(c["type"]) for c in columns[1:]])

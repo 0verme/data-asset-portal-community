@@ -39,6 +39,12 @@ def _mysql(bind, schema):
     # MySQL DDL implicitly commits. Validate all five columns first, then
     # combine changes per table and skip completed columns on a retry.
     for table, columns in MYSQL_TARGETS.items():
+        # 0017 reflects both caliber columns as text. Only SQL may use a
+        # wider MySQL type. Fail before implicit commits if the formula drifted.
+        if "caliber_sql" in columns:
+            formula = actual.get((table, "caliber_formula"))
+            if not formula or formula["data_type"] != "text" or formula["is_nullable"] != "YES":
+                raise RuntimeError(f"Incompatible catalog column {table}.caliber_formula")
         changes = []
         for name, nullable in columns.items():
             row = actual.get((table, name))

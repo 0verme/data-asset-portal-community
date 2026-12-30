@@ -91,7 +91,7 @@ class MySQLIntegrationTests(unittest.TestCase):
             execute = db.exec_driver_sql
             definitions = {
                 report: "related_tables_json TEXT COLLATE utf8mb4_bin NOT NULL, related_indicators_json LONGTEXT NOT NULL",
-                metric: "caliber_sql MEDIUMTEXT",
+                metric: "caliber_sql MEDIUMTEXT, caliber_formula TEXT",
                 history: "before_json TEXT, after_json VARCHAR(64)",
             }
             created = []
@@ -100,7 +100,7 @@ class MySQLIntegrationTests(unittest.TestCase):
                     execute(f"CREATE TABLE {table} ({definition}) DEFAULT CHARACTER SET utf8mb4")
                     created.append(table)
                 execute(f"""INSERT INTO {report} VALUES ('["旧表"]', '[]')""")
-                execute(f"INSERT INTO {metric} VALUES ('原口径')")
+                execute(f"INSERT INTO {metric} (caliber_sql) VALUES ('原口径')")
                 execute(f"INSERT INTO {history} VALUES (NULL, '旧快照')")
                 with Operations.context(MigrationContext.configure(db)):
                     for invalid in ("VARCHAR(64)", "TEXT NOT NULL", "TEXT COMMENT 'preserve'"):
@@ -113,11 +113,13 @@ class MySQLIntegrationTests(unittest.TestCase):
                     revision.upgrade()
                     revision.upgrade()
                 self.assertEqual(('["旧表"]', "[]"), tuple(execute(f"SELECT * FROM {report}").one()))
-                self.assertEqual("原口径", execute(f"SELECT * FROM {metric}").scalar_one())
+                self.assertEqual("原口径", execute(f"SELECT caliber_sql FROM {metric}").scalar_one())
                 self.assertEqual((None, "旧快照"), tuple(execute(f"SELECT * FROM {history}").one()))
                 self.assertIn("utf8mb4_bin", execute(f"SHOW CREATE TABLE {report}").one()[1])
                 for table, columns in targets.items():
                     actual = {r[0]: (r[1], r[2]) for r in execute(f"SHOW COLUMNS FROM {table}")}
+                    if table == metric:
+                        self.assertEqual(("text", "YES"), actual.pop("caliber_formula"))
                     self.assertEqual({
                         name: ("longtext", "YES" if nullable else "NO")
                         for name, nullable in columns.items()
@@ -231,8 +233,8 @@ class MySQLIntegrationTests(unittest.TestCase):
 
 
 @unittest.skipUnless(mysql_configured(), "set dedicated MySQL integration profile/config")
-class MySQLFreqDescCapacityTests(unittest.TestCase):
-    """Real ``p_push_job.freq_desc`` widening from the legacy ``VARCHAR(200)``."""
+class MySQLCapacityMigrationTests(unittest.TestCase):
+    """Run the migration CLI on disposable MySQL integration fixtures."""
 
     def setUp(self):
         self.profile = os.environ[MYSQL_PROFILE]
@@ -284,6 +286,44 @@ class MySQLFreqDescCapacityTests(unittest.TestCase):
             text=True,
             timeout=180,
         )
+
+    def test_catalog_capacity_cli_preserves_0029_and_stops_on_drift(self):
+        report = f"{self.prefix}p_report_asset"
+        metric = f"{self.prefix}p_indicator_item"
+        history = f"{self.prefix}p_indicator_change_log"
+        ledger = f"{self.prefix}alembic_version"
+        for table in (report, metric, history):
+            if self._scalar(f"SELECT EXISTS (SELECT 1 FROM {table})"):
+                self.skipTest("requires empty disposable MySQL catalog fixtures")
+        execute_sql(self.profile, f"ALTER TABLE {report} MODIFY related_tables_json TEXT NOT NULL, "
+                                  "MODIFY related_indicators_json TEXT NOT NULL")
+        execute_sql(self.profile, f"ALTER TABLE {metric} MODIFY caliber_sql TEXT, MODIFY caliber_formula MEDIUMTEXT")
+        execute_sql(self.profile, f"ALTER TABLE {history} MODIFY before_json TEXT, MODIFY after_json TEXT")
+        execute_sql(self.profile, f"INSERT INTO {history} (change_id, indicator_id, change_type, after_json) "
+                                  "VALUES (1, 'dap-capacity', 'CREATE_INDICATOR', ?)", params=['["旧快照"]'])
+        self.addCleanup(execute_sql, self.profile,
+                        f"DELETE FROM {history} WHERE change_id = 1 AND indicator_id = 'dap-capacity'")
+        execute_sql(self.profile, f"UPDATE {ledger} SET version_num = '0029_push_audit_capacity'")
+
+        try:
+            rejected = self._run_cli("apply")
+        finally:
+            execute_sql(self.profile, f"ALTER TABLE {metric} MODIFY caliber_formula TEXT")
+        self.assertNotEqual(0, rejected.returncode)
+        self.assertIn("caliber_formula", rejected.stderr)
+        self.assertEqual("0029_push_audit_capacity", self._scalar(f"SELECT version_num FROM {ledger}"))
+        self.assertEqual(5, self._scalar(
+            "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND data_type = 'text' "
+            "AND ((table_name = 'p_report_asset' AND column_name IN ('related_tables_json', 'related_indicators_json')) "
+            "OR (table_name = 'p_indicator_item' AND column_name = 'caliber_sql') "
+            "OR (table_name = 'p_indicator_change_log' AND column_name IN ('before_json', 'after_json')))"
+        ))
+
+        for command in ("apply", "verify", "apply", "verify"):
+            result = self._run_cli(command)
+            self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(repository_alembic_head(), self._scalar(f"SELECT version_num FROM {ledger}"))
+        self.assertEqual('["旧快照"]', self._scalar(f"SELECT after_json FROM {history} WHERE change_id = 1"))
 
     def test_existing_200_column_upgrades_to_1000_and_keeps_all_values(self):
         job_table = f"{self.prefix}p_push_job"
