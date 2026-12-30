@@ -18,6 +18,7 @@ from backend.app.db.core import execute_core, fetch_all_core
 from backend.app.db.tables import admin_user, code_category, code_item, manual_code_table
 from backend.app.fastapi_app import create_fastapi_app
 from backend.app.services.common_code_service import common_code_service
+from backend.app.services.operation_log_service import operation_log_service
 
 SYSTEM = "/api/system/param-dicts"
 MANUAL = "/api/manual-code-tables"
@@ -43,6 +44,8 @@ class ParameterDictionaryBoundaryTests(unittest.TestCase):
         self.enterContext(patch.dict(os.environ, {
             "ASSET_DB_PROFILE": self.profile, "ASSET_DB_CONFIG_PATH": config,
         }))
+        # Routers and ingestion share the audit instance created at import time.
+        self.enterContext(patch.object(operation_log_service, "_db_profile", self.profile))
         common_code_service.invalidate()
         self.addCleanup(common_code_service.invalidate)
         for number, role in enumerate(("admin", "maintainer"), start=910001):
