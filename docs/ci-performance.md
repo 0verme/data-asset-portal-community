@@ -19,6 +19,12 @@
 3. 先做下界检查：**假定浏览器耗时和排队都是零，哪条必要链路仍最慢？** 若 Guard 加后端或数据库测试的 P95 已超过目标，增加浏览器 Lane 不能解决这个目标。此时分别计量 Python 用例、fixture 和数据库初始化，再评估隔离分片；没有逐例时长时不能声称两片各占一半。
 4. 对比同一批提交在空闲和繁忙时段的表现；估算多个 PR 同发时每小时实际完成数、总 runner minutes 和单片失败后的重跑范围。Job 的前驱尚未结束时，不把那段时间计作 runner 排队。区分实测、历史回放和依赖配额、冷启动等假设的结果。
 
+### 后端分片如何释放测试资源
+
+在仓库根目录分别运行 `python -m scripts.ci_backend_shard --shard a` 和 `python -m scripts.ci_backend_shard --shard b`。两个进程先发现全部用例，按相同顺序生成分片清单。核对两边的清单摘要、用例数和跳过原因，任一分片失败都应阻止放行。
+
+运行前释放原始发现套件和未选中的批次，才能让 `unittest` 在每个成功用例结束后释放对该实例的引用。否则之前用例创建的应用、路由和客户端可能存活到整个分片结束。用 `python -m unittest backend.tests.test_ci_backend_shards` 检查连续两个用例之间的引用回收、模块与类级夹具顺序，以及失败或发现异常时不写成功回执的行为。
+
 ## 如何核对浏览器安装
 
 六组作业分别从 `frontend/package-lock.json` 安装 Playwright。所有组都用默认的 Chromium Headless Shell 和 WebKit，持久化血缘所在的 b 组还使用 Firefox。每组通过一次 `install --with-deps --only-shell` 安装所需浏览器及系统依赖。没有跨作业复用浏览器目录。
