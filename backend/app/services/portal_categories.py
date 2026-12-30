@@ -1,6 +1,6 @@
 """Portal dictionary ownership queries. Do not normalize or rewrite legacy data."""
 
-from sqlalchemy import case, func, or_, select
+from sqlalchemy import and_, case, func, or_, select
 
 from ..contracts.parameter_dictionary import PORTAL_PARAM_CATEGORIES
 from ..db.code_ownership import ExactCode, HeaderCode
@@ -79,14 +79,19 @@ def item_totals():
         _portal_key(func.upper(func.trim(raw.c.spelling))).label("code"),
         raw.c.spelling, raw.c.n,
     ).subquery()
-    # The old join counts by database equality. A different spelling, even
-    # one counted by that join, still makes the group read-only.
+    # Derived expressions can lose the column's collation. Join with the
+    # header on the left once per spelling. Check aliases separately so
+    # even a variant counted by that join still makes the group read-only.
     group = groups.c
+    counted = groups.outerjoin(category, and_(
+        category.c.category_code == group.spelling,
+        ExactCode(category.c.category_code) == ExactCode(group.code),
+    ))
     return select(
         group.code,
-        func.sum(case((group.spelling == group.code, group.n), else_=0)).label("item_count"),
+        func.sum(case((category.c.category_id.is_not(None), group.n), else_=0)).label("item_count"),
         func.max(case((ExactCode(group.spelling) != ExactCode(group.code), 1), else_=0)).label("has_alias"),
-    ).group_by(group.code)
+    ).select_from(counted).group_by(group.code)
 
 
 def portal_categories(fetch):

@@ -1955,9 +1955,13 @@ class SystemManagementService(AuditActorMixin):
         if normalized not in DICT_STATUSES:
             raise SystemValidationError("Category validation failed", [{"field": "status", "message": "status is invalid"}])
         row = self._ensure_portal_category(category_code, lock=True)
-        count = self._core_fetch(select(func.count().label("n")).select_from(code_item).where(
-            code_item.c.category_code == category_code,
-        ))[0]["n"]
+        count = self._core_fetch(
+            select(func.count().label("n"))
+            .select_from(code_category.join(
+                code_item, code_category.c.category_code == code_item.c.category_code,
+            ))
+            .where(code_category.c.category_id == row["category_id"])
+        )[0]["n"]
         self._write_parameter(
             update(code_category)
             .where(code_category.c.category_id == row["category_id"])

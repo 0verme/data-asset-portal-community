@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import unittest
+from contextlib import contextmanager
 from unittest.mock import MagicMock, patch
 
 from sqlalchemy import MetaData, String, create_engine
@@ -8,7 +9,7 @@ from sqlalchemy.dialects import mysql, postgresql, sqlite
 
 from backend.app.db.core import _compile_for_jdbc
 from backend.app.db.metadata import LOGICAL_SCHEMA
-from backend.app.db.tables import code_category, code_item
+from backend.app.db.tables import code_category, code_item, manual_code_table
 from backend.app.services.common_code_service import CommonCodeService
 from backend.app.services.system_management_service import SystemManagementService
 
@@ -70,23 +71,30 @@ class SystemDictionaryCoreCrudTests(unittest.TestCase):
         self.assertIn("SYSTEM_STATUS", params)
         self.assertEqual(sql.count("?"), len(params))
 
+    @contextmanager
+    def _historical_dictionary(self, header_collation, item_collation):
+        schema = MetaData()
+        groups = code_category.to_metadata(schema, schema=None)
+        groups.c.category_code.type = String(64, collation=header_collation)
+        items = code_item.to_metadata(schema, schema=None)
+        items.c.category_code.type = String(64, collation=item_collation)
+        manual_code_table.to_metadata(schema, schema=None)
+        engine = create_engine("sqlite://")
+        self.addCleanup(engine.dispose)
+        with engine.begin() as connection:
+            schema.create_all(connection)
+            connection.execution_options(schema_translate_map={LOGICAL_SCHEMA: None})
+            yield connection, groups, items
+
     def test_option_keys_follow_the_header_when_items_have_a_stricter_collation(self):
         # A historical header may accept both request spellings while the
         # indexed item column accepts only the physical spelling.
-        schema = MetaData()
-        groups = code_category.to_metadata(schema, schema=None)
-        groups.c.category_code.type = String(64, collation="NOCASE")
-        items = code_item.to_metadata(schema, schema=None)
-        engine = create_engine("sqlite://")
-        self.addCleanup(engine.dispose)
         options = CommonCodeService()
         options._db_profile = "mixed"
         shared = dict(category_code="Mixed_Code", is_active="Y", display_order=1, created_by="test", updated_by="test")
-        with engine.begin() as connection:
-            schema.create_all(connection)
+        with self._historical_dictionary("NOCASE", "BINARY") as (connection, groups, items):
             connection.execute(groups.insert().values(category_id=1, category_name="Group", **shared))
             connection.execute(items.insert().values(item_id=1, item_code="ONLY", item_name="One", **shared))
-            connection.execution_options(schema_translate_map={LOGICAL_SCHEMA: None})
             options._db.fetch_rows = lambda query: connection.execute(query).mappings().all()
             codes = ["MIXED_CODE", "mixed_code"]
             result = options.get_items_batch(codes)
@@ -94,6 +102,28 @@ class SystemDictionaryCoreCrudTests(unittest.TestCase):
             self.assertEqual([(code, "ONLY") for code in codes], [
                 (item["categoryCode"], item["code"]) for item in result["items"]
             ])
+
+    def test_portal_totals_follow_the_original_header_join_and_keep_aliases_read_only(self):
+        code = "SYSTEM_STATUS"
+        shared = dict(display_order=1, created_by="test", updated_by="test")
+        for header, item, expected in (("NOCASE", "BINARY", 3), ("BINARY", "NOCASE", 1), ("RTRIM", "BINARY", 2)):
+            with self.subTest(header=header, item=item), self._historical_dictionary(header, item) as fixture:
+                connection, groups, items = fixture
+                connection.execute(groups.insert().values(
+                    category_id=1, category_code=code, category_name="Status", is_active="Y", **shared
+                ))
+                self.service._core.fetch_rows = lambda query: connection.execute(query).mappings().all()
+                for pk, spelling in enumerate((code, code.lower(), "System_Status", code + " ", " " + code), 1):
+                    connection.execute(items.insert().values(
+                        item_id=pk, category_code=spelling, item_code=str(pk), item_name="Value",
+                        is_active="Y" if pk % 2 else "N", **shared
+                    ))
+                original = self.service.get_param_dict_categories()
+                self.assertEqual(expected, original[0]["count"])
+                portal = self.service.get_param_dict_categories(portal_only=True)
+                group = next(row for row in portal if row["code"] == code)
+                self.assertEqual(original[0]["count"], group["count"])
+                self.assertTrue(group["readOnlyReason"])
 
     def test_dictionary_list_uses_core_join_and_bound_filter(self):
         self.service._core.fetch_rows = MagicMock(return_value=[self.row])
