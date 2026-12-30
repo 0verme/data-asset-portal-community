@@ -1,6 +1,6 @@
 # 解析覆盖 · 接入契约与 ADR
 
-2026-12-02。血缘审计工作台的「解析覆盖」回答一次程序观察中，哪些阶段产生了多少程序和产出。模块就绪度衡量资产目录的接入情况，使用自己的分母。来源与实现见 [DAP #735](https://github.com/0verme/data-asset-portal-community/issues/735) 和 [Toolkit 导出适配](https://github.com/0verme/lakehouse-toolkit/pull/172)。
+2026-12-02。「血缘分析」中的「解析覆盖」展示一次观察中各阶段的程序数和产出。模块就绪度衡量资产目录的接入情况，使用自己的分母。来源与实现见 [DAP #735](https://github.com/0verme/data-asset-portal-community/issues/735) 和 [Toolkit 导出适配](https://github.com/0verme/lakehouse-toolkit/pull/172)。
 
 ## 观察集合和公式
 
@@ -66,7 +66,7 @@ failure_reasons 仅在没有物理边的 DAG 上按 primary_failure_reason 选�
 2. 执行 `python -m tools.integrations.export_dap_coverage --report observation.json --environment DEMO --source-profile coverage-fixture --publication fixture-all --output coverage.json`。
 3. 由具有 metadata:write 权限的管理员把 JSON POST 到 `/api/metadata/coverage/ingestions`。请求体包含 package、package_sha256 和 catalog_visible。默认私有；显式公开表示批准整个聚合包里的来源标签、批次标识、时间和计数对有血缘和表目录访问权限的读者可见。只接受发布可见的标识符，不传 SQL、程序名或自由文本。
 4. `GET /api/lineage/coverage/current` 返回当前授权观察的摘要、stages、reasons、diagnostics、source 和独立的 DAP business_snapshot_id。environment 和 source_profile 成对筛选，batch 可锁定预期发布。批次在读取时变化或令牌失效返回 409。匿名严格目录拒绝该读数，未接入或来源受限返回 not_connected。
-5. 在「血缘分析 → 血缘审计 → 解析覆盖」查看报告；「选择观察来源」按环境和来源精确定位。表中空缺指标显示不可用。页面标明 Toolkit 观察批次与 DAP 当前业务快照，两者由各自的生产者分配。此版本不提供跨批次趋势或快照同一性证明。
+5. 在「血缘分析 → 解析覆盖」查看报告。点击「选择观察来源」按环境和来源定位，点击「问题清单」返回「血缘审计」。表中空缺指标显示不可用。页面标明 Toolkit 观察批次与 DAP 当前业务快照，两者由各自的生产者分配。此版本不提供跨批次趋势或快照同一性证明。
 
 ## 持久化决策
 

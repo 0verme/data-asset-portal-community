@@ -8,6 +8,18 @@ const root = "table:DEMO:DEMO.A";
 const target = "table:DEMO:DEMO.X";
 const location = "/lineage?view=table&depth=1&direction=downstream&rootId=" + encodeURIComponent(root);
 
+// Check the rendered layout independently of the query direction and camera zoom.
+async function expectFlow(viewer: Locator, direction: "LR" | "TB", links: { source: string; target: string }[]) {
+  const nodes = await viewer.evaluate(el => (el as LineageViewerElement).getSceneOverview()!.nodes);
+  const byId = new Map(nodes.map(node => [node.id, node]));
+  for (const link of links) {
+    const from = byId.get(link.source)!;
+    const to = byId.get(link.target)!;
+    const gap = direction === "LR" ? to.x - from.x - from.width : to.y - from.y - from.height;
+    expect(gap, `${link.source} → ${link.target} (${direction})`).toBeGreaterThan(0);
+  }
+}
+
 async function point(path: Locator, offset = 0) {
   return path.evaluate((element, distance) => {
     const curve = element as SVGPathElement;
@@ -63,6 +75,10 @@ test("Remote SVG clicks identify parallel facts, preserve zoom on inspect and ig
   const viewer = page.locator("lineage-viewer");
   const paths = viewer.locator(`.edge[data-edge-target="${target}"]`);
   await expect(paths).toHaveCount(2);
+  await expectFlow(viewer, "LR", graph!.edges.map(edge => ({ source: edge.sourceId, target: edge.targetId })));
+  for (const id of [root, target]) {
+    await expect(viewer.locator(`[data-node-id="${id}"] circle[part~="node-port"]`).first()).toBeVisible();
+  }
   const log = () => page.evaluate(() => window.pointerLog);
   const viewport = () => viewer.evaluate(el => (el as LineageViewerElement).getViewportTransform()!);
 
@@ -141,14 +157,22 @@ test.describe("Lineage views on a touch screen", () => {
       await page.goto(location);
       await expect(page.locator(".lineage-node-list")).toContainText("DEMO.A");
       await page.evaluate(() => document.fonts.ready);
+      // Scroll each group once. Scrolling individual buttons could mask clipping.
+      const checkGroup = async (group: Locator, labels: string[]) => {
+        await group.scrollIntoViewIfNeeded();
+        for (const name of labels) {
+          await expect(group.getByRole("button", { name, exact: true })).toBeVisible();
+        }
+        for (const button of await group.getByRole("button").all()) {
+          await expect(button).toBeInViewport({ ratio: 1 });
+        }
+      };
+      await checkGroup(page.locator(".lineage-toolbar"), ["Downstream impact"]);
+      await checkGroup(page.locator(".lineage-modes"), ["Show graph"]);
       const header = page.locator(".lineage-card .lineage-card-head");
-      // Scrolling each button into view would mask clipping inside the card.
-      await header.scrollIntoViewIfNeeded();
-      const labels = ["Downstream impact", "Show graph", "Node details"];
+      const labels = ["Node details"];
       if (await page.evaluate(() => document.fullscreenEnabled)) labels.push("Full screen");
-      for (const name of labels) {
-        await expect(header.getByRole("button", { name, exact: true })).toBeInViewport({ ratio: 1 });
-      }
+      await checkGroup(header, labels);
       await header.getByRole("button", { name: "Node details", exact: true }).tap();
       await expect(page.locator("#lineage-inspector")).toBeVisible();
     });
@@ -161,6 +185,15 @@ test.describe("Lineage views on a touch screen", () => {
     await expect(list).toContainText("DEMO.A");
     await page.getByRole("button", { name: "查看图谱", exact: true }).tap();
     await expect(graph).toBeVisible();
+    await expect(graph.locator(`[data-node-id="${target}"]`)).toBeAttached();
+    const links = [{ source: root, target }, { source: root, target: "table:DEMO:DEMO.Y" }];
+    await expectFlow(graph, "TB", links);
+    // Crossing the breakpoint must reflow the open graph, even on a touch device.
+    for (const [width, height, direction] of [[2560, 1440, "LR"], [390, 844, "TB"]] as const) {
+      await page.setViewportSize({ width, height });
+      await expect.poll(() => graph.evaluate(el => (el as LineageViewerElement).options.direction)).toBe(direction);
+      await expectFlow(graph, direction, links);
+    }
     await expect(list).toHaveCount(0);
     await page.getByRole("button", { name: "资产清单", exact: true }).tap();
     await expect(list).toContainText("DEMO.A");
@@ -205,6 +238,16 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 900 
     await previous.press("Enter");
     await verifyPage(1);
     await expect(previous).toBeDisabled();
+
+    const direction = viewport.width === 390 ? "TB" : "LR";
+    const viewer = inventory.locator("lineage-viewer");
+    await inventory.locator(".impact-list button").first().click();
+    await inventory.getByRole("button", { name: "Show graph", exact: true }).click();
+    await expect(viewer.locator(".node")).toHaveCount(data.assets.length);
+    await expectFlow(viewer, direction, data.paths);
+    await page.getByRole("button", { name: "Show this path", exact: true }).click();
+    await expect(viewer.locator(".node")).toHaveCount(2);
+    await expectFlow(viewer, direction, [{ source: data.root.id, target: data.items[0]! }]);
   });
 }
 
@@ -331,7 +374,7 @@ test("MiniMap zoom survives the first viewer size notification", async ({ page }
 });
 
 for (const motion of ["reduce", "no-preference"] as const) {
-  test(`Viewer 1.4 host controls, exports and cleanup (${motion})`, async ({ page }) => {
+  test(`Viewer host controls, exports and cleanup (${motion})`, async ({ page }) => {
     await page.emulateMedia({ reducedMotion: motion });
     await page.addInitScript(() => localStorage.setItem("dap-language", "en-US"));
     await page.goto(location);

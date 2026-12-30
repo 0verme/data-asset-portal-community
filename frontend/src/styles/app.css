@@ -1430,10 +1430,13 @@
   @media (min-width: 1101px) {
     .lineage-layout[data-inspecting="true"] { grid-template-columns: minmax(0, 1fr) clamp(18rem, 24%, 26rem); }
   }
-  .lineage-card > .lineage-card-head, .lineage-panel-actions { flex-wrap: wrap; }
-  .lineage-panel-actions { display: flex; gap: 6px; }
-  .lineage-page .tag-info { flex-shrink: 0; }
-  .lineage-card-head > span:first-child { flex: 1 1 20rem; }
+  .lineage-panel-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-inline-start: auto; }
+  .lineage-count { margin-inline-end: 6px; color: var(--ink-2); font-size: 12px; }
+  .lineage-applied-heading { flex: 1 0 100%; }
+  .lineage-applied-heading:has(.lineage-sr-only) { position: absolute; }
+  .lineage-sr-only, .lineage-field-label {
+    position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  }
   .lineage-fullscreen-status span { display: block; margin: 6px 12px; color: var(--warn); font-size: 13px; }
   .lineage-layout:fullscreen { background: var(--bg); padding: 12px; overflow: auto; }
   .lineage-layout:fullscreen .lineage-card { display: flex; flex-direction: column; height: calc(100dvh - 24px); }
@@ -1471,16 +1474,19 @@
   .lineage-catalog-link { color: var(--accent-strong); text-decoration: underline; }
   .lineage-detail summary { cursor: pointer; }
   .lineage-business-label { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
-  .lineage-card, .lineage-detail { background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius); box-shadow: var(--shadow-sm); }
-  .lineage-card { min-width: 0; overflow: hidden; }
-  .lineage-card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line); color: var(--ink-2); font-size: 13px; }
+  .lineage-card, .lineage-detail {
+    background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow-sm);
+  }
+  .lineage-card { min-width: 0; overflow: hidden; container: lineage-card / inline-size; }
+  .lineage-detail .lineage-card-head { justify-content: space-between; }
+  .lineage-card-head {
+    display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 10px 14px;
+    border-bottom: 1px solid var(--line); color: var(--ink-2); font-size: 13px;
+  }
   .lineage-card-head, .lineage-detail-content, .lineage-page .page-sub, .lineage-diagnostics {
     overflow-wrap: anywhere;
   }
   .lineage-canvas { display: flex; width: 100%; min-width: 0; height: max(420px, calc(100dvh - 350px)); overflow: hidden; }
-  @media (min-width: 1200px) {
-    .lineage-layout:not(:fullscreen) .lineage-canvas-vertical .lineage-canvas { height: max(420px, calc(100dvh - 380px)); }
-  }
   .lineage-canvas > lineage-viewer { display: block; flex: 1; width: 100%; height: 100%; min-width: 0; min-height: 0; --lineage-background: var(--surface-2); --lineage-node-background: var(--surface); --lineage-node-border: var(--line-strong); --lineage-node-selected-border: var(--accent); --lineage-node-selected-shadow: var(--accent-line); --lineage-mono-font-family: var(--mono); --lineage-canvas-pattern: radial-gradient(var(--line) 1px, transparent 1px); --lineage-node-text: var(--ink); --lineage-node-subtitle: var(--ink-2); --lineage-edge-color: var(--line-strong); --lineage-edge-highlight-color: var(--accent); --lineage-font-family: var(--sans); }
   [data-theme="dark"] .lineage-canvas > lineage-viewer { --lineage-color-scheme: dark; }
   .lineage-surface { position: relative; }
@@ -1541,33 +1547,61 @@
   .lineage-reroot { display: inline-flex; align-items: center; min-height: 26px; padding: 3px 8px; font-size: 12px; font-weight: 600; color: var(--accent); background: var(--accent-soft); border-radius: 6px; }
   .lineage-reroot:hover, .lineage-peer-name:hover strong { text-decoration: underline; }
   .lineage-endpoint { color: var(--accent); text-align: start; text-decoration: underline; cursor: pointer; }
+  /* Use the actual scrollport so the footer, header and toolbars never cover the map. */
+  @media (min-width: 1101px) {
+    .main-inner:has(.lineage-page) { height: 100%; padding-block: 16px 8px; }
+    .lineage-page { display: flex; flex-direction: column; height: 100%; }
+    .lineage-page > * { flex-shrink: 0; }
+    .lineage-page .lineage-layout:not(:fullscreen):has(.lineage-canvas) {
+      flex: 1 0 430px; grid-template-rows: minmax(0, 1fr);
+    }
+    .lineage-layout .lineage-card:has(.lineage-canvas),
+    .lineage-layout .lineage-canvas-shell,
+    .lineage-layout .lineage-surface { display: flex; flex-direction: column; }
+    .lineage-layout .lineage-card:has(.lineage-canvas) { align-self: stretch; }
+    .lineage-layout .lineage-canvas-shell, .lineage-layout .lineage-surface { flex: 1; min-height: 0; }
+    .lineage-layout:not(:fullscreen) .lineage-canvas { flex: 1; height: auto; min-height: 300px; }
+  }
   .lineage-toolbar {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 12px 20px;
-    margin-bottom: 10px;
+    display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 10px;
   }
-  .lineage-toolbar .page-head { margin-bottom: 0; }
-  .lineage-title-row { display: flex; gap: 8px 16px; align-items: center; flex-wrap: wrap; }
-  .lineage-title-row .lineage-modes { margin: 0; gap: 6px; }
-  .lineage-toolbar .page-sub { margin-top: 4px; font-size: 12px; }
-  .lineage-page .lineage-card-head { padding: 9px 12px; gap: 8px; }
-  .lineage-page .lineage-view-tools { padding-block: 6px; }
-  .lineage-page .lineage-card-head > span:first-child { flex-basis: 17rem; }
-  @media (min-width: 1101px) and (max-height: 850px) {
-    .lineage-page .lineage-toolbar { row-gap: 8px; margin-bottom: 8px; }
-    .lineage-page .lineage-layout:not(:fullscreen) .lineage-canvas { height: max(340px, calc(100dvh - 376px)); }
-  }
+  .lineage-toolbar .page-head { flex: 1 1 280px; min-width: 0; margin: 0; }
   .lineage-toolbar .page-head > div { min-width: 0; }
-  .lineage-options {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
-    padding: 10px;
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    background: var(--surface);
+  .lineage-toolbar .page-title { margin: 0; }
+  .lineage-toolbar .page-sub {
+    display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin-top: 4px; font-size: 12px; color: var(--ink-2);
   }
+  .lineage-toolbar .page-sub strong { color: var(--ink); font-weight: 600; }
+  .lineage-toolbar .page-sub span { overflow-wrap: anywhere; }
+  .lineage-toolbar .page-sub code { max-width: min(26vw, 370px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12px var(--mono); }
+  .lineage-toolbar .page-sub span::before { content: ""; display: inline-block; margin-inline-end: 10px; height: 10px; border-inline-start: 1px solid var(--line-strong); }
+  @media (max-width: 1599px) {
+    .lineage-toolbar .page-sub code { display: none; }
+  }
+  .lineage-modes {
+    display: flex; flex-wrap: wrap; gap: 0 clamp(12px, 2vw, 32px); margin: 0 0 14px; border-bottom: 1px solid var(--line);
+  }
+  .lineage-modes .dap-ui-button {
+    height: auto; padding: 11px 1px; margin-bottom: -1px; border: 0; border-bottom: 2px solid transparent;
+    border-radius: 0; background: transparent; box-shadow: none; color: var(--ink-2); font-size: 14px; font-weight: 500;
+  }
+  .lineage-modes .dap-ui-button:hover { color: var(--accent); }
+  .lineage-modes .dap-ui-button[aria-pressed="true"] { color: var(--accent); border-bottom-color: currentColor; font-weight: 600; }
+  .lineage-card-head .lineage-view-tools { flex: 1 1 332px; padding: 0; gap: 8px; min-width: 0; }
+  .lineage-card-head .lineage-finder { margin-inline-start: 10px; }
+  @container lineage-card (max-width: 1099px) {
+    .lineage-card-head .lineage-view-tools { order: 1; flex-basis: 100%; }
+    .lineage-card-head .lineage-finder { margin-inline-start: 0; }
+  }
+  @container lineage-card (min-width: 1100px) {
+    .lineage-card-head .lineage-view-tools { padding-inline-end: 12px; border-inline-end: 1px solid var(--line); }
+  }
+  @container lineage-card (min-width: 1100px) and (max-width: 1349px) {
+    .lineage-card-head:lang(en) .lineage-view-tools { order: 1; flex-basis: 100%; padding: 0; border: none; }
+    .lineage-card-head:lang(en) .lineage-finder { margin-inline-start: 0; }
+  }
+  .lineage-page .lineage-view-tools .lineage-view-tool { border-color: var(--line); box-shadow: none; }
+  .lineage-panel-actions .dap-ui-button[aria-expanded="true"] { background: var(--accent-soft); color: var(--accent); }
   .lineage-actions,
   .lineage-actions > label,
   .lineage-direction {
@@ -1578,8 +1612,7 @@
     color: var(--ink-2);
     font-size: 13px;
   }
-  .lineage-actions { flex-wrap: wrap; gap: 12px; }
-  .lineage-actions > button { margin-inline-start: auto; }
+  .lineage-actions { flex-wrap: wrap; gap: 10px; }
   .lineage-direction-choices {
     display: flex;
     gap: 2px;
@@ -1608,7 +1641,8 @@
   .lineage-direction input:enabled:hover + span { color: var(--accent); }
   .lineage-direction input:checked + span {
     color: var(--accent);
-    background: var(--accent-soft);
+    background: var(--surface);
+    box-shadow: var(--shadow-sm);
     font-weight: 600;
   }
   .lineage-direction input:focus-visible + span { outline: 2px solid var(--accent); }
@@ -1620,40 +1654,19 @@
   }
 
   .lineage-query {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto auto;
-    align-items: center;
-    gap: 7px;
-    font-size: 13px;
-    color: var(--ink-2);
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 7px; align-items: center;
+    flex: 1 1 350px; max-width: 480px; min-width: 0; font-size: 13px; color: var(--ink-2);
   }
-  .lineage-query > div,
-  .lineage-query input { min-width: 0; width: 100%; }
-  .lineage-query input { height: 36px; padding: 0 12px; color: var(--ink); font-family: var(--mono); }
+  .lineage-query-field { min-width: 0; position: relative; }
+  .lineage-query-field > svg { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); z-index: 1; pointer-events: none; }
+  .lineage-query-field > button { position: absolute; right: 5px; top: 50%; transform: translateY(-50%); }
+  .lineage-query-field > div, .lineage-query input { min-width: 0; width: 100%; }
+  .lineage-query input { height: 38px; padding: 0 36px; color: var(--ink); font-size: 13px; }
   .lineage-query-status { grid-column: 1 / -1; overflow-wrap: anywhere; color: var(--danger); }
   .lineage-query-status:empty { display: none; }
-  @media (min-width: 768px) and (max-width: 1099px) {
-    .lineage-actions, .lineage-options { gap: 8px; }
-    .lineage-direction label span { padding-inline: 6px; }
-    .lineage-page .lineage-layout:not(:fullscreen) .lineage-canvas-vertical .lineage-canvas {
-      height: clamp(292px, calc(100dvh - 424px), 620px);
-    }
-  }
-  @media (min-width: 1100px) {
-    .lineage-toolbar {
-      grid-template-columns: minmax(0, 1fr) minmax(365px, min(45%, 560px));
-      align-items: center;
-    }
-    .lineage-options { display: contents; }
-    .lineage-actions {
-      grid-column: 1 / -1;
-      gap: 20px;
-      padding: 6px 12px;
-      border: 1px solid var(--line);
-      border-radius: var(--radius);
-      background: var(--surface);
-    }
-    .lineage-query { grid-area: 1 / 2; }
+  @media (max-width: 1150px) {
+    .lineage-toolbar .page-head { flex-basis: 100%; }
+    .lineage-query { flex-basis: 240px; max-width: none; }
   }
   @media (max-width: 767px) {
     .lineage-actions {
@@ -1668,9 +1681,12 @@
     .lineage-direction-choices { flex: 1; }
     .lineage-direction label { flex: 1; }
     .lineage-direction label span { padding: 9px 2px; font-size: 12px; }
-    .lineage-query { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .lineage-query label, .lineage-query > input, .lineage-query > div { grid-column: 1 / -1; }
-    .lineage-query > button { width: 100%; justify-content: center; }
+    .lineage-card-head { padding: 10px; }
+    .lineage-actions, .lineage-panel-actions { width: 100%; }
+    .lineage-panel-actions { justify-content: space-between; }
+    .lineage-modes { gap: 0 15px; }
+    .lineage-modes .dap-ui-button { padding-block: 8px; font-size: 13px; }
+    .lineage-modes svg { display: none; }
     .lineage-view-tools .lineage-finder { flex-basis: 100%; max-width: none; }
     .lineage-finder[data-list="false"] .lineage-find-results { width: 100%; }
     .lineage-view-tools { justify-content: flex-start; }
@@ -1731,7 +1747,6 @@
   @media (max-width: 1100px) { .lineage-layout { grid-template-columns: minmax(0, 1fr); } .lineage-canvas { height: clamp(420px, 58vh, 620px); } .lineage-detail { max-height: none; } }
 
   @media (max-width: 480px) {
-    .lineage-card-head { flex-wrap: wrap; }
     .lineage-candidate { grid-template-columns: minmax(0, 1fr); gap: 4px; }
   }
 

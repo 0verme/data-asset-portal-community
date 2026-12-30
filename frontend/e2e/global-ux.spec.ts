@@ -689,7 +689,7 @@ test.describe("Remote UX lineage", () => {
     };
   }
 
-  test("tall recommended job graphs open on readable neighbors and keep the root visible in split view", async ({ page }) => {
+  test("recommended jobs flow left to right with readable neighbors and keep the root visible in split view", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.addInitScript(() => localStorage.setItem("dap-language", "en-US"));
     const root = { id: rootId, kind: "table", name: "SALES", displayName: "Sales", schema: "analytics", attributes: {} };
@@ -707,10 +707,23 @@ test.describe("Remote UX lineage", () => {
       },
     } } }));
     await page.goto("/lineage");
-    const surface = page.locator(`lineage-viewer .node[data-node-id="${rootId}"] .node-surface`);
+    const viewer = page.locator("lineage-viewer");
+    const card = viewer.locator(`[data-node-id="${rootId}"]`);
+    const surface = card.locator('[part~="node-surface"]');
     const width = () => surface.evaluate(el => el.getBoundingClientRect().width);
     await expect.poll(width).toBeGreaterThan(200);
     const initial = await width();
+    const neighbor = viewer.locator('[data-node-id="task:0"] [part~="node-surface"]');
+    await expect(neighbor).toBeInViewport({ ratio: 1 });
+    expect((await neighbor.boundingBox())!.x).toBeGreaterThan((await surface.boundingBox())!.x + initial);
+    for (const part of ["node-icon", "node-context", "node-emphasis", "node-badge"]) {
+      await expect(card.locator(`[part~="${part}"]`)).toBeVisible();
+    }
+    await expect(card.locator('circle[part~="node-port"]').first()).toBeVisible();
+    await expect(viewer.locator('[part~="node-emphasis"]')).toHaveCount(1);
+    const workbench = page.locator(".lineage-page");
+    await expect(workbench.getByRole("button", { name: /palette|demo|调色[板盘]|演示/i })).toHaveCount(0);
+    await expect(workbench.locator('input[type="color"]')).toHaveCount(0);
     await page.locator("[aria-controls=lineage-inspector]").click();
     await expect(page.locator(".lineage-detail")).toBeVisible();
     await expect(surface).toBeInViewport({ ratio: 1 });

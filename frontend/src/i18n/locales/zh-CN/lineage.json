@@ -1,4 +1,5 @@
 {
+  "canvasCurrent": "当前",
   "v2": {
     "map": "小地图",
     "keys": "方向键平移，加减键缩放，Home 适配画布，Esc 收起。",

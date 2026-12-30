@@ -151,7 +151,7 @@ function Report({ report }: { report: CoverageReport }) {
   );
 }
 
-export default function LineageCoveragePanel() {
+export default function LineageCoveragePanel({ back }: { back: React.ReactNode }) {
   const { t } = useTranslation("lineage", { keyPrefix: "parserCoverage" });
   const [attempt, retry] = useState(0);
   const [environment, setEnvironment] = useState("");
@@ -173,6 +173,7 @@ export default function LineageCoveragePanel() {
     <article className="lineage-coverage" aria-label={t("title")}>
       <header>
         <h2>{t("title")}</h2>
+        {back}
         <Button size="sm" onClick={() => retry((n) => n + 1)}>
           {t("retry")}
         </Button>

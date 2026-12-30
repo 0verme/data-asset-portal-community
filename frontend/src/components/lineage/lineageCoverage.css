@@ -2,6 +2,8 @@
   min-width: 0;
   overflow: auto;
   padding: clamp(12px, 2vw, 28px);
+  border: 1px solid var(--line);
+  border-radius: 14px;
   color: var(--ink);
   background: var(--surface);
 }
