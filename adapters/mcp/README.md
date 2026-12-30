@@ -37,6 +37,8 @@
 
 ## 资产体检
 
+[内部表级事实采集](../../docs/architecture.md#在线体检的内部事实采集)未开放 MCP 入口。现有只读工具仍按每主体最多 128 个体检对象逐项审批，不能读取内部快照或触发全目录扫描。
+
 按[机器体检配置](../../docs/configuration.md#机器体检配置)签发独立 `catalog.health` 凭据、逐项审批并激活。在上面的客户端配置中将 `DAP_MCP_TOOLS` 设为 `get_health_summary,list_health_issues,get_health_evidence`。若同一凭据另有获批的表级血缘，可追加 `get_table_lineage` 核对一跳下游。
 
 将 [dap-asset-health](skills/dap-asset-health/SKILL.md) 所在的整个目录复制到受信客户端的技能目录。可输入「用 $dap-asset-health 检查 reviewed-catalog，优先看数仓表的负责人和指标口径，给出有证据的整改顺序」。客户端先取十模块汇总，只翻阅异常模块，再对选中的规则取证。每轮最多 10 次串行调用。报告由外部 Agent 在会话中生成，需列出无权、未知、失败和截断范围。不要据此断言全库健康。该 Skill 和这三个工具始终只读。

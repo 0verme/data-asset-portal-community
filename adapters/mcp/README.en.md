@@ -152,6 +152,8 @@ REST retains its 64 KiB response cap, per-subject quota and necessary audit. Ada
 
 ## Optional asset health assessment
 
+The [internal table capture service](../../docs/architecture.md#在线体检的内部事实采集) has no MCP entry point. The live tools still require explicit grants and accept at most 128 health approvals per subject. They cannot use an internal snapshot or trigger a scan.
+
 Issue a new credential with `catalog.health` for the dedicated listener above. Existing credentials keep their scopes. The workload needs `metadata:read`, `asset:read` and the corresponding module read permission. Add an explicit `health` array to that account, increase the policy revision and activate it. Omission grants nothing. This synthetic account fragment checks a table and a report.
 
 ```json

@@ -84,7 +84,7 @@ def postgres_pin(config: dict) -> str:
     return value
 
 
-def _postgres_identity(raw, config: dict) -> str:
+def postgres_capture_identity(raw, config: dict, tables: tuple[str, ...]) -> str:
     # The server start time intentionally requires re-approval after restart.
     # Include physical table identity, even when a restore preserves every row.
     pid, recovery, database, schema, user, encoding, isolation, read_only, *instance = raw.execute("""
@@ -108,8 +108,8 @@ def _postgres_identity(raw, config: dict) -> str:
         FROM pg_catalog.pg_class
         WHERE relnamespace = %s AND relname = ANY(%s) AND relkind = 'r'
           AND relpersistence = 'p' AND NOT relhassubclass AND NOT relrowsecurity
-    """, (instance[-1], list(_TABLES))).fetchall()
-    if len(relations) != len(_TABLES) or not all(node for _, _, node in relations):
+    """, (instance[-1], list(tables))).fetchall()
+    if len(relations) != len(tables) or not all(node for _, _, node in relations):
         raise CatalogCaptureUnsupported("CATALOG_CAPTURE_UNSAFE_RELATIONS")
     evidence = (config["host"], config["port"], database, schema, user, instance, sorted(relations))
     return hashlib.sha256(json.dumps(evidence, separators=(",", ":")).encode()).hexdigest()
@@ -141,7 +141,7 @@ def _postgres_view(profile, config, deadline):
                 for name in _TABLES
             )
             raw.execute(sql.SQL("LOCK TABLE {} IN ACCESS SHARE MODE").format(tables))
-            identity = _postgres_identity(raw, config)
+            identity = postgres_capture_identity(raw, config, _TABLES)
             if monotonic() >= deadline:
                 raise CatalogCaptureTimeout("CATALOG_CAPTURE_TIMEOUT")
             yield identity

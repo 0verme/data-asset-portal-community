@@ -22,8 +22,8 @@ class MachineRoleRepository:
 
     def get_subject(self, identity):
         role = rbac_role.c
-        found = self.read(select(role.enabled).where(role.role_code == identity.role).limit(1))
-        if not found:
+        found = self.read(select(role.role_code, role.enabled).where(role.role_code == identity.role).limit(1))
+        if not found or found[0]["role_code"] != identity.role:
             return None
         return AuthorizationSubject(
             username=identity.user, role_code=identity.role, role_enabled=found[0]["enabled"] == "Y"
@@ -35,7 +35,8 @@ class MachineRoleRepository:
         return [
             r["permission_code"]
             for r in self.read(
-                select(mapping.permission_code)
+                select(mapping.role_code, mapping.permission_code,
+                       rbac_permission.c.permission_code.label("registered_code"))
                 .select_from(
                     rbac_role_permission.join(
                         rbac_permission, mapping.permission_code == rbac_permission.c.permission_code
@@ -47,6 +48,7 @@ class MachineRoleRepository:
                 ))
                 .limit(6)
             )
+            if r["role_code"] == role_code and r["permission_code"] == r["registered_code"]
         ]
 
 

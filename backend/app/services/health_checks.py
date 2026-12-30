@@ -62,6 +62,18 @@ def _reviewed(grants):
     ).data([(g.recordId, g.key, g.parentId, g.parentKey) for g in grants]).cte("reviewed")
 
 
+def table_registration_checks():
+    """The four table-level flags shared by live and snapshot checks."""
+    t = asset_table.c
+    sourced = present(t.source_key)
+    return {
+        "MISSING_OWNER": ~present(t.owner_name),
+        "MISSING_DESCRIPTION": ~present(t.table_desc),
+        "MISSING_LAYER": and_(sourced, ~present(t.layer_code)),
+        "MISSING_DOMAIN": and_(sourced, ~present(t.domain_code)),
+    }
+
+
 def _table_checks(read, approved, account):
     # Use the schema endpoint's live table/field predicates, with an extra pin
     # for any qualified name reviewed by the operator.
@@ -71,13 +83,7 @@ def _table_checks(read, approved, account):
         return {}
     g = table_grants(tables.values())
     t = asset_table.c
-    sourced = present(t.source_key)
-    checks = {
-        "MISSING_OWNER": ~present(t.owner_name),
-        "MISSING_DESCRIPTION": ~present(t.table_desc),
-        "MISSING_LAYER": and_(sourced, ~present(t.layer_code)),
-        "MISSING_DOMAIN": and_(sourced, ~present(t.domain_code)),
-    }
+    checks = table_registration_checks()
     rows = read(
         select(g.c.id, *(condition.label(code) for code, condition in checks.items()))
         .select_from(visible_tables(g))
