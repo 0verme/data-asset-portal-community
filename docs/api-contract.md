@@ -23,7 +23,7 @@
 | 手工码表管理 | `api/manualCodeTables.ts` | `/api/manual-code-tables` | 已注册 | 治理物理参考资产、认领旧表头和读取历史明细 |
 | 系统管理 | `api/systemUsers.ts`、`api/paramDicts.ts`、`api/menus.ts` | `/api/system` | 已注册 | 用户、菜单、参数字典与角色边界 |
 | 治理待办 | `api/governanceTodos.ts` | `/api/governance-todos` | 已注册 | 受保护的治理待办、操作历史和体检报告 |
-| 操作日志 | `api/operationLogs.ts` | `/api/operation-logs` | 已注册（随 system） | 查询全站操作审计日志 |
+| 操作日志 | `api/operationLogs.ts` | `/api/operation-logs` | 已注册（随 system） | 按本人或全站权限查询操作日志 |
 | 通用码值（历史） | — | `/api/common-codes` | WAIT_DB，当前未注册 | 历史数据模型；前端运行时不得调用，参数字典管理见 `/api/system/param-dicts*` |
 
 仓库已有 module codes 默认进入同一 open runtime contract；菜单 `status`、外部依赖、database driver、credential 和 persistent lineage storage readiness 是实例/部署状态，不是 Edition feature gate。Module availability is not a licensing gate；menu visibility is not authorization，RBAC authorization is not module availability，runtime/DB profile is not feature gating。
@@ -70,7 +70,7 @@ Accept: application/json
 | 新增 / 更新 | `{ "message": "ok", "data": {} }` |
 | 删除 | `{ "message": "deleted" }` |
 
-分页列表（如操作日志）在 `items` 外附带 `total`、`page`、`pageSize` 等字段。
+分页列表在 `items` 外附带 `total`，部分接口还返回 `page`、`pageSize`。具体字段以各模块的契约为准。
 
 ### 1.5 统一错误格式
 
@@ -1324,20 +1324,22 @@ Base Path: `/api/system`
 
 Base Path: `/api/operation-logs`
 
-提供操作审计的分页查询与详情查询，只读，不属于 Public Catalog。拥有 `operation_log:all:read` 的角色（默认仅 `admin`）可查询全站所有用户与系统的操作日志；仅拥有 `operation_log:read` 的角色（如默认 `maintainer`）仅可查询本人 `userId` 的操作日志与详情（跨用户查询详情返回 `404`）。
+操作日志只读，不属于 Public Catalog。拥有 `operation_log:all:read` 的角色（默认仅 `admin`）可查看全站用户和系统的操作日志。仅拥有 `operation_log:read` 的角色（如默认 `maintainer`）只能查看本人操作。列表、总数和详情按相同的账号标识精确匹配，其他用户的详情返回 `404`。
 
 ### 10.1 核心模型
 
 #### OperationLog
 
+以下为常用字段示例。日志编号是整数，详情路径使用对应的十进制编号。编号无法解析、超出有符号 64 位整数范围或记录不存在时返回 `404`。
+
 ```json
 {
-  "id": "log_0001",
+  "id": 123,
   "module": "system",
-  "operationType": "update",
+  "operationType": "编辑",
   "result": "success",
-  "operator": "linxiao",
-  "summary": "更新用户 lihua 状态为 disabled",
+  "userId": "example",
+  "operationDesc": "更新用户状态",
   "createdAt": "2026-06-18 10:21:33"
 }
 ```
@@ -1353,19 +1355,19 @@ Base Path: `/api/operation-logs`
 
 - `keyword`：全局关键字
 - `module`：按模块过滤
-- `operationType`：操作类型，如 `create` / `update` / `delete`
-- `result`：`success` / `fail`
+- `operationType`：操作类型，按日志中的原值匹配
+- `result`：`success` / `failure`
 - `startTime`、`endTime`：时间范围
-- `page`、`pageSize`：分页参数
+- `page`、`pageSize`：页码和每页数量
 
 ### 10.4 分页返回
+
+列表按 `createdAt` 降序，同一时间按 `id` 降序。先在可见范围内统计并选取当前页编号，再读取这些日志的完整字段。越界时返回空列表，`total` 仍为符合条件的准确条数。
 
 ```json
 {
   "items": [],
-  "total": 0,
-  "page": 1,
-  "pageSize": 20
+  "total": 0
 }
 ```
 

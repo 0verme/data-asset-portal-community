@@ -3,7 +3,7 @@
 from datetime import datetime, timezone
 import json
 
-from sqlalchemy import and_, func, select
+from sqlalchemy import BigInteger, and_, func, literal, select
 
 from ..application import resolve_actor
 from ..application.errors import ApplicationError
@@ -12,6 +12,7 @@ from ..db.facade import database_transaction
 from ..db.reconciliation_v1 import batch
 from ..db.reference_candidates import decision, evidence, scope
 from ..db.tables import lineage_node
+from .audit_scope import audit_actor_matches
 from .operation_log_service import OPERATION_TYPE_CREATE, OPERATION_TYPE_UPDATE, operation_log_service
 from .reference_candidate_evidence import (
     SLOT, CandidateUnavailable, db, discover, evidence_revision, read_scope,
@@ -204,10 +205,17 @@ def change(key, body, idempotency_key):
         return _event(record)
 
 
+_EVENT_COLUMNS = (
+    decision.c.candidate_key, decision.c.source_table, decision.c.asset_id,
+    decision.c.classification, decision.c.version, decision.c.reason,
+    decision.c.actor_id, decision.c.decided_at, decision.c.evidence_version,
+)
+
+
 def _history_predicates(scope_key, key, user, read_all):
     where = [decision.c.scope_key == scope_key, decision.c.candidate_key == key]
     if not read_all:
-        where.append(decision.c.actor_id == user)
+        where.append(audit_actor_matches(decision.c.actor_id, user))
     return where
 
 
@@ -215,38 +223,75 @@ def history(key, page, size, *, user, read_all):
     with database_transaction():
         scope_key, _ = read_scope()
         where = _history_predicates(scope_key, key, user, read_all)
-        total = db.fetch_rows(select(func.count().label("n")).select_from(decision).where(*where))[0]["n"]
-        if not total:
-            raise CandidateMissing("治理历史不可用")
-        records = db.fetch_rows(
-            select(decision).where(*where).order_by(decision.c.version.desc())
-            .limit(size).offset((page - 1) * size)
+        versions = (
+            select(decision.c.version, func.count().over().label("total"))
+            .where(*where).order_by(decision.c.version.desc())
+            .limit(size).offset((page - 1) * size).subquery()
         )
-        return dict(items=[_event(r) for r in records], total=total)
+        records = db.fetch_rows(
+            select(*_EVENT_COLUMNS, versions.c.total)
+            .join(versions, decision.c.version == versions.c.version)
+            .where(*where).order_by(decision.c.version.desc())
+        )
+        if records:
+            return dict(items=[_event(r) for r in records], total=records[0]["total"])
+        # An empty first page already proves there are no visible decisions.
+        if page > 1:
+            total = db.fetch_rows(select(func.count().label("n")).select_from(decision).where(*where))[0]["n"]
+            if total:
+                return dict(items=[], total=total)
+        raise CandidateMissing("治理历史不可用")
+
+
+def _historical_decision(scope_key, key, version, user, read_all):
+    if not -(2**63) <= version < 2**63:
+        raise CandidateMissing("治理历史不可用")
+    where = _history_predicates(scope_key, key, user, read_all)
+    query = select(*_EVENT_COLUMNS).where(*where, decision.c.version == literal(version, BigInteger()))
+    if not read_all:
+        # A revocation may point at another decision. Check both owners in
+        # one statement while retaining the two distinct not-found responses.
+        original = decision.alias("original")
+        query = query.add_columns(original.c.version.label("visible_version")).outerjoin(original, and_(
+            original.c.scope_key == decision.c.scope_key,
+            original.c.candidate_key == decision.c.candidate_key,
+            original.c.version == decision.c.evidence_version,
+            audit_actor_matches(original.c.actor_id, user),
+        ))
+    rows = db.fetch_rows(query)
+    if not rows:
+        raise CandidateMissing("治理历史不可用")
+    chosen = rows[0]
+    if not read_all and chosen["visible_version"] is None:
+        raise CandidateMissing("治理证据不可用")
+    return chosen
+
+
+def _evidence_page(where, offset, size):
+    order = (evidence.c.target_table, evidence.c.relation_id, evidence.c.fact_id)
+    keys = (
+        select(evidence.c.relation_id, evidence.c.fact_id).where(*where)
+        .order_by(*order).limit(size).offset(offset).subquery()
+    )
+    return db.fetch_rows(
+        select(evidence, batch.c.header_json, batch.c.content_hash, lineage_node.c.node_name)
+        .select_from(evidence)
+        .join(keys, and_(evidence.c.relation_id == keys.c.relation_id, evidence.c.fact_id == keys.c.fact_id))
+        .outerjoin(batch, batch.c.batch_key == evidence.c.batch_key)
+        .outerjoin(lineage_node, (lineage_node.c.snapshot_id == evidence.c.snapshot_id)
+                   & (lineage_node.c.node_id == evidence.c.program_id))
+        .where(*where).order_by(*order)
+    )
 
 
 def historical_evidence(key, version, page, size, *, user, read_all):
     with database_transaction():
         scope_key, _ = read_scope()
-        where = _history_predicates(scope_key, key, user, read_all)
-        chosen = db.fetch_rows(select(decision).where(*where, decision.c.version == version))
-        if not chosen:
-            raise CandidateMissing("治理历史不可用")
-        chosen = chosen[0]
-        if not read_all and chosen["version"] != chosen["evidence_version"] and not db.fetch_rows(
-            select(decision.c.version).where(*where, decision.c.version == chosen["evidence_version"])
-        ):
-            raise CandidateMissing("治理证据不可用")
+        chosen = _historical_decision(scope_key, key, version, user, read_all)
         where = (evidence.c.candidate_key == key, evidence.c.version == chosen["evidence_version"])
         total = db.fetch_rows(select(func.count().label("n")).select_from(evidence).where(*where))[0]["n"]
-        rows = db.fetch_rows(
-            select(evidence, batch.c.header_json, batch.c.content_hash, lineage_node.c.node_name)
-            .outerjoin(batch, batch.c.batch_key == evidence.c.batch_key)
-            .outerjoin(lineage_node, (lineage_node.c.snapshot_id == evidence.c.snapshot_id)
-                       & (lineage_node.c.node_id == evidence.c.program_id))
-            .where(*where).order_by(evidence.c.target_table, evidence.c.relation_id, evidence.c.fact_id)
-            .limit(size).offset((page - 1) * size)
-        )
+        offset = (page - 1) * size
+        rows = _evidence_page(where, offset, size) if offset < total else []
         return dict(decision=_event(chosen), total=total, items=[
             dict(
                 batchKey=r["batch_key"], publicationHash=r["content_hash"],
