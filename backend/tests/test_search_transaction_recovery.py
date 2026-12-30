@@ -150,6 +150,29 @@ class SearchTransactionRecoveryTests(unittest.TestCase):
         self.assertEqual(["asset", "indicator"], [group["type"] for group in result["groups"]])
         self.assertNotIn("partial", result)
 
+    def test_keyword_search_reconnects_after_last_exact_rollback_only_when_expanding(self):
+        for keyword, expands in (("履约", True), ("no-alias", False)):
+            with self.subTest(keyword=keyword):
+                exact = FakeGaussDBJDBCConnection(fail_rollback=True)
+                fresh = FakeGaussDBJDBCConnection()
+                with (
+                    patch.object(self.provider, "_visible_configs", return_value=self.configs[:1]),
+                    patch.object(self.provider, "_search_one", side_effect=[
+                        {"type": "asset", "count": 0, "items": []},
+                        {"type": "asset", "count": 1, "items": [], "used_terms": ["fulfillment"]},
+                    ]) as search,
+                    patch("backend.app.services.search_provider.connect_with_profile", side_effect=[exact, fresh]) as connect,
+                ):
+                    result = self.provider.search(keyword, scope="asset", profile="internal")
+                self.assertTrue(exact.closed)
+                self.assertEqual(connect.call_count, 2 if expands else 1)
+                self.assertEqual(search.call_count, connect.call_count)
+                self.assertEqual(result["total"], int(expands))
+                if expands:
+                    self.assertIs(search.call_args.args[0], fresh)
+                    self.assertTrue(fresh.closed)
+                    self.assertEqual(fresh.rollback_calls, 1)
+
     def test_all_module_failures_keep_global_error_contract(self):
         connection = FakeGaussDBJDBCConnection(
             fail_statements={"asset-search", "indicator-search"}

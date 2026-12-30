@@ -32,6 +32,7 @@ from backend.app.services.report_service import ReportDataSourceError, ReportNot
 from backend.app.services.root_service import RootService, RootValidationError
 from backend.tests.audit_scope_contract import AuditScopeContract
 from backend.tests.indicator_write_contract import IndicatorWriteContract
+from backend.tests.keyword_search_contract import KeywordSearchContract
 from backend.tests.manual_write_contract import ManualWriteContract
 from backend.tests.mapping_import_contract import MappingImportContract
 from backend.tests.mapping_read_contract import MappingReadContract
@@ -43,7 +44,7 @@ from backend.tests.test_system_list_pagination_integration import _configured, _
 
 class _CatalogPaginationContract(
     AuditScopeContract, MappingImportContract, MappingReadContract, RootWriteContract, ReportWriteContract,
-    IndicatorWriteContract, ManualWriteContract, ParameterWriteContract,
+    IndicatorWriteContract, KeywordSearchContract, ManualWriteContract, ParameterWriteContract,
 ):
     provider = "sqlite"
     profile_env = ""

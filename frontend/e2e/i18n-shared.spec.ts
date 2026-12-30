@@ -291,6 +291,7 @@ test("Remote: search keeps adjacent 64-bit assets and same-name mapping rows dis
     switch (new URL(route.request().url()).pathname) {
       case "/api/auth/me": return route.fulfill({ status: 401, json: {} });
       case "/api/public-catalog/config": return route.fulfill({ json: { profile: "internal", exportEnabled: false } });
+      case "/api/system/public-config": return route.fulfill({ json: { data: { site: { display_name: "Portal" } } } });
       case "/api/system/menus": return route.fulfill({ json: { items: [warehouseMenu, { ...warehouseMenu,
         id: "2", code: "mapping", name: "映射", path: "/mapping" }] } });
       case "/api/ai/status": return route.fulfill({ json: { enabled: false } });

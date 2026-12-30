@@ -1,0 +1,164 @@
+"""Real SQL regression checks shared by the three catalog integration suites."""
+from __future__ import annotations
+
+from unittest.mock import patch
+
+from sqlalchemy import insert, update
+
+from backend.app.db.core import execute_statements_core, next_pk
+from backend.app.db.facade import database_transaction
+from backend.app.db.tables import asset_field, indicator_source
+from backend.app.services.search_provider import KeywordSearchProvider, SearchDataSourceError
+from backend.app.services.search_synonyms import SearchExpansion
+
+
+class KeywordSearchContract:
+    def _keyword(self, query, scope="all", limit=5, *, terms=(), fail_asset=False, **options):
+        provider = KeywordSearchProvider()
+        modules = {entity["module"] for entity in provider.ENTITY_CONFIGS}
+        expansion = SearchExpansion(query, "synonym", terms) if terms else None
+        reads = []
+        fetch = provider._fetch_rows_with_conn
+
+        def record(connection, sql, params=None):
+            if fail_asset and "p_asset_table t " in sql and provider._like_pattern(terms[0]) in params:
+                # A real failed SELECT leaves PostgreSQL aborted until rollback.
+                sql = sql.replace("p_asset_table t ", "missing_search_fixture t ")
+            rows = fetch(connection, sql, params=params)
+            reads.append(len(rows))
+            return rows
+
+        with (
+            patch.object(provider, "_enabled_menu_codes", return_value=modules),
+            patch.object(provider, "_fetch_rows_with_conn", side_effect=record),
+            patch("backend.app.services.search_provider.expand_search_query", return_value=expansion),
+        ):
+            try:
+                result = provider.search(query, scope, limit, **options)
+            except SearchDataSourceError as error:
+                self.fail(f"keyword search failed on {self.provider}: {error}")
+        if not fail_asset:
+            self.assertFalse(result.get("partial"), result.get("failedGroups"))
+        self.assertEqual(result["total"], result["estimatedTotal"])
+        self.assertEqual(result["total"], sum(group["count"] for group in result["groups"]))
+        self.assertEqual(result["hasMore"], any(group["hasMore"] for group in result["groups"]))
+        for group in result["groups"]:
+            self.assertNotIn("used_terms", group)
+            self.assertEqual(len(group["items"]), min(group["count"], limit))
+            self.assertEqual(group["hasMore"], group["count"] > limit)
+        return result, reads
+
+    def test_keyword_search_one_page_per_visible_group_even_for_six_empty_terms(self):
+        query = self.prefix + "absent"
+        terms = tuple(f"{query}_{i}" for i in range(6))
+        for options, statements in (({}, 9), ({"terms": terms}, 18), ({"terms": terms, "expand_terms": False}, 9)):
+            with self.subTest(options=options):
+                result, reads = self._keyword(query, **options)
+                self.assertEqual(result["groups"], [])
+                self.assertNotIn("expandedFrom", result)
+                self.assertEqual(reads, [0] * statements)
+
+    def test_keyword_search_union_counts_same_names_and_off_page_terms(self):
+        self._mapping_fixture()
+        # Five active parents share both table and field display names. Each
+        # contributes one literal wildcard hit and one remaining field.
+        first = self.prefix + "_%~hit"
+        extra = self.prefix + "other"
+        terms = (first, self.prefix + "same", extra)
+        for limit in (1, 5, 10, 50):
+            with self.subTest(limit=limit):
+                result, reads = self._keyword(self.prefix + "absent", "field", limit, terms=terms)
+                self.assertEqual(result["total"], 10)
+                self.assertEqual(result["expandedTerms"], list(terms))
+                items = result["groups"][0]["items"]
+                self.assertEqual([item["title"] for item in items], ([first] * 5 + [extra] * 5)[:limit])
+                self.assertEqual(
+                    [item["matchedFields"][0]["value"].split(" → ")[-1] for item in items],
+                    ([first] * 5 + [terms[1]] * 5)[:limit],
+                )
+                self.assertEqual(reads, [0, min(10, limit)])
+        exact, reads = self._keyword(first, "field", 2, terms=terms)
+        self.assertEqual(exact["total"], 5)
+        self.assertNotIn("expandedTerms", exact)
+        self.assertEqual(reads, [2])
+
+    def test_keyword_search_evidence_bounded_by_page_and_winning_term(self):
+        first = self.prefix + "live_field"
+        query = self.prefix + "absent"
+        terms = (first, self.live_name)
+        before, reads = self._keyword(first, "asset")
+        self.assertEqual(before["total"], 1)
+        self.assertEqual(reads, [1, 3])
+        start = next_pk(self.profile, asset_field, asset_field.c.field_id)
+        keys = list(range(start, start + 64))
+        self.field_ids.extend(keys)
+        with database_transaction():
+            execute_statements_core(self.profile, [
+                insert(asset_field).values(
+                    field_id=pk, asset_id=self.asset_ids[0], field_name=f"{first}_extra{index}",
+                    field_order=index + 4, nullable_flag="Y", pk_flag="N", partition_flag="N",
+                    is_deleted="N", created_by="dap464", updated_by="dap464",
+                ) for index, pk in enumerate(keys)
+            ])
+        for limit in (1, 2, 5):
+            with self.subTest(limit=limit):
+                result, reads = self._keyword(query, "asset", limit, terms=terms, include_field_ids=True)
+                self.assertEqual(result["total"], 2)
+                self.assertEqual(result["expandedTerms"], list(terms))
+                items = result["groups"][0]["items"]
+                self.assertEqual([item["assetId"] for item in items], self.asset_ids[:limit])
+                evidence = items[0]["matchedFields"]
+                self.assertEqual(evidence[0], {"label": "同义词扩展", "value": f"{query} → {first}"})
+                self.assertEqual([e["fieldId"] for e in evidence[1:]], self.field_ids[:3])
+                if limit > 1:
+                    self.assertEqual(items[1]["matchedFields"][1], {"label": "资产表", "value": self.live_name})
+                self.assertEqual(reads, [0, min(limit, 2), 3])
+        after, reads = self._keyword(first, "asset")
+        self.assertEqual(before, after)
+        self.assertEqual(reads, [1, 3])
+
+    def test_keyword_search_skips_blank_source_evidence_before_ranking(self):
+        start = next_pk(self.profile, indicator_source, indicator_source.c.source_pk)
+        with database_transaction():
+            execute_statements_core(self.profile, [
+                update(indicator_source).where(indicator_source.c.indicator_pk == self.indicator_ids[0]).values(source_order=9),
+                *(insert(indicator_source).values(
+                    source_pk=start + i, indicator_pk=self.indicator_ids[0],
+                    source_asset_id=self.asset_ids[0], source_field_id=None, source_order=i,
+                    is_deleted="N", created_by="dap464", updated_by="dap464",
+                ) for i in range(4)),
+            ])
+        for limit in (1, 5):
+            result, reads = self._keyword(self.live_name, "metric", limit)
+            self.assertEqual(result["total"], 7)
+            items = result["groups"][0]["items"]
+            self.assertEqual([item["id"] for item in items], self.indicator_codes[:limit])
+            for item in items:
+                self.assertEqual(item["matchedFields"], [
+                    {"label": "来源表/字段", "value": self.prefix + "live_field_0"},
+                ])
+            self.assertEqual(reads, [limit, limit])
+
+    def test_keyword_search_expansion_failure_is_partial_and_cannot_authorize_source_reads(self):
+        query = self.prefix + "absent"
+        terms = (self.live_name, self.indicator_codes[0])
+        result, _ = self._keyword(query, terms=terms, fail_asset=True, include_field_ids=True)
+        self.assertTrue(result.get("partial"))
+        self.assertEqual(result["failedGroups"], ["asset"])
+        self.assertFalse(result["canReadSourceAssets"])
+        self.assertTrue(result["canReadIndicators"])
+        self.assertEqual([group["type"] for group in result["groups"]], ["indicator"])
+        self.assertEqual(result["expandedTerms"], list(terms))
+        self.assertEqual(result["total"], 7)
+
+    def test_keyword_search_strict_visibility_excludes_hidden_only_terms(self):
+        query = self.prefix + "absent"
+        terms = (self.prefix + "person-", self.indicator_codes[2])
+        result, reads = self._keyword(query, "indicator", terms=terms, profile="strict")
+        self.assertEqual(result["total"], 1)
+        self.assertEqual(result["expandedTerms"], [terms[1]])
+        self.assertNotIn("person-", str(result))
+        self.assertEqual(reads, [0, 1, 0])
+        internal, _ = self._keyword(query, "indicator", terms=terms, profile="internal")
+        self.assertEqual(internal["total"], 7)
+        self.assertEqual(internal["expandedTerms"], list(terms))
