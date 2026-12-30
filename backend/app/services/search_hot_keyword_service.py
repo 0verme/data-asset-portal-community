@@ -25,6 +25,7 @@ from ..migrations.search_hot_keyword_seed import (
     recommendation_type,
 )
 from ..repositories.search_hot_keyword_repository import SearchHotKeywordRepository
+from .write_conflicts import resolve_write_conflicts
 from .operation_log_service import (
     OPERATION_TYPE_CREATE,
     OPERATION_TYPE_DELETE,
@@ -319,7 +320,7 @@ class SearchHotKeywordService(AuditActorMixin):
             ]
             raise SearchHotKeywordValidationError("首页推荐分组配置无效", details) from None
 
-        with self._audit(
+        with resolve_write_conflicts(), self._audit(
             module_name=AUDIT_MODULE_NAME,
             operation_type=OPERATION_TYPE_UPDATE,
             operation_object=RECOMMENDATION_GROUP_CATEGORY,
@@ -502,7 +503,7 @@ class SearchHotKeywordService(AuditActorMixin):
                 [{"field": "scope", "message": "仅支持 all、hot_keyword、ai_example 或 indicator_development"}],
             )
         groups = default_recommendation_groups()
-        with self._audit(
+        with resolve_write_conflicts(), self._audit(
             module_name=AUDIT_MODULE_NAME,
             operation_type=OPERATION_TYPE_UPDATE,
             operation_object=f"restore-defaults:{normalized_scope}",

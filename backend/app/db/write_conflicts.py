@@ -1,6 +1,7 @@
 """Recognize specific driver conflicts without parsing database error messages."""
 
 import sqlite3
+from contextlib import contextmanager
 
 
 def _causes(error: Exception):
@@ -61,3 +62,24 @@ def is_deadlock(error: Exception) -> bool:
                 and cause.args and cause.args[0] == 1213):
             return True
     return False
+
+
+class KeyWriteConflict(Exception):
+    def __init__(self, recheck):
+        super().__init__("Conflicting business write")
+        self.recheck = recheck
+
+
+@contextmanager
+def key_write(recheck=None):
+    """Scope to business DML. Audit, commit and read failures must propagate."""
+    try:
+        yield
+    except Exception as error:
+        if is_deadlock(error):
+            # The surviving transaction may still be running. A deadlock
+            # alone is no evidence that the requested code is taken.
+            raise KeyWriteConflict(None) from error
+        if not is_unique_violation(error):
+            raise
+        raise KeyWriteConflict(recheck) from error

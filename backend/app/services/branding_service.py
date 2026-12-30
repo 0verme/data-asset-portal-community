@@ -20,6 +20,7 @@ from ..db.service import CoreAccess
 from ..db.tables import code_category, code_item
 from .operation_log_service import OPERATION_TYPE_UPDATE, operation_log_service
 from .system_management_service import SystemDataSourceError
+from .write_conflicts import ConcurrentWriteError, key_write, resolve_write_conflicts
 
 BRANDING_CATEGORY_CODE = "SITE_BRANDING_CONFIG"
 BRANDING_ITEM_CODE = "CONFIG"
@@ -401,8 +402,8 @@ class BrandingService(AuditActorMixin):
     def _core_next(self, table, column) -> int:
         return self._core.next_pk(table, column)
 
-    def _reserved_rows(self) -> list[dict[str, Any]]:
-        return self._core_fetch(
+    def _reserved_rows(self, *, lock=False) -> list[dict[str, Any]]:
+        statement = (
             select(
                 code_item.c.item_id,
                 code_item.c.ext_json,
@@ -419,9 +420,12 @@ class BrandingService(AuditActorMixin):
                 code_item.c.item_code == BRANDING_ITEM_CODE,
             )
         )
+        return self._core_fetch(self._core.for_update(statement) if lock else statement)
 
     def _load_config(self, *, public_read: bool = False) -> dict[str, Any]:
-        rows = self._reserved_rows()
+        return self._config_from_rows(self._reserved_rows(), public_read=public_read)
+
+    def _config_from_rows(self, rows, *, public_read=False) -> dict[str, Any]:
         if len(rows) > 1:
             raise BrandingDataSourceError("站点品牌配置存在重复记录")
         if not rows:
@@ -594,22 +598,38 @@ class BrandingService(AuditActorMixin):
                 raise BrandingValidationError("品牌基线引用的资源文件不可用") from None
         return config
 
-    def _persist(self, config: dict[str, Any]) -> None:
+    def _persist(self, config: dict[str, Any], *, expected_rows) -> None:
+        now_actor = self._default_operator
+        values_json = json.dumps(config, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        if expected_rows:
+            # A partial patch and its audit before-value came from this one
+            # reserved item. Lock it and reject a concurrent replacement.
+            if self._reserved_rows(lock=True) != expected_rows:
+                raise ConcurrentWriteError()
+            self._core_execute([
+                update(code_item)
+                .where(code_item.c.item_id == expected_rows[0]["item_id"])
+                .values(
+                    ext_json=values_json,
+                    is_active="N",
+                    updated_by=now_actor,
+                    updated_at=func.current_timestamp(),
+                )
+            ])
+            return
+
+        # The item was absent when we prepared the write. A concurrent first
+        # save must collide with an INSERT, never become an unsolicited UPDATE.
         categories = self._core_fetch(
             select(code_category.c.category_id, code_category.c.is_active).where(
                 code_category.c.category_code == BRANDING_CATEGORY_CODE,
             )
         )
-        rows = self._reserved_rows()
-        if len(categories) > 1 or len(rows) > 1:
+        if len(categories) > 1:
             raise BrandingDataSourceError("站点品牌配置存在重复记录")
         if categories and str(categories[0].get("is_active") or "N").upper() != "N":
             raise BrandingDataSourceError("保留的站点品牌配置必须保持停用状态")
-        if rows and (str(rows[0].get("item_active") or "N").upper() != "N" or str(rows[0].get("category_active") or "N").upper() != "N"):
-            raise BrandingDataSourceError("保留的站点品牌配置必须保持停用状态")
 
-        now_actor = self._default_operator
-        values_json = json.dumps(config, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
         statements = []
         if not categories:
             statements.append(insert(code_category).values(
@@ -623,39 +643,29 @@ class BrandingService(AuditActorMixin):
                 created_by=now_actor,
                 updated_by=now_actor,
             ))
-        if rows:
-            statements.append(
-                update(code_item)
-                .where(code_item.c.item_id == rows[0]["item_id"])
-                .values(
-                    ext_json=values_json,
-                    is_active="N",
-                    updated_by=now_actor,
-                    updated_at=func.current_timestamp(),
-                )
-            )
-        else:
-            statements.append(insert(code_item).values(
-                item_id=self._core_next(code_item, code_item.c.item_id),
-                category_code=BRANDING_CATEGORY_CODE,
-                item_code=BRANDING_ITEM_CODE,
-                item_name=BRANDING_ITEM_NAME,
-                item_value="stored-in-ext-json",
-                item_desc="站点品牌 JSON 配置；请使用专用管理 API。",
-                display_order=1,
-                ext_json=values_json,
-                is_active="N",
-                remark="隐藏保留参数，不可经通用参数字典接口修改。",
-                created_by=now_actor,
-                updated_by=now_actor,
-            ))
-        self._core_execute(statements)
+        statements.append(insert(code_item).values(
+            item_id=self._core_next(code_item, code_item.c.item_id),
+            category_code=BRANDING_CATEGORY_CODE,
+            item_code=BRANDING_ITEM_CODE,
+            item_name=BRANDING_ITEM_NAME,
+            item_value="stored-in-ext-json",
+            item_desc="站点品牌 JSON 配置；请使用专用管理 API。",
+            display_order=1,
+            ext_json=values_json,
+            is_active="N",
+            remark="隐藏保留参数，不可经通用参数字典接口修改。",
+            created_by=now_actor,
+            updated_by=now_actor,
+        ))
+        with key_write():
+            self._core_execute(statements)
 
     @actor_aware
     def update_admin_config(self, payload: Any, *, transaction=None) -> dict[str, Any]:
-        before = self._load_config()
+        expected_rows = self._reserved_rows()
+        before = self._config_from_rows(expected_rows)
         after = self._normalize_update(payload, before)
-        with operation_log_service.audit(
+        with resolve_write_conflicts(), operation_log_service.audit(
             module_name="站点品牌",
             operation_type=OPERATION_TYPE_UPDATE,
             operation_object=BRANDING_CATEGORY_CODE,
@@ -664,14 +674,15 @@ class BrandingService(AuditActorMixin):
             before=before,
             after=after,
         ):
-            self._persist(after)
+            self._persist(after, expected_rows=expected_rows)
         return {"config": after, "version": _version(after)}
 
     @actor_aware
     def reset_admin_config(self) -> dict[str, Any]:
-        before = self._load_config()
+        expected_rows = self._reserved_rows()
+        before = self._config_from_rows(expected_rows)
         after = _copy_config()
-        with operation_log_service.audit(
+        with resolve_write_conflicts(), operation_log_service.audit(
             module_name="站点品牌",
             operation_type=OPERATION_TYPE_UPDATE,
             operation_object=BRANDING_CATEGORY_CODE,
@@ -679,7 +690,7 @@ class BrandingService(AuditActorMixin):
             before=before,
             after=after,
         ):
-            self._persist(after)
+            self._persist(after, expected_rows=expected_rows)
         return {"config": after, "version": _version(after)}
 
     @actor_aware

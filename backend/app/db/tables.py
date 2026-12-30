@@ -358,7 +358,7 @@ indicator_path_config = _table(
 
 code_category = _table(
     "p_code_category",
-    Column("category_id", Integer, primary_key=True),
+    Column("category_id", BigInteger().with_variant(Integer(), "sqlite"), primary_key=True),
     Column("category_code", String(64), nullable=False),
     Column("category_name", String(128), nullable=False),
     Column("category_desc", Text),
