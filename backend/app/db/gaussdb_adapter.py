@@ -81,6 +81,18 @@ def normalize_bind_params(params):
     return tuple(normalize_bind_value(value) for value in params)
 
 
+def streaming_cursor(connection, batch_size: int):
+    """Set the JDBC fetch hint before execution, not just on Python fetchmany."""
+    # In JayDeBeApi 1.2.3 this hook runs after prepareStatement and before
+    # execute, including queries with no parameters. Keep it adapter-local.
+    class StreamingCursor(jaydebeapi.Cursor):
+        def _set_stmt_parms(self, prepared, parameters):
+            prepared.setFetchSize(batch_size)
+            super()._set_stmt_parms(prepared, parameters)
+
+    return StreamingCursor(connection, connection._converters)
+
+
 def connect(config: dict):
     connection = jaydebeapi.connect(
         config["driver"],

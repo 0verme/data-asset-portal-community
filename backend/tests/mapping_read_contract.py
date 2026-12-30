@@ -1,15 +1,15 @@
 """Live field and table pages and independent statistics on all pagination providers."""
 
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from secrets import randbits
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
-from sqlalchemy import BigInteger, delete, literal
+from sqlalchemy import BigInteger, delete, event, literal, select
 from sqlalchemy.sql import visitors
 from sqlalchemy.sql.selectable import Subquery
 
 from backend.app.db.core import _compile_for_jdbc
-from backend.app.db.facade import database_transaction
+from backend.app.db.facade import database_transaction, get_engine
 from backend.app.db.tables import data_source, mapping_field, mapping_table, upstream_system
 from backend.app.services.field_mapping_service import FieldMappingService
 from backend.app.services.upstream_service import UpstreamService
@@ -88,6 +88,110 @@ class MappingReadContract:
             self.assertNotIn("POSTCOMPILE", jdbc)
             self.assertNotIn(self.prefix, jdbc)
             self.assertEqual(jdbc.count("?"), len(params))
+
+    def test_mapping_read_export_streams_one_ordered_select(self):
+        service, tables, _, system = self._mapping_fixture()
+        engine = get_engine(service._profile())
+        fields = [tables[0] + i * 3 + j for j in (0, 1) for i in range(6)]
+        observed = []
+
+        def observe(_connection, cursor, _sql, _parameters, context, _many):
+            observed.append((context.compiled.statement, context.execution_options, cursor))
+
+        event.listen(engine, "after_cursor_execute", observe)
+        self.addCleanup(event.remove, engine, "after_cursor_execute", observe)
+        for view, export, key, expected in (
+            ("field", service.iter_field_mapping_export_batches, "fieldPk", fields),
+            ("table", service.iter_table_mapping_export_batches, "tablePk", tables),
+        ):
+            # Cover an exact multiple, a short tail, and a zero-row result.
+            for size, term in ((3, self.prefix), (5, self.prefix), (3, self.prefix + "absent")):
+                with self.subTest(view=view, size=size, term=term):
+                    params = dict(sourceSystemId=str(system), srcTable=term, page=3, pageSize=1, limit=1)
+                    observed.clear()
+                    self.executed_sql.clear()
+                    with patch("backend.app.services.field_mapping_service.FIELD_MAPPING_EXPORT_BATCH_SIZE", size):
+                        batches = list(export(params))
+                    wanted = expected if term == self.prefix else []
+                    self.assertEqual(
+                        [wanted[i:i + size] for i in range(0, len(wanted), size)],
+                        [[item[key] for item in batch] for batch in batches],
+                    )
+                    self.assertEqual(1, len(self.executed_sql))
+                    self.assertEqual(1, len(observed))
+                    statement, options, cursor = observed[0]
+                    self.assertEqual(size, options["yield_per"])
+                    self.assertIsNone(statement._limit_clause)
+                    self.assertIsNone(statement._offset_clause)
+                    if self.provider == "postgres":
+                        self.assertTrue(cursor.name)
+                    if self.provider == "mysql":
+                        self.assertEqual("SSCursor", type(cursor).__name__)
+                    if self.provider == "sqlite":
+                        sql, binds, _ = _compile_for_jdbc(
+                            "offline", statement, config={"type": "gaussdb", "schema": "dap"},
+                        )
+                        self.assertIn("dap.p_field_mapping", sql)
+                        self.assertNotIn(term, sql)
+                        self.assertEqual(sql.count("?"), len(binds))
+
+    def test_mapping_read_export_first_batch_and_owned_connection_release(self):
+        service, _, _, system = self._mapping_fixture()
+        engine = get_engine(service._profile())
+        reads = []
+        returned = []
+
+        def observe(_connection, cursor, _sql, _parameters, context, _many):
+            # Observe the actual driver cursor, before SQLAlchemy buffers rows.
+            probe = Mock(wraps=cursor)
+            probe.description = cursor.description
+
+            def fetch(size):
+                rows = cursor.fetchmany(size)
+                reads.append(len(rows))
+                return rows
+
+            probe.fetchmany.side_effect = fetch
+            probe.fetchall.side_effect = AssertionError("unbounded export fetch")
+            context.cursor = probe
+
+        def checkin(*_args):
+            returned.append(True)
+
+        for target, event_name, listener in (
+            (engine, "after_cursor_execute", observe), (engine.pool, "checkin", checkin),
+        ):
+            event.listen(target, event_name, listener)
+            self.addCleanup(event.remove, target, event_name, listener)
+
+        for export in (service.iter_field_mapping_export_batches, service.iter_table_mapping_export_batches):
+            with self.subTest(export=export.__name__), patch(
+                "backend.app.services.field_mapping_service.FIELD_MAPPING_EXPORT_BATCH_SIZE", 2
+            ):
+                reads.clear()
+                returned.clear()
+                with closing(export({"sourceSystemId": str(system)})) as batches:
+                    self.assertEqual(2, len(next(batches)))
+                    self.assertEqual(2, sum(reads))
+                    self.assertEqual([], returned)
+                self.assertEqual([True], returned)
+
+    def test_mapping_read_export_reuses_transaction_and_closes_early(self):
+        service, tables, _, system = self._mapping_fixture()
+        params = {"sourceSystemId": str(system)}
+        with self.assertRaisesRegex(RuntimeError, "cancel edit"):
+            with database_transaction():
+                service._db.execute(delete(mapping_field).where(mapping_field.c.table_pk == tables[0]))
+                with patch("backend.app.services.field_mapping_service.FIELD_MAPPING_EXPORT_BATCH_SIZE", 2):
+                    with closing(service.iter_table_mapping_export_batches(params)) as batches:
+                        self.assertEqual(tables[1:3], [item["tablePk"] for item in next(batches)])
+                # A new query must work immediately, with the change still pending.
+                rows = service._db.fetch_rows(select(mapping_field.c.field_pk).where(
+                    mapping_field.c.table_pk == tables[0]
+                ))
+                self.assertEqual([], rows)
+                raise RuntimeError("cancel edit")
+        self.assertEqual(12, service.get_field_mappings(params)["total"])
 
     def test_mapping_read_field_pages_interleave_same_sources(self):
         service, tables, _, _ = self._mapping_fixture()

@@ -687,6 +687,20 @@ test("direct linked field URL loads only field details with its route filters", 
   await expect(page).toHaveURL(/tab=field/);
 });
 
+test("field-mapping column contract keeps legacy load modes distinct from known codes", async ({ page }) => {
+  await installApiFixtures(page, {
+    onTables: async (route) => {
+      const items = ["full ", "FULL", "   ", "full"].map((loadMode, index) => ({
+        ...tableRow("LEGACY_" + index), loadMode,
+      }));
+      await route.fulfill({ json: { items, total: items.length, page: 1, pageSize: 50 } });
+    },
+  });
+  await page.goto("/field-mapping");
+  const modes = page.locator("#field-mapping-results-table tbody tr td:nth-child(5)");
+  await expect(modes).toHaveText(["未知（full ）", "未知（FULL）", "未设置", "全量"]);
+});
+
 test("field-mapping column contract aligns target values, distinguishes load modes and preserves CSV columns", async ({ page }, testInfo) => {
   const rows = [
     {

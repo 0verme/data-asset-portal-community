@@ -38,7 +38,13 @@ import {
 import { API_MODE } from "../config/apiMode.ts";
 import { MappingInspection, MappingInspectionTrigger } from "./fieldMapping/MappingInspection.tsx";
 import { MappingReferences } from "./fieldMapping/MappingReferences.tsx";
-import { formatFieldMappingLoadMode, hasConfiguredFieldMappingValue, isFieldMappingLoadModeKey, LOAD_MODE_META } from "../api/fieldMappingModel.ts";
+import {
+  fieldMappingLoadModeValue,
+  formatFieldMappingLoadMode,
+  hasConfiguredFieldMappingValue,
+  isFieldMappingLoadModeKey,
+  LOAD_MODE_META,
+} from "../api/fieldMappingModel.ts";
 import { DEFAULT_MAPPING_ROUTE } from "../config/defaults.ts";
 import type { MappingRoute } from "../routing/types.ts";
 import { ActionErrorBanner, EmptyState } from "./common/index.ts";
@@ -198,7 +204,7 @@ function MappingCellText({ value, className = "" }: { value: string; className?:
 }
 
 function renderLoadMode(value: unknown, t: TFunction<"fieldMapping">) {
-  const mode = String(value ?? "").trim();
+  const mode = fieldMappingLoadModeValue(value);
   if (isFieldMappingLoadModeKey(mode)) {
     return <span className={`tag ${LOAD_MODE_META[mode].tone}`}>{t(`loadModes.${mode}`)}</span>;
   }

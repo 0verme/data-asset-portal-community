@@ -35,6 +35,13 @@ def _positive_int(value, key: str) -> int:
     return result
 
 
+def streaming_cursor(connection, batch_size: int):
+    """Use the same unbuffered driver cursor as SQLAlchemy yield_per."""
+    from pymysql.cursors import SSCursor
+
+    return connection.cursor(SSCursor)
+
+
 def connect(config: dict):
     charset = str(config.get("charset", "utf8mb4"))
     collation = str(config.get("collation", "utf8mb4_unicode_ci"))

@@ -515,6 +515,40 @@ class FieldMappingSortingTests(unittest.TestCase):
         self.assertEqual(expected, read_pages())
 
 
+    def test_exports_accept_legacy_sqlite_timestamps_like_pages(self):
+        connection = connect({"type": "sqlite", "database": str(self.database)})
+        try:
+            connection.execute(
+                "UPDATE dwp.p_field_mapping_field SET updated_at = "
+                "CASE WHEN table_pk = 201 THEN '' ELSE '2026-03-01 01:30:45 UTC' END"
+            )
+            connection.commit()
+        finally:
+            connection.close()
+        for page, export in (
+            (self.service.get_field_mappings, self.service.iter_field_mapping_export_batches),
+            (self.service.get_table_mappings, self.service.iter_table_mapping_export_batches),
+        ):
+            for pk, expected in ((201, ""), (202, "2026-03-01")):
+                with self.subTest(export=export.__name__, pk=pk):
+                    params = {"tablePk": str(pk)}
+                    rows = page(params)["items"]
+                    self.assertEqual(expected, rows[0]["updatedAt"])
+                    self.assertEqual(rows, [item for batch in export(params) for item in batch])
+
+    def test_slow_export_fetches_are_logged_without_search_terms(self):
+        for export in (
+            self.service.iter_field_mapping_export_batches, self.service.iter_table_mapping_export_batches,
+        ):
+            with self.subTest(export=export.__name__), patch(
+                "backend.app.utils.service_perf.SLOW_SERVICE_THRESHOLD_SECONDS", 0
+            ):
+                with self.assertLogs("backend.app.services.field_mapping_service", level="WARNING") as logs:
+                    list(export({"keyword": "sensitive-search-term"}))
+                self.assertIn(export.__name__, logs.output[0])
+                self.assertIn("keyword_empty=False", logs.output[0])
+                self.assertNotIn("sensitive-search-term", str(logs.output))
+
     def test_field_export_ignores_current_page_and_keeps_filter_order_bom_and_formula_safety(self):
         self._seed_export_mapping()
         with patch("backend.app.services.field_mapping_service.FIELD_MAPPING_EXPORT_BATCH_SIZE", 2):
@@ -559,6 +593,9 @@ class FieldMappingSortingTests(unittest.TestCase):
         for source_id, system_id, table_pk, source_table, target_table, load_mode in (
             (5, 105, 205, "missing_mode", "TARGET_MISSING_MODE", None),
             (6, 106, 206, "unknown_mode", "TARGET_UNKNOWN_MODE", "future_mode"),
+            (7, 107, 207, "legacy_mode", "TARGET_LEGACY_MODE", "full "),
+            (8, 108, 208, "upper_mode", "TARGET_UPPER_MODE", "FULL"),
+            (9, 109, 209, "blank_mode", "TARGET_BLANK_MODE", "  "),
         ):
             self._insert_extra_mapping(
                 source_id=source_id,
@@ -594,6 +631,9 @@ class FieldMappingSortingTests(unittest.TestCase):
                 exported = {row[1]: row[mode_column] for row in rows[1:]}
                 self.assertEqual("未设置", exported["missing_mode"])
                 self.assertEqual("未知（future_mode）", exported["unknown_mode"])
+                self.assertEqual("未知（full ）", exported["legacy_mode"])
+                self.assertEqual("未知（FULL）", exported["upper_mode"])
+                self.assertEqual("未设置", exported["blank_mode"])
 
     def test_table_export_streams_all_filtered_tables_in_stable_order_across_batches(self):
         self._seed_export_mapping()

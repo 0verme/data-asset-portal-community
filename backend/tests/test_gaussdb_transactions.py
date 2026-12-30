@@ -3,8 +3,11 @@ import sys
 import types
 import unittest
 from contextlib import ExitStack
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
+from sqlalchemy import literal_column, select, text
+
+from backend.app.db import core
 from backend.app.db.facade import (
     _connect_gaussdb,
     _prepare_execute_args,
@@ -12,6 +15,8 @@ from backend.app.db.facade import (
     database_transaction,
     execute_statements,
 )
+from backend.app.db.tables import mapping_table
+from backend.app.db.write_target import WriteTargetError
 
 
 _HAS_JAYDEBEAPI = importlib.util.find_spec("jaydebeapi") is not None
@@ -107,6 +112,67 @@ class GaussDbConnectionTests(unittest.TestCase):
 
         conn.jconn.setAutoCommit.assert_called_once_with(False)
         conn.close.assert_called_once_with()
+
+
+class StreamingReadTests(unittest.TestCase):
+    def test_rejects_invalid_batches_and_non_read_statements_before_connecting(self):
+        modifying = mapping_table.delete().returning(mapping_table.c.table_pk).cte()
+        with patch.object(core, "get_db_profile") as profile:
+            for query in (
+                text("SELECT 1"), mapping_table.delete(), select(1).add_cte(modifying),
+                select(text("1")), select(literal_column("1")), select(mapping_table).with_for_update(),
+            ):
+                with self.subTest(query=type(query).__name__), self.assertRaises((TypeError, WriteTargetError)):
+                    list(core.iter_row_batches_core("primary", query, 1))
+            for size in (0, -1, True, 1.5):
+                with self.subTest(size=size), self.assertRaises(ValueError):
+                    list(core.iter_row_batches_core("primary", select(1), size))
+            profile.assert_not_called()
+
+    def test_jdbc_fetch_hint_precedes_execution_and_owned_resources_close_on_error(self):
+        conn = MagicMock()
+        prepared = MagicMock()
+        cur = MagicMock()
+        cur.fetchmany.side_effect = [[(42,), (43,)], RuntimeError("driver failure")]
+
+        class DriverCursor:
+            description = [("table_pk",)]
+            fetchmany = cur.fetchmany
+            close = cur.close
+
+            def __init__(self, connection, converters):
+                cur.open(connection, converters)
+
+            def execute(self, sql, params):
+                cur.query(sql)
+                self._set_stmt_parms(prepared, params)
+                prepared.execute()
+
+            def _set_stmt_parms(self, stmt, params):
+                stmt.bind(params)
+
+        with _jaydebeapi_connect_patch(conn), patch(
+            "backend.app.db.gaussdb_adapter.jaydebeapi.Cursor", DriverCursor, create=True
+        ), patch.object(core, "get_db_profile", return_value=GAUSS_PROFILE), patch.object(
+            core, "get_engine", return_value=None
+        ), patch.object(core, "connect_with_profile", return_value=conn):
+            pk = mapping_table.c.table_pk
+            it = core.iter_row_batches_core("primary", select(pk).where(pk.in_([42, 43, 44])), 2)
+            self.assertEqual([{"table_pk": 42}, {"table_pk": 43}], next(it))
+            cur.open.assert_called_once_with(conn, conn._converters)
+            sql = cur.query.call_args.args[0]
+            self.assertIn("dap.p_field_mapping_table", sql)
+            self.assertEqual(3, sql.count("?"))
+            self.assertEqual(
+                [call.setFetchSize(2), call.bind((42, 43, 44)), call.execute()],
+                prepared.method_calls,
+            )
+            conn.close.assert_not_called()
+            with self.assertRaisesRegex(RuntimeError, "driver failure"):
+                next(it)
+            self.assertEqual([call(2), call(2)], cur.fetchmany.call_args_list)
+            cur.close.assert_called_once()
+            conn.close.assert_called_once()
 
 
 class DatabaseTransactionTests(unittest.TestCase):

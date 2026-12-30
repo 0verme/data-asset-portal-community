@@ -3,19 +3,41 @@
 from __future__ import annotations
 
 import os
+import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
 from fastapi.testclient import TestClient
 
 from backend.app.application import Identity
-from backend.app.authorization.core import AuthorizationService
+from backend.app.authorization.core import AuthorizationService, AuthorizationSubject
+from backend.app.fastapi.routers import field_mappings
+from backend.app.services.field_mapping_service import FieldMappingDataSourceError
 from backend.app.fastapi_app import create_fastapi_app
 from backend.app.settings import (
     get_public_catalog_config,
     get_public_catalog_export_enabled,
     get_public_catalog_profile,
 )
+
+
+class MappingDownloadTests(unittest.IsolatedAsyncioTestCase):
+    async def test_disconnect_closes_the_file_including_before_the_first_chunk(self):
+        for fail_at in ("http.response.start", "http.response.body"):
+            with self.subTest(fail_at=fail_at):
+                spool = tempfile.SpooledTemporaryFile(max_size=1, mode="w+", encoding="utf-8")
+                self.addCleanup(spool.close)
+                spool.write("two lines\nsecond\n")
+                spool.seek(0)
+
+                async def send(message):
+                    if message["type"] == fail_at:
+                        raise RuntimeError("send interrupted")
+
+                response = field_mappings._CsvDownload(spool, "field")
+                with self.assertRaisesRegex(RuntimeError, "send interrupted"):
+                    await response({"type": "http", "asgi": {"spec_version": "2.4"}}, None, send)
+                self.assertTrue(spool.closed)
 
 
 class PublicCatalogProfileSettingsTests(unittest.TestCase):
@@ -184,6 +206,88 @@ class PublicCatalogProfileSettingsTests(unittest.TestCase):
                         "sortKey": None,
                         "sortDirection": None,
                     })
+
+    def test_mapping_export_rechecks_access_after_releasing_the_cursor(self):
+        identity = Identity("reader", "Alice", "Alice", session_version=7)
+        for change, expected in (
+            ("allowed", 200), ("user", 401), ("role", 403), ("session", 401),
+            ("guest-policy", 401), ("guest-profile", 403), ("close-error", 500),
+        ):
+            with self.subTest(change=change), patch.dict(os.environ, {
+                "PUBLIC_CATALOG_PROFILE": "strict",
+                "PUBLIC_CATALOG_EXPORT_ENABLED": "true",
+            }):
+                # A revoked account must not fall back to the enabled guest export.
+                guest = change.startswith("guest-")
+                events = []
+                repository = MagicMock()
+
+                def subject(actor):
+                    events.append(("user", actor.user))
+                    finished = "closed" in events
+                    self.assertEqual(7, actor.session_version)
+                    if finished and change == "session":
+                        # The user's current session version no longer matches.
+                        return None
+                    return AuthorizationSubject(
+                        "alice", "reader",
+                        user_enabled=not (finished and change == "user"),
+                        role_enabled=not (finished and change == "role"),
+                    )
+
+                repository.get_subject.side_effect = subject
+                repository.get_permissions.return_value = {"field_mapping:read"}
+
+                def batches():
+                    for _ in range(4):
+                        events.append("batch")
+                        yield [{
+                            "systemName": "source", "systemCode": "SRC",
+                            "srcTable": "ORDERS", "srcField": "ID", "srcType": "int",
+                            "srcComment": "private marker", "targetTable": "DWF",
+                            "targetField": "ID", "mappingRule": "copy",
+                        }]
+                    if change == "guest-policy":
+                        os.environ["PUBLIC_CATALOG_EXPORT_ENABLED"] = "false"
+                    if change == "guest-profile":
+                        os.environ["PUBLIC_CATALOG_PROFILE"] = "internal"
+
+                def close():
+                    events.append("closed")
+                    if change == "close-error":
+                        raise FieldMappingDataSourceError("导出失败")
+
+                service = MagicMock()
+                iterator = MagicMock()
+                iterator.__iter__.return_value = batches()
+                iterator.close.side_effect = close
+                service.iter_field_mapping_export_batches.return_value = iterator
+                app = create_fastapi_app(
+                    identity_resolver=lambda _request: None if guest else identity,
+                    field_mapping_service_instance=service,
+                    authorization_service_instance=AuthorizationService(repository),
+                )
+                with patch.object(field_mappings, "tempfile") as temp:
+                    spool = tempfile.SpooledTemporaryFile(mode="w+", encoding="utf-8", newline="")
+                    self.addCleanup(spool.close)
+                    temp.SpooledTemporaryFile.return_value = spool
+                    response = TestClient(app).get("/api/field-mappings/export")
+
+                self.assertTrue(spool.closed)
+                iterator.close.assert_called_once()
+                self.assertEqual(expected, response.status_code, response.text)
+                if expected != 200:
+                    self.assertNotIn("text/csv", response.headers["content-type"])
+                    self.assertNotIn("private marker", response.text)
+                else:
+                    self.assertEqual(4, response.text.count("private marker"))
+                    self.assertEqual(2, repository.get_permissions.call_count)
+                if guest:
+                    repository.get_subject.assert_not_called()
+                elif change != "close-error":
+                    self.assertEqual(
+                        [("user", "Alice"), *(["batch"] * 4), "closed", ("user", "alice")], events
+                    )
 
     def test_field_mapping_table_export_formats_labels_and_neutralizes_formulas(self):
         service = MagicMock()

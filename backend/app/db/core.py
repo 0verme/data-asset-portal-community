@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
-from sqlalchemy import bindparam, func, select
+from contextlib import closing, nullcontext
+
+from sqlalchemy import Select, bindparam, func, select
 from sqlalchemy.dialects import postgresql
-from sqlalchemy.sql.elements import TextClause
+from sqlalchemy.sql import visitors
+from sqlalchemy.sql.ddl import ExecutableDDLElement
+from sqlalchemy.sql.elements import ColumnClause, TextClause
 from sqlalchemy.sql.expression import ClauseElement
 
 from .facade import (
@@ -150,6 +154,59 @@ def fetch_all_core(profile: str, statement):
         cursor.close()
         if owns_connection:
             connection.close()
+
+
+def iter_row_batches_core(profile: str, statement: Select, batch_size: int):
+    """Read one Core SELECT. The consumer must exhaust or close this iterator.
+
+    A server cursor reserves the connection until closed. Never interleave
+    other statements on it, in particular on an unbuffered MySQL connection.
+    """
+    if type(batch_size) is not int or batch_size <= 0:
+        raise ValueError("batch_size must be a positive integer")
+    if not isinstance(statement, Select):
+        raise TypeError("streaming requires a Core Select")
+    # A Select can itself carry a data-modifying CTE or a locking subquery.
+    for node in visitors.iterate(statement):
+        if (
+            isinstance(node, (TextClause, ExecutableDDLElement))
+            or (isinstance(node, ColumnClause) and node.is_literal)
+            or node.is_dml
+            or (isinstance(node, Select) and node._for_update_arg is not None)
+        ):
+            raise WriteTargetError("streaming requires a read-only Core Select")
+
+    config = get_db_profile(profile)
+    shared = active_transaction_connection(profile, config=config)
+    engine = get_engine(profile, config=config)
+    if engine is not None and shared is None:
+        with engine.connect().execution_options(
+            schema_translate_map=_schema_translate_map(config), yield_per=batch_size,
+        ) as connection:
+            with connection.execute(statement) as result:
+                for rows in result.mappings().partitions(batch_size):
+                    yield [dict(row) for row in rows]
+        return
+
+    # Keep the caller's transaction, including its uncommitted changes.
+    # JDBC has no SQLAlchemy Engine and uses this path for owned reads too.
+    sql, params, provider = _compile_for_jdbc(
+        profile, statement, engine.dialect if engine is not None else None,
+        config=config,
+    )
+    cursor_factory = getattr(provider, "streaming_cursor", None)
+    if cursor_factory is None:
+        raise RuntimeError("Provider does not support streaming on a raw connection")
+    scope = (
+        nullcontext(shared) if shared is not None
+        else closing(connect_with_profile(profile, config=config))
+    )
+    with scope as connection:
+        with closing(cursor_factory(connection, batch_size)) as cursor:
+            cursor.execute(sql, _normalize_jdbc_bind_params(provider, params))
+            columns = [item[0] for item in cursor.description]
+            while rows := cursor.fetchmany(batch_size):
+                yield [dict(zip(columns, row, strict=True)) for row in rows]
 
 
 def _execute_on_shared_or_owned(
