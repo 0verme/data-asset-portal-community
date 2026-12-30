@@ -45,12 +45,34 @@ class HealthTransaction:
 
 
 @contextmanager
+def _queued_writer(database, check):
+    # SQLite admits one writer. Wait outside the connection while another
+    # request on this listener finishes its transaction and durable audit.
+    # Keep the driver's short busy timeout for unrelated external writers.
+    lock = database.governance_write_lock
+    while True:
+        remaining = check.deadline - time.monotonic()
+        if check.stop.is_set() or remaining <= 0:
+            raise MachineError("BUDGET_EXCEEDED")
+        if lock.acquire(timeout=min(0.02, remaining)):
+            break
+    try:
+        # Cancellation or expiry can coincide with the previous release.
+        if check.stop.is_set() or time.monotonic() >= check.deadline:
+            raise MachineError("BUDGET_EXCEEDED")
+        with writer_connection(database) as conn:
+            yield conn
+    finally:
+        lock.release()
+
+
+@contextmanager
 def transaction(database, check, writing, *, final_read=False):
     def stopped():
         return check.stop.is_set() or time.monotonic() >= check.deadline
 
     # No write-capable connection is opened for results or preview requests.
-    with (writer_connection(database) if writing else database.engine.connect()) as conn:
+    with (_queued_writer(database, check) if writing else database.engine.connect()) as conn:
         raw = conn.connection.driver_connection
         raw.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, 1024 * 1024)
         if not writing:
