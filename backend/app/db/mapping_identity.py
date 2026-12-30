@@ -1,4 +1,4 @@
-"""Compare historical mapping names with the importer's strip/casefold rule."""
+"""Portable identity comparisons and lock selection for mapping imports."""
 
 import sys
 from functools import cache
@@ -66,3 +66,14 @@ def mapping_name_matches(column, folded: str | None, *, default: str | None = No
         return blank
     match = ExactCode(FoldMappingName(column, folded)) == folded
     return or_(match, blank) if folded == default else match
+
+
+def import_system_lock_probe(provider: str, eligible):
+    """Resolve the InnoDB lock key without locking a secondary index first."""
+    if provider != "mysql":
+        return None
+    # A hard delete holds the primary row before changing the alias index.
+    # The probe must run before the write transaction. Even a subquery in a
+    # locking SELECT could pin a stale repeatable-read snapshot. This key is
+    # only a lock hint. The caller must check the full eligible set again.
+    return eligible.with_only_columns(eligible.selected_columns.system_pk).limit(1)

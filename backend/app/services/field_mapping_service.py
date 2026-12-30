@@ -46,7 +46,7 @@ from ..db.facade import (
     database_transaction,
     resolve_db_profile_name,
 )
-from ..db.mapping_identity import mapping_name_matches
+from ..db.mapping_identity import import_system_lock_probe, mapping_name_matches
 from ..db.service import CoreAccess
 from ..db.tables import data_source, mapping_field, mapping_table, upstream_system
 from ..settings import get_page_size_limits
@@ -288,16 +288,14 @@ class FieldMappingService(AuditActorMixin):
             .limit(2)
         )
 
-    def _mysql_owner_hint(self, item: FieldMappingImportItemRequest) -> int | None:
-        if item.source_system_id is not None or item.data_source_id is None or self._db.provider() != "mysql":
+    def _import_owner_hint(self, item: FieldMappingImportItemRequest) -> int | None:
+        if item.source_system_id is not None or item.data_source_id is None:
             return None
-        # InnoDB locks the secondary index before the row when looking up an
-        # alias FOR UPDATE. A concurrent hard delete takes the reverse order.
-        # Discover only the possible lock key outside the write transaction:
-        # even a subquery in the locking SELECT can pin an old RR snapshot.
-        statement = self._eligible_systems(item.data_source_id).with_only_columns(
-            upstream_system.c.system_pk
-        ).limit(1)
+        statement = import_system_lock_probe(
+            self._db.provider(), self._eligible_systems(item.data_source_id)
+        )
+        if statement is None:
+            return None
         rows = self._fetch_rows(statement)
         if not rows:
             self._load_import_data_source(item.data_source_id, for_update=False)
@@ -825,7 +823,7 @@ class FieldMappingService(AuditActorMixin):
     def _import_one_item(
         self, index: int, item: FieldMappingImportItemRequest
     ) -> dict[str, Any]:
-        hint = self._mysql_owner_hint(item)
+        hint = self._import_owner_hint(item)
         with database_transaction():
             prepared = self._prepare_import_item(index, item, for_update=True, owner_hint=hint)
             result = self._import_item_result(prepared)
