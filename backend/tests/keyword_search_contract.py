@@ -52,6 +52,26 @@ class KeywordSearchContract:
             self.assertEqual(group["hasMore"], group["count"] > limit)
         return result, reads
 
+    def test_keyword_search_custom_entity_retains_correlated_field_predicate(self):
+        original = next(item for item in KeywordSearchProvider().ENTITY_CONFIGS if item["type"] == "asset")
+        spec = dict(original["field_match"])
+        spec.pop("parent_key", None)
+        spec["asset_ref"] = "f.asset_id = t.asset_id AND t.is_deleted = 'N'"
+        custom = {**original, "type": "custom", "field_match": spec}
+        term = self.prefix + "live_field"
+        with patch("backend.app.services.search_provider.list_search_entities", return_value=[custom]):
+            for query in (term, self.prefix + "absent"):
+                with self.subTest(query=query):
+                    result, reads = self._keyword(query, "custom", terms=(term, self.prefix + "absent2"))
+                    self.assertEqual(result["total"], 1)
+                    self.assertEqual(result["groups"][0]["items"][0]["assetId"], self.asset_ids[0])
+                    self.assertEqual(reads, [1, 3] if query == term else [0, 1, 3])
+            # Copying a built-in and tightening its predicate must not
+            # silently re-enable a key-only aggregate for excluded rows.
+            spec.update(parent_key="t.asset_id", asset_ref="f.asset_id = t.asset_id AND t.is_deleted = 'Y'")
+            blocked, _ = self._keyword(self.prefix + "absent", "custom", terms=(term,))
+            self.assertEqual(blocked["total"], 0)
+
     def test_keyword_search_one_page_per_visible_group_even_for_six_empty_terms(self):
         query = self.prefix + "absent"
         terms = tuple(f"{query}_{i}" for i in range(6))

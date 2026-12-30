@@ -24,6 +24,11 @@ class KeywordSQL:
         self.columns = _visible_matchers(entity, profile)
         self.child = entity.get("field_match")
         self.fields = _visible_matchers(self.child, profile) if self.child else []
+        self.parent_key = None
+        if self.fields:
+            key = self.child.get("parent_key")
+            if key and self.child["asset_ref"] == f"{self.child['field_key']} = {key}":
+                self.parent_key = key
         self.escape = escape
         self.params = []
 
@@ -51,7 +56,7 @@ class KeywordSQL:
         spec = self.child
         return (
             f"EXISTS (SELECT 1 FROM {spec['table']} "
-            f"WHERE {spec['field_key']} = {spec['parent_key']} AND {spec['active_where']} "
+            f"WHERE ({spec['asset_ref']}) AND {spec['active_where']} "
             f"AND ({self._field_conditions(patterns)}))"
         )
 
@@ -60,7 +65,7 @@ class KeywordSQL:
             self._match(column, pattern) for column in self.columns for pattern in patterns
         ]
         if self.fields:
-            if expanded:
+            if expanded and self.parent_key:
                 conditions.append("evidence.parent_key IS NOT NULL")
             else:
                 conditions.append(self._exists(patterns))
@@ -83,7 +88,10 @@ class KeywordSQL:
             for index, column in enumerate(self.columns, 1)
         ]
         if field_index is not None and self.fields:
-            branches.append(f"WHEN evidence.f{field_index} = 1 THEN -1")
+            # A custom correlation may depend on more than the parent
+            # key. Only the simple key equality can use grouped flags.
+            hit = f"evidence.f{field_index} = 1" if self.parent_key else self._exists([pattern])
+            branches.append(f"WHEN {hit} THEN -1")
         return "CASE " + " ".join(branches) + " ELSE 0 END" if branches else "0"
 
     def page(self, pattern, limit):
@@ -117,7 +125,7 @@ class KeywordSQL:
 
     def _expanded_source(self, patterns):
         source = self.entity["from"]
-        if not self.fields:
+        if not self.parent_key:
             return source
         spec = self.child
         key = spec["field_key"]
@@ -129,7 +137,7 @@ class KeywordSQL:
             f"{source} LEFT JOIN (SELECT {key} AS parent_key, {flags} "
             f"FROM {spec['table']} WHERE {spec['active_where']} "
             f"AND ({self._field_conditions(patterns)}) "
-            f"GROUP BY {key}) evidence ON evidence.parent_key = {spec['parent_key']}"
+            f"GROUP BY {key}) evidence ON evidence.parent_key = {self.parent_key}"
         )
 
     def expanded_page(self, patterns, limit):

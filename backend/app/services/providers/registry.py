@@ -31,7 +31,13 @@ _stat_keys: set[str] = set()
 
 
 def register_search_entity(config: dict[str, Any]) -> dict[str, Any]:
-    """Register one unified-search entity config (SQL + build_item)."""
+    """Register one unified-search entity config (SQL + build_item).
+
+    field_match.asset_ref is the full correlated predicate. When it is
+    exactly field_key = parent_key, declaring the optional parent_key lets
+    keyword expansion group all matching fields in one pass. Omit that
+    hint for more complex correlations.
+    """
     entity_type = str(config.get("type") or "").strip()
     module = str(config.get("module") or "").strip()
     label = str(config.get("label") or "").strip()
