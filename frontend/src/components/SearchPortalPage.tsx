@@ -1214,15 +1214,11 @@ export function SearchPortalPage({
     syncSearchUrl("", nextScope);
   };
 
-  const handleNavigate = (
-    itemOrGroup: SearchNavigationTarget,
-    term: string,
-  ): void => {
-    // Groups and older results without IDs open the asset list. Direct
-    // links with a canonical identity keep their own detail destination.
-    if (itemOrGroup.type === "asset" && result?.expandedFrom === term
-        && ("items" in itemOrGroup || itemOrGroup.assetId == null)) {
-      onNavigate?.(itemOrGroup, term, "expanded");
+  const handleNavigate = (itemOrGroup: SearchNavigationTarget, term: string): void => {
+    // Only the current search response determines expansion. The browser's
+    // trim rules can differ from the server's. Recommendations are independent.
+    if (itemOrGroup.type === "asset" && result?.expandedFrom && result.expandedFrom === result.query) {
+      onNavigate?.(itemOrGroup, result.expandedFrom, "expanded");
       return;
     }
     onNavigate?.(itemOrGroup, term);
@@ -1744,7 +1740,7 @@ export function SearchPortalPage({
               response={recommendations}
               searchedAssetIds={searchedAssetIds}
               term={searchedTerm}
-              onNavigate={handleNavigate}
+              onNavigate={onNavigate}
             />
           ) : null}
               </>
@@ -1775,7 +1771,7 @@ export function SearchPortalPage({
                 onRetry={() => runAiAsk(aiQuery, developmentRun.current, submittedTarget.current)}
                 onChoose={target => runAiAsk(aiQuery, false, target)}
                 onCancel={cancelAiAsk}
-                onNavigate={handleNavigate}
+                onNavigate={onNavigate}
               />
             ) : (
               <div className="sp-tab-empty">

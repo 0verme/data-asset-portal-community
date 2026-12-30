@@ -99,6 +99,30 @@ test("expanded asset search opens one paged request and editing restores literal
   ]);
 });
 
+for (const entry of ["legacy ID", "normalized group"] as const) {
+  test("expanded asset search keeps the server query for a " + entry, async ({ page }) => {
+    const group = entry === "normalized group";
+    await routePortal(page);
+    await page.route(/\/api\/search\?/, (route) => route.fulfill({ json: {
+      query: "客户", scope: "asset", total: group ? 2 : 1, expandedFrom: "客户", expandedTerms: ["member"],
+      groups: [{
+        type: "asset", label: "主题表", module: "dwm", count: group ? 2 : 1, hasMore: group,
+        items: [{
+          id: "member", assetId: group ? 1 : 0, title: "member", subtitle: "会员", meta: "DWM",
+          module: "dwm", type: "asset", category: "asset", ref: "member", matchedFields: [],
+        }],
+      }],
+    } }));
+    await page.goto(group ? "/?q=%C2%85客户&scope=asset" : "/?q=客户&scope=asset");
+    const request = page.waitForRequest(/\/api\/assets\/tables\?/);
+    await page.locator(group ? ".sp-group-more" : ".sp-hit").click();
+    const params = new URL((await request).url()).searchParams;
+    expect(params.get("keyword")).toBe("客户");
+    expect(params.get("keywordMode")).toBe("expanded");
+    await expect(page).toHaveURL(/\/data-warehouse\?.*keywordMode=expanded/);
+  });
+}
+
 const appearances = [
   { name: "light", theme: "light", accent: { kind: "preset", preset: "purple" }, density: "comfortable", language: "zh-CN" },
   { name: "dark", theme: "dark", accent: { kind: "preset", preset: "purple" }, density: "comfortable", language: "zh-CN" },

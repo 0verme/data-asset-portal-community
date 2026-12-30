@@ -464,6 +464,7 @@ function AppSession({ authSession, branding, showFooterExternalLinks, publicCata
     setQuery,
     route,
     setRoute,
+    locationRevision: navigation.locationRevision,
     initialLayout: assetLayoutFromUrl,
     initialDomain: assetDomainFromUrl,
     initialSelectedLayer: assetLayerFromUrl,

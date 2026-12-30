@@ -65,6 +65,7 @@ export interface UseAssetModuleProps {
   setQuery: (query: string) => void;
   route: AssetRoute;
   setRoute: (route: AssetRoute) => void;
+  locationRevision: number;
   initialLayout?: string | undefined;
   initialDomain?: string | null | undefined;
   initialSelectedLayer?: string | null | undefined;
@@ -135,6 +136,7 @@ export function useAssetModule({
   setQuery,
   route,
   setRoute,
+  locationRevision,
   initialLayout = DEFAULT_LAYOUT,
   initialDomain = null,
   initialSelectedLayer = null,
@@ -204,21 +206,14 @@ export function useAssetModule({
     [setQuery, setRoute],
   );
 
-  useEffect(() => {
+  // Popstate may restore the same URL defaults twice, with a user edit
+  // between them. Restore all four values before starting the next page.
+  useLayoutEffect(() => {
     setLayout(initialLayout || DEFAULT_LAYOUT);
-  }, [initialLayout]);
-
-  useEffect(() => {
     setDomain(initialDomain || null);
-  }, [initialDomain]);
-
-  useEffect(() => {
     setSelectedLayer(initialSelectedLayer || null);
-  }, [initialSelectedLayer]);
-
-  useEffect(() => {
     setDetailTab(initialDetailTab || DEFAULT_DETAIL_TAB);
-  }, [initialDetailTab]);
+  }, [initialDetailTab, initialDomain, initialLayout, initialSelectedLayer, locationRevision]);
 
   const facetKey = JSON.stringify([viewerKey, selectedLayer || '', domain || '']);
   const keywordMode = query.trim() ? route.keywordMode : undefined;
@@ -346,6 +341,16 @@ export function useAssetModule({
     setQuery(value);
     if (route.page === 'home' && !route.keywordMode) return;
     clearModuleNavigationState('dwm');
+    // Clearing search leaves the current view open. Changing a warehouse
+    // query must never unmount an editor with an unsaved draft.
+    if (!value || route.page === 'new' || route.page === 'edit') {
+      if (route.keywordMode) {
+        const next = { ...route };
+        delete next.keywordMode;
+        setRoute(next);
+      }
+      return;
+    }
     setRoute({
       ...getModuleListRoute('dwm') as AssetRoute,
       ...(route.readiness ? { readiness: route.readiness } : {}),

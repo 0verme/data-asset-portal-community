@@ -266,17 +266,18 @@ export function useNavigationController({
           module: nextModule,
           query: resolvePortalNavigationQuery(pushTarget, nextQuery, pushNavigation),
         };
-        if (nextModule === 'dwm' && (pushTarget?.assetId != null || pushTarget?.fieldId != null)) {
-          next.route = assetId === null || (pushTarget?.fieldId != null && fieldId === null) ? DEFAULT_ASSET_ROUTE : {
+        if (nextModule === 'dwm') {
+          // An invalid or absent ID takes the same list fallback as a group.
+          // A valid citation keeps its direct detail route.
+          const list = next.query.trim() && pushTarget?.keywordMode === 'expanded'
+            ? { ...DEFAULT_ASSET_ROUTE, keywordMode: 'expanded' as const }
+            : DEFAULT_ASSET_ROUTE;
+          next.route = assetId === null || (pushTarget?.fieldId != null && fieldId === null) ? list : {
             page: 'detail',
             table: pushTarget?.assetName ?? null,
             assetId,
             ...(fieldId != null ? { fieldId } : {}),
           };
-        } else if (nextModule === 'dwm') {
-          next.route = next.query.trim() && pushTarget?.keywordMode === 'expanded'
-            ? { ...DEFAULT_ASSET_ROUTE, keywordMode: 'expanded' }
-            : DEFAULT_ASSET_ROUTE;
         }
         if (nextModule === 'indicator') next.indicatorRoute = pushTarget?.indicatorRoute || DEFAULT_INDICATOR_ROUTE;
         if (nextModule === 'report') {
