@@ -41,7 +41,8 @@ def _reserve(source_pin: str):
 
 class ApprovedTable(BaseModel):
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
-    asset_id: Id
+    # Internal database key, never serialized as a machine protocol number.
+    asset_id: Annotated[int, Field(gt=0, le=2**63 - 1)]
     name: Name
     qualified_name: Annotated[str, Field(min_length=1, max_length=512)]
 

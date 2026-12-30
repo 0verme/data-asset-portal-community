@@ -40,7 +40,7 @@ class MySQLHealthCaptureContract:
         self.addCleanup(self.writer.close)
         self.config["health_snapshot_pin"] = mysql_health_pin(self.config)
         role = "health_" + secrets.token_hex(8)
-        first = (1 << 48) + secrets.randbits(44)
+        first = (1 << 53) + secrets.randbits(44)
         members = tuple(capture.ApprovedTable(
             asset_id=first + n, name=f"résumé_{n}", qualified_name=f"dwp.résumé_{n}"
         ) for n in range(65))

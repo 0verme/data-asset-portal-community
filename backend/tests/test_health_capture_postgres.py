@@ -139,6 +139,20 @@ class PostgresHealthCaptureTests(unittest.TestCase):
         with self.assertRaisesRegex(CaptureUnavailable, "SCOPE_CHANGED"):
             capture()
 
+    def test_mixed_key_sizes_preserve_bigint_findings(self):
+        approval = self._approval()
+        last = health_capture.ApprovedTable(asset_id=2**63 - 1, name="large", qualified_name="app.large")
+        self.writer.execute(
+            "INSERT INTO p_asset_table(asset_id, table_name, qualified_name, table_desc) VALUES (%s,%s,%s,'desc')",
+            (last.asset_id, last.name, last.qualified_name),
+        )
+        self.writer.commit()
+        approval = approval.model_copy(update={"members": (approval.members[0], last)})
+        result = health_capture.capture_table_facts(
+            self.config, approval, is_current=lambda _: True, audit=lambda _: True,
+        )
+        self.assertEqual(((last.asset_id, ("MISSING_OWNER",)),), result.findings)
+
     def test_revoke_during_audit_discards_capture(self):
         approval = self._approval()
 

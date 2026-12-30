@@ -14,6 +14,7 @@ from unittest.mock import patch
 from pydantic import ValidationError
 from sqlalchemy import select
 
+from backend.app.contracts.open_catalog import TableGrant
 from backend.app.db.health_capture import capture_source, project_tables, table_projection
 from backend.app.db.health_capture_budget import CaptureBudget, CaptureUnavailable
 from backend.app.db.health_capture_sqlite import sqlite_health_pin
@@ -102,6 +103,23 @@ class OnlineCaptureTests(unittest.TestCase):
         self.assertEqual([1, 1], self.audits)
         self.change("UPDATE p_asset_table SET owner_name='　A　',table_desc='ok',source_key=NULL WHERE asset_id=228")
         self.assertEqual((), self.run_capture().findings)
+
+    def test_internal_keys_preserve_signed_bigint_without_widening_machine_ids(self):
+        ids = (2**53, 2**53 + 1, 2**63 - 1)
+        members = tuple(ApprovedTable(asset_id=n, name=f"t{n}", qualified_name=f"app.t{n}") for n in ids)
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.executemany(
+                "INSERT INTO p_asset_table(asset_id,table_name,qualified_name,table_desc) VALUES(?,?,?,'desc')",
+                [(m.asset_id, m.name, m.qualified_name) for m in members],
+            )
+        self.active = TableApproval.model_validate(self.grant.model_dump() | {"members": members})
+        result = self.run_capture(approval=self.active)
+        self.assertEqual(tuple((n, ("MISSING_OWNER",)) for n in ids), result.findings)
+        for n in (True, -1, 0, 2**63):
+            with self.subTest(key=n), self.assertRaises(ValidationError):
+                ApprovedTable(asset_id=n, name="t", qualified_name="app.t")
+        with self.assertRaises(ValidationError):
+            TableGrant(assetId=2**53, name="t", fields=[])
 
     def test_fresh_role_at_batch_and_after_identity_scan(self):
         for validating in (False, True):
