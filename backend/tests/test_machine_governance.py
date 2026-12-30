@@ -361,6 +361,129 @@ class GovernanceTests(unittest.TestCase):
         self.assertEqual("system", item["source"])
         self.assertEqual(1, self.portal.get(BASE + "/" + item["id"] + "/history").json()["total"])
 
+    def test_writer_waits_before_opening_sqlite_and_releases_after_commit(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event, Lock
+        from unittest.mock import Mock
+
+        from backend.app.db import health_transaction
+        from backend.app.fastapi import open_catalog
+
+        # Pause the first request in its real transaction. Synchronize on the
+        # contender arriving, not on SQLite timing out or an arbitrary sleep.
+        inside, waiting, resume = Event(), Event(), Event()
+        lock = Lock()
+        audit = open_catalog.audit
+
+        def pause(*args, **kwargs):
+            audit(*args, **kwargs)
+            if args[4] == "commit_check" and not inside.is_set():
+                inside.set()
+                self.assertTrue(resume.wait(2))
+
+        def acquire(*args, **kwargs):
+            if lock.locked():
+                waiting.set()
+            return lock.acquire(*args, **kwargs)
+
+        gate = Mock(acquire=acquire, release=lock.release)
+        with (
+            patch.object(self.machine, "governance_write_lock", gate, create=True),
+            patch.object(health_transaction, "writer_connection", wraps=health_transaction.writer_connection) as writer,
+            patch.object(open_catalog, "audit", side_effect=pause),
+            ThreadPoolExecutor(max_workers=2) as pool,
+        ):
+            first = pool.submit(self.send, "reports", submission())
+            try:
+                self.assertTrue(inside.wait(2))
+                second = pool.submit(self.send, "reports", submission())
+                self.assertTrue(waiting.wait(2))
+                self.assertEqual(1, writer.call_count)
+                self.assertFalse(second.done())
+            finally:
+                resume.set()
+            self.assertNotEqual(first.result()["reportId"], second.result()["reportId"])
+            self.assertEqual(2, writer.call_count)
+            self.assertFalse(lock.locked())
+
+    def test_writer_budget_and_cancellation_do_not_open_a_connection(self):
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+
+        from backend.app.db import health_transaction
+        from backend.app.security.machine_policy import MachineError
+
+        for reason in ("cancel", "expire"):
+            for when in ("before", "waiting", "acquired"):
+                with self.subTest(reason=reason, when=when):
+                    clock = Mock()
+                    clock.monotonic.return_value = 0
+                    check = SimpleNamespace(stop=Mock(), deadline=0.01)
+                    check.stop.is_set.return_value = False
+
+                    gate = Mock()
+
+                    def interrupt(**kwargs):
+                        gate.acquire.side_effect = AssertionError("waited again after cancellation or expiry")
+                        if reason == "cancel":
+                            check.stop.is_set.return_value = True
+                        else:
+                            clock.monotonic.return_value = check.deadline
+                        return when == "acquired"
+
+                    gate.acquire.side_effect = interrupt
+                    if when == "before":
+                        interrupt()
+                    with (
+                        patch.object(health_transaction, "time", clock),
+                        patch.object(self.machine, "governance_write_lock", gate, create=True),
+                        patch.object(health_transaction, "writer_connection") as writer,
+                        self.assertRaises(MachineError) as error,
+                        health_transaction.transaction(self.machine, check, True),
+                    ):
+                        self.fail("stopped writer entered a transaction")
+                    self.assertEqual("BUDGET_EXCEEDED", error.exception.code)
+                    writer.assert_not_called()
+                    if when == "before":
+                        gate.acquire.assert_not_called()
+                    else:
+                        gate.acquire.assert_called_once()
+                        self.assertLessEqual(gate.acquire.call_args.kwargs["timeout"], check.deadline)
+                    self.assertEqual(int(when == "acquired"), gate.release.call_count)
+
+    def test_writer_checks_permissions_after_waiting(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+        from unittest.mock import Mock
+
+        lock = self.machine.governance_write_lock
+        waiting = Event()
+
+        def acquire(**kwargs):
+            waiting.set()
+            return lock.acquire(**kwargs)
+
+        observed = Mock(acquire=acquire, release=lock.release)
+        with patch.object(self.machine, "governance_write_lock", observed), ThreadPoolExecutor(1) as pool:
+            with lock:
+                pending = pool.submit(self.send, "reports", submission(), 403)
+                self.assertTrue(waiting.wait(2))
+                self.change("DELETE FROM p_role_permission WHERE role_code='reader' AND permission_code=?",
+                            (PERMISSIONS[1],))
+            self.assertEqual("SCOPE_DENIED", pending.result()["code"])
+        for table in ("p_health_report", "p_health_receipt", "p_operation_log"):
+            self.assertEqual(0, self.sql.execute(f"SELECT count(*) FROM {table}").fetchone()[0])
+
+    def test_failed_connection_releases_writer_and_reads_do_not_queue(self):
+        from backend.app.db import health_transaction
+
+        with patch.object(health_transaction, "writer_connection", side_effect=OSError):
+            self.send("reports", submission(), 503)
+        report = self.send("reports", submission())["reportId"]
+        with self.machine.governance_write_lock:
+            self.send("reports", submission(dryRun=True))
+            self.send("results", dict(policyRevision=1, reportId=report))
+
     def test_wal_changes_inside_each_read_snapshot_block_release(self):
         from backend.app.services import machine_governance
 

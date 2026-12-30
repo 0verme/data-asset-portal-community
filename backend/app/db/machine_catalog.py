@@ -4,6 +4,7 @@ import sqlite3
 import time
 from contextlib import contextmanager
 from pathlib import Path
+from threading import Lock
 
 from sqlalchemy import bindparam, create_engine, select, text
 from sqlalchemy.pool import NullPool
@@ -74,6 +75,7 @@ class MachineCatalog:
         if not self.path.is_file():
             raise MachineError()
         self.identity = self.file_identity()
+        self.governance_write_lock = Lock()
         self.engine = create_engine(
             "sqlite://", creator=self.connect, poolclass=NullPool, hide_parameters=True
         ).execution_options(schema_translate_map={LOGICAL_SCHEMA: None})
