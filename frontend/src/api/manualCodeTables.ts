@@ -204,6 +204,7 @@ export async function getManualCodeTablePage(
   const normalizedPage = Math.max(1, Number(page) || 1);
   if (API_MODE === 'remote') {
     const payload = await requestRemote<unknown>(governance ? '/manual-code-tables/registrations/page' : '/manual-code-tables/page', {
+      exactCatalogIds: governance,
       params: { ...filters, page: normalizedPage, pageSize: normalizedPageSize },
     });
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new ManualCodeTableClientError("client.page", '码值表分页接口返回格式无效');

@@ -3,7 +3,7 @@ import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { governanceErrorMessage, type GovernanceError } from "./manualGovernanceError.ts";
 import { RegisteredReferences } from "./fieldMapping/MappingReferences.tsx";
-import { warehouseReferencePath } from "../utils/catalogId.ts";
+import { type CatalogId, warehouseReferencePath } from "../utils/catalogId.ts";
 import { getAssetFieldPage } from "../api/assets.ts";
 import type { ReferenceQuery } from "../api/referenceOptions.ts";
 import { useReferencePage } from "../hooks/useReferencePage.ts";
@@ -379,7 +379,7 @@ export function GovernanceDetail({
   );
 }
 
-function RegisteredFields({ assetId }: { assetId: number }) {
+function RegisteredFields({ assetId }: { assetId: CatalogId }) {
   const { t } = useTranslation("manualGovernance");
   const load = useCallback((query: ReferenceQuery, signal: AbortSignal) =>
     getAssetFieldPage(assetId, "manual", query, signal), [assetId]);

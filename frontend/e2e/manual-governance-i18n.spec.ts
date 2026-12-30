@@ -233,3 +233,59 @@ test("Remote: registered mapping fields keep a selection across pages and reset 
   expect(requests.sort()).toEqual(["42/1/20/", "42/2/20/", "42/1/20/", "42/1/20/sku", "43/1/20/", "43/1/20/missing", "43/1/20/",
     "/api/manual-code-tables/registrations/8/standards", "/api/manual-code-tables/registrations/9/standards"].sort());
 });
+
+test("Remote: registration edits use the exact header and physical field IDs", async ({ page }) => {
+  const high = "9007199254740993";
+  const base = "/api/manual-code-tables/registrations";
+  const identity = { assetId: "WIDE", tableName: "dim_exact", sourceKey: "demo", schema: "shop" };
+  const registration = {
+    tableId: "WIDE", tableName: "精确编号", tableCode: "REF_TEST", status: "enabled", identity,
+    bindingState: "BOUND", version: 1, governanceKind: "HIERARCHY", maintenanceSourceKind: "UPSTREAM",
+    maintainer: "tester", purpose: "之前",
+  };
+  const changed: string[] = [];
+  const fields: string[] = [];
+  const wire = (data: unknown) => ({
+    contentType: "application/json", body: JSON.stringify(data).replaceAll('"WIDE"', high),
+  });
+  await page.route(url => url.pathname.startsWith(base) || url.pathname.endsWith("/catalog"), route => {
+    const req = route.request();
+    const url = new URL(req.url());
+    if (req.method() === "PATCH") {
+      changed.push(url.pathname);
+      return route.fulfill(wire({ data: { ...registration, version: 2 } }));
+    }
+    if (url.pathname === base + "/page") return route.fulfill(wire({
+      items: [{ id: high, tableCode: "REF_TEST", tableName: "精确编号", status: "enabled", style: "custom",
+        bindingState: "BOUND", governance: registration }],
+      total: 1, page: 1, pageSize: 20,
+      stats: { total: 1, enabled: 1, disabled: 0, styleCount: 1, bound: 1, legacy: 0, standards: 0 },
+      facets: { styleTotal: 1, statusTotal: 1, styles: { HIERARCHY: 1 }, statuses: { enabled: 1, disabled: 0 } },
+    }));
+    if (url.pathname === base + "/" + high) return route.fulfill(wire({
+      data: changed.length ? { ...registration, version: 2, purpose: "更新" } : registration,
+    }));
+    if (url.pathname.endsWith("/catalog")) {
+      fields.push(url.pathname + "?" + url.searchParams.get("view"));
+      return route.fulfill(wire({
+        assetId: "WIDE", name: "dim_exact", schema: "shop", page: 1, pageSize: 20, total: 1,
+        items: [{ assetId: "WIDE", fieldId: "WIDE", name: "exact_field", type: "int",
+          nullable: false, pk: true, part: false }],
+      }));
+    }
+    return route.fallback();
+  });
+  await page.goto("/code-table-maintenance");
+  await page.locator(".governance-table tr").filter({ hasText: "dim_exact" }).getByRole("button").first().click();
+  await expect(page.getByText("exact_field", { exact: true })).toBeVisible();
+  expect(fields).toEqual(["/api/assets/" + high + "/catalog?manual"]);
+  await page.getByRole("button", { name: "编辑治理信息", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("码表用途").fill("更新");
+  await dialog.getByLabel("操作原因").fill("核对登记");
+  await dialog.getByRole("button", { name: "确认保存" }).click();
+  await expect.poll(() => changed).toEqual([base + "/" + high]);
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText("更新", { exact: true })).toBeVisible();
+  await expect(page.getByText("exact_field", { exact: true })).toBeVisible();
+});

@@ -1,3 +1,5 @@
+import type { CatalogIdMode } from "../utils/catalogId.ts";
+
 export type RequestFn<T> = () => Promise<T>;
 
 export interface InFlightRequestGroup {
@@ -40,7 +42,7 @@ export interface InFlightGetOptions {
   suppressUnauthorizedEvent?: boolean | undefined;
   signal?: AbortSignal | null | undefined;
   hasBody?: boolean | undefined;
-  exactCatalogIds?: boolean | undefined;
+  exactCatalogIds?: CatalogIdMode | undefined;
 }
 
 function buildGetRequestKey(options: InFlightGetOptions): string {
@@ -49,7 +51,7 @@ function buildGetRequestKey(options: InFlightGetOptions): string {
     options.credentials,
     options.timeoutMs,
     Boolean(options.suppressUnauthorizedEvent),
-    Boolean(options.exactCatalogIds),
+    options.exactCatalogIds ?? false,
   ]);
 }
 

@@ -1,7 +1,19 @@
-"""Lossless numeric keys shared by indicator requests and source validation."""
+"""Lossless numeric keys for catalog requests and stored references."""
 
 import re
 from decimal import Decimal
+
+
+def decimal_catalog_id(value: object) -> int | None:
+    """Legacy paths accept Unicode decimal digits, including padded zero."""
+    digits = str(value).strip()
+    if not digits.isdecimal():
+        return None
+    try:
+        key = int(digits)
+    except ValueError:  # Unreasonably long integer strings.
+        return None
+    return key if key < 2**63 else None
 
 
 def stored_catalog_id(value: object) -> int | None:

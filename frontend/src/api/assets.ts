@@ -467,7 +467,7 @@ export async function getFieldReferencePage(assetId: CatalogId, query: Reference
 }
 
 interface CatalogIdentity {
-  assetId: number;
+  assetId: CatalogId;
   name: string;
   schema: string;
 }
@@ -476,7 +476,7 @@ export interface AssetCatalog extends CatalogIdentity {
   fieldCount: number;
 }
 
-export interface CatalogColumn extends FieldOption {
+export interface CatalogColumn extends FieldOption<CatalogId> {
   type?: string;
   description?: string;
   nullable?: boolean;
@@ -486,7 +486,7 @@ export interface CatalogColumn extends FieldOption {
 
 function catalogIdentity(raw: unknown): CatalogIdentity {
   const row = raw as Partial<CatalogIdentity> | null;
-  if (!row || !isPositiveSafeInteger(row.assetId) || typeof row.name !== "string" || !row.name.trim()) {
+  if (!row || !isCatalogId(row.assetId) || typeof row.name !== "string" || !row.name.trim()) {
     throw new ReferencePageError();
   }
   return { assetId: row.assetId, name: row.name, schema: referenceText(row.schema) };
@@ -504,7 +504,7 @@ export async function getAssetCatalog(identity: AssetIdentity | string, signal?:
     return { ...catalogIdentity(table), fieldCount: fields.length };
   }
   const data = await requestRemote<AssetCatalog>(assetResourcePath(identity, "/catalog"), {
-    signal, suppressTimeoutPayloadLogging: true,
+    signal, suppressTimeoutPayloadLogging: true, exactCatalogIds: true,
   });
   const parent = catalogIdentity(data);
   if (!Number.isSafeInteger(data.fieldCount) || data.fieldCount < 0) throw new ReferencePageError();
@@ -512,12 +512,12 @@ export async function getAssetCatalog(identity: AssetIdentity | string, signal?:
 }
 
 export async function getAssetFieldPage(
-  assetId: number, view: "lineage" | "manual" | "mapping", query: ReferenceQuery, signal?: AbortSignal,
+  assetId: CatalogId, view: "lineage" | "manual" | "mapping", query: ReferenceQuery, signal?: AbortSignal,
 ): Promise<CatalogIdentity & ReferencePage<CatalogColumn>> {
-  if (!isPositiveSafeInteger(assetId)) throw new ReferencePageError();
+  if (!isCatalogId(assetId)) throw new ReferencePageError();
   const column = (value: unknown): CatalogColumn => {
     const row = value as Partial<CatalogColumn> | null;
-    if (!row || row.assetId !== assetId || !isPositiveSafeInteger(row.fieldId) || typeof row.name !== "string") {
+    if (!row || row.assetId !== assetId || !isCatalogId(row.fieldId) || typeof row.name !== "string") {
       throw new ReferencePageError();
     }
     // Registered historical fields can have a blank label. Their ID remains selectable.
@@ -542,7 +542,7 @@ export async function getAssetFieldPage(
     return { ...catalogIdentity(table), ...mockReferencePage(matches, { ...query, keyword: "" }) };
   }
   const data = await requestRemote(assetResourcePath({ assetId }, "/catalog"), {
-    params: { ...query, view }, signal, suppressTimeoutPayloadLogging: true,
+    params: { ...query, view }, signal, suppressTimeoutPayloadLogging: true, exactCatalogIds: true,
   });
   const parent = catalogIdentity(data);
   if (parent.assetId !== assetId) throw new ReferencePageError();

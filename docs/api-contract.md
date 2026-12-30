@@ -794,7 +794,7 @@ python backend/scripts/imp_dws_comments.py `
 | GET /manual-code-tables/registrations/{tableId}/mapping-references | 按登记反查，可按 fieldId、standardVersionId 过滤，分页同上。含历史状态、原映射端点和绑定的版次。 |
 | GET /manual-code-tables/registrations/{tableId}/lineage-links | 另需 lineage:read。返回当前快照已核实的下游事实、程序、快照和图根 ID。 |
 
-陈旧的映射摘要、登记版本、重复引用或已使用的请求 ID 返回 409。错资产字段、错登记版次返回 422。源表和字段文字只供说明。候选确认与正式血缘的写入接口各自独立。
+辅助引用的 `tableId`、`assetId`、`fieldId` 和 `standardVersionId` 遵循[手工码表登记的编号规则](#手工码表登记)。`registrationVersion` 仍为正整数。陈旧的映射摘要、登记版本、重复引用或已使用的请求 ID 返回 409。错资产字段、错登记版次返回 422。源表和字段文字只供说明。候选确认与正式血缘的写入接口各自独立。
 
 ## 4. 指标维护模块 `indicators`
 
@@ -1521,14 +1521,18 @@ Base Path: `/api/lineage`
 | --- | --- |
 | GET 根路径、`/page`、`/assets` | 登记列表支持 q、governanceKind、bindingState、status 及分页。工作台 page 返回治理摘要及侧栏计数。assets 按关键字分页查找已接入且身份完整的物理资产。 |
 | GET `/export` | 导出当前治理筛选的全部登记为 CSV。keyword、style（治理分类或 LEGACY）和 status 与工作台 page 一致。旧 CSV 路径继续使用历史样式。 |
-| POST 根路径 | 显式提交整数 assetId、governanceKind、purpose、maintenanceSourceKind、maintainer、reason，可选 maintenanceRef 和 status。成功返回 201 及登记。 |
+| POST 根路径 | 显式提交 assetId、governanceKind、purpose、maintenanceSourceKind、maintainer、reason，可选 maintenanceRef 和 status。成功返回 201 及登记。 |
 | GET、PATCH `/{tableId}` | 读治理详情，或更新整组治理属性。状态取 enabled、disabled。绑定状态取 BOUND、UNAVAILABLE、UNBOUND。 |
 | POST `/{tableId}/bind`、`/{tableId}/unbind` | 认领时提交与登记相同的输入；解除绑定提交 reason。暂停使用或软删原资产会保留绑定，重新接入后按同一 assetId 恢复。 |
 | GET、POST `/{tableId}/standards` | 按 ID 读取及追加标准版次。输入为 authority、standardCode、scheme、edition、evidenceRef、reason，可选 effectiveFrom。POST 到 `/{tableId}/standards/{editionId}/retire` 退役该条版次。 |
 | GET `/{tableId}/history` | 以 page、pageSize 分页读取治理操作摘要。完整操作日志沿用已有审计权限。 |
 | GET `/api/assets/{assetId}/fields` | 通过既有目录端点按原 fieldId 读取字段。实际数仓行数据依赖另行授权的数据来源。 |
 
+登记、认领和辅助引用写入的资产等业务编号使用正整数。对于 `9007199254740992` 至 `9223372036854775807` 的编号，也可提交相同数值的十进制字符串，仅含 ASCII 数字且无前导零。较小的编号仍须提交 JSON 整数。响应沿用原有类型，消费端须在解析 JSON 时保留原始精度。URL 中的登记编号和辅助引用的映射字段编号保留历史零号等有符号 BIGINT 值。超出范围时返回 422。
+
 修改已有登记携带 `If-Match: "版本号"`，历史表头首次认领使用 `"0"`。写端点接受 `Idempotency-Key`，同一主体和目标的相同请求在审计记录留存期间返回首次成功结果。同键异载、版本过期或重复资产返回 409。身份无效返回 401，缺少权限返回 403，缺失或不可用于绑定的资产返回 404，输入无效返回 422。
+
+旧明细分页的 `total` 是当前筛选的总行数，`stats.total` 是整组行数。无筛选时只计数一次。修改表头编码前检查原组有无条目和目标组归属，停用条目仍占用编码。删除前也检查组内是否有条目。空表改名时，目标编码已有条目返回 422，仅有同编码表头返回 409。新增明细或修改明细与其他条目同编码时返回 409，其他唯一键竞争返回 `409 CONCURRENT_WRITE_CONFLICT`，请刷新后核对再提交。登记内部编码与历史组冲突时返回 `409 REGISTRATION_CONFLICT`。
 
 旧分页、详情、CSV 和明细 GET 保留原有授权及形状。原表头 POST 返回 422 并指向物理登记入口。已认领的码表通过版本化写入口维护。P2 共享条目和专属配置的写限制继续生效。[治理模型与回退](./manual-code-governance.md)
 

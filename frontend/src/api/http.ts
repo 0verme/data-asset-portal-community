@@ -18,7 +18,7 @@ import {
   resolveRequestTimeout,
   summarizeRequestPayload,
 } from '../config/request.ts';
-import { parseCatalogJson } from '../utils/catalogId.ts';
+import { type CatalogIdMode, parseCatalogJson } from '../utils/catalogId.ts';
 import { createInFlightGetRequestGroup } from './inFlightRequests.ts';
 
 const API_BASE_URL = (
@@ -43,7 +43,7 @@ export interface RemoteRequestOptions {
   headers?: Record<string, string> | undefined;
   cache?: RequestCache | undefined;
   /** Keep the original decimal token for catalog keys outside the JS safe integer range. */
-  exactCatalogIds?: boolean | undefined;
+  exactCatalogIds?: CatalogIdMode | undefined;
 }
 
 export interface ApiHttpError extends Error {
@@ -97,9 +97,9 @@ export interface RemoteServerSentEvent {
   data: string;
 }
 
-async function readPayload(response: Response, exactCatalogIds = false): Promise<unknown> {
+async function readPayload(response: Response, exactCatalogIds: CatalogIdMode = false): Promise<unknown> {
   if (!response.headers.get('content-type')?.includes('application/json')) return response.text();
-  if (exactCatalogIds) return parseCatalogJson(await response.text());
+  if (exactCatalogIds) return parseCatalogJson(await response.text(), exactCatalogIds === 'withId');
   return response.json();
 }
 
