@@ -17,7 +17,7 @@ import { useTranslation } from "react-i18next";
 import React, { type ReactNode } from "react";
 
 import { operationLogStatusLabel } from "./operationLogUiLabels.ts";
-import type { MockOperationLogItem } from "../../data/operationLogs.ts";
+import type { OperationLogItem } from "../../data/operationLogs.ts";
 import { formatDateTime } from "../../utils/date.ts";
 import { ActionErrorBanner, StatusBadge } from "../common/index.ts";
 import { Icon } from "../ui.tsx";
@@ -44,7 +44,7 @@ function Row({ label, children, mono = false, full = false }: RowProps) {
 
 export interface OperationLogDetailProps {
   open: boolean;
-  log: MockOperationLogItem | null;
+  log: OperationLogItem | null;
   loading: boolean;
   error: string;
   onClose: () => void;

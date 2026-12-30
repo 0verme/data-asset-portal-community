@@ -5,9 +5,11 @@ from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 
 from sqlalchemy import select
 
+from backend.app.authorization.core import AuthorizationSubject
 from backend.app.contracts.metadata_ingestion import LineageMetadataIngestionRequest
 from backend.app.contracts.reconciliation import digest
 from backend.app.db.core import fetch_all_core
@@ -122,6 +124,22 @@ class ReferenceCandidatesTests(unittest.TestCase):
         body.update(changes)
         return self.request("PUT", API + "/" + candidate["key"] + "/decision", status,
                             headers={"Idempotency-Key": request_key}, json=body)
+
+    def test_verified_session_retries_use_the_original_actor_key(self):
+        self.setup_scope()
+        self.publish(comparison())
+        item = self.candidate()
+        original = self.decide(item, "old-request")
+        repository = self.fixture.client.app.state.authorization_service.repository
+        with patch.object(repository, "get_subject", return_value=AuthorizationSubject("P2-ADMIN", "admin")):
+            self.assertEqual(original, self.decide(item, "old-request"))
+            self.decide(item, "old-request", status=409, reason="其他内容")
+            active = self.candidate()
+            self.decide(active, "old-request", status=409, action="revoke")
+            new = self.decide(active, "new-request", action="revoke")
+            self.assertEqual("P2-ADMIN", new["data"]["actor"])
+            self.assertEqual(new, self.decide(active, "new-request", action="revoke"))
+        self.assertEqual(2, len(self.fixture.rows(decision)))
 
     def test_replay_bindings_multi_target_decision_history_and_fact_isolation(self):
         payload = comparison()

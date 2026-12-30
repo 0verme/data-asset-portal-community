@@ -459,7 +459,7 @@ lineage_edge = _table(
 
 operation_log = _table(
     "p_operation_log",
-    Column("id", Integer, primary_key=True),
+    Column("id", BigInteger().with_variant(Integer(), "sqlite"), primary_key=True),
     Column("user_id", String(64)),
     Column("user_name", String(128)),
     Column("dept_name", String(128)),

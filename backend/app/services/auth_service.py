@@ -267,9 +267,12 @@ class AuthService:
         if not check_password_hash(user.get("password_hash") or "", password):
             raise AuthValidationError("账号或密码不正确，请重试。")
 
+        # The provider may accept an equivalent spelling at login. Use the
+        # account returned by the verified lookup for every subsequent audit.
+        account = user["username"]
         self._execute(
             update(admin_user)
-            .where(admin_user.c.username == normalized_user)
+            .where(admin_user.c.username == account)
             .values(
                 last_login_at=func.current_timestamp(),
                 updated_at=func.current_timestamp(),
@@ -281,8 +284,8 @@ class AuthService:
             # authorization core resolves current role state and fails closed;
             # authentication must never silently upgrade it to admin.
             "role": str(user.get("role") or "").strip().lower(),
-            "user": normalized_user,
-            "name": user.get("display_name") or normalized_user,
+            "user": account,
+            "name": user.get("display_name") or account,
         }
 
 
