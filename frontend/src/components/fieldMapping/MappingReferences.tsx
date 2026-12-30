@@ -199,7 +199,7 @@ function AuxiliaryFields({ assetId, value, change, setReady }: {
   </>;
 }
 
-function ReferenceForm({ field, revision, saved }: { field: number; revision: string; saved: () => void }) {
+function ReferenceForm({ field, revision, saved }: { field: CatalogId; revision: string; saved: () => void }) {
   const { t } = useTranslation("fieldMapping");
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
@@ -400,7 +400,7 @@ export function MappingReferences({
   canWrite,
   close,
 }: {
-  field: number;
+  field: CatalogId;
   canWrite: boolean;
   close: () => void;
 }) {

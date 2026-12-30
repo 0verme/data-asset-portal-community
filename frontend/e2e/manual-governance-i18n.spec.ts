@@ -262,7 +262,9 @@ test("Remote: registration edits use the exact header and physical field IDs", a
       stats: { total: 1, enabled: 1, disabled: 0, styleCount: 1, bound: 1, legacy: 0, standards: 0 },
       facets: { styleTotal: 1, statusTotal: 1, styles: { HIERARCHY: 1 }, statuses: { enabled: 1, disabled: 0 } },
     }));
-    if (url.pathname === base + "/" + high) return route.fulfill(wire({ data: registration }));
+    if (url.pathname === base + "/" + high) return route.fulfill(wire({
+      data: changed.length ? { ...registration, version: 2, purpose: "更新" } : registration,
+    }));
     if (url.pathname.endsWith("/catalog")) {
       fields.push(url.pathname + "?" + url.searchParams.get("view"));
       return route.fulfill(wire({
@@ -283,4 +285,7 @@ test("Remote: registration edits use the exact header and physical field IDs", a
   await dialog.getByLabel("操作原因").fill("核对登记");
   await dialog.getByRole("button", { name: "确认保存" }).click();
   await expect.poll(() => changed).toEqual([base + "/" + high]);
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText("更新", { exact: true })).toBeVisible();
+  await expect(page.getByText("exact_field", { exact: true })).toBeVisible();
 });

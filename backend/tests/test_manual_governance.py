@@ -9,6 +9,7 @@ from uuid import UUID
 from pydantic import ValidationError
 from sqlalchemy import select, update
 
+from backend.app.contracts.manual_governance import Binding
 from backend.app.contracts.mapping_reference import MappingReferenceInput
 from backend.app.db.core import execute_core, fetch_all_core
 from backend.app.db.tables import asset_table, asset_field, lineage_edge, manual_code_table, operation_log
@@ -92,6 +93,7 @@ class ManualGovernanceTests(unittest.TestCase):
             request("POST", ROOT, 422, json={**DATA, "assetId": invalid})
         for path in (f"/{2**63}", f"/{2**63}/mapping-references", f"/42/mapping-references?fieldId={2**63}"):
             request("GET", ROOT + path, 422)
+        request("GET", f"/api/field-mappings/fields/{2**63}/references", 422)
         old_logs = len(fixture.rows(operation_log))
         stamp = UUID(int=33)
         fixture.insert(manual_code_table, table_id=991231, table_code="\tref_" + stamp.hex + " ",
@@ -108,6 +110,29 @@ class ManualGovernanceTests(unittest.TestCase):
         self.assertEqual(high, first["data"]["identity"]["assetId"])
         self.assertEqual(old_logs + 1, len(fixture.rows(operation_log)))
         request("POST", ROOT, 201, json={**DATA, "assetId": high - 1})
+
+    def test_registration_key_schema_advertises_both_inputs_and_serializes_numbers(self):
+        for model, keys in (
+            (Binding, ("assetId",)),
+            (MappingReferenceInput, ("assetId", "tableId", "fieldId", "standardVersionId")),
+        ):
+            properties = model.model_json_schema(mode="validation")["properties"]
+            serialized = model.model_json_schema(mode="serialization")["properties"]
+            for key in keys:
+                with self.subTest(model=model.__name__, key=key):
+                    kinds = {item["type"]: item for item in properties[key]["anyOf"]}
+                    nullable = key in ("fieldId", "standardVersionId")
+                    self.assertEqual({"integer", "string"} | ({"null"} if nullable else set()), set(kinds))
+                    self.assertEqual(2**63 - 1, kinds["integer"]["maximum"])
+                    self.assertEqual(0, kinds["integer"]["exclusiveMinimum"])
+                    self.assertIn("9007199254740992", kinds["string"]["description"])
+                    self.assertIn("9223372036854775807", kinds["string"]["description"])
+                    self.assertRegex(str(2**53 + 1), kinds["string"]["pattern"])
+                    output = serialized[key]
+                    self.assertEqual({"integer", "null"} if nullable else {"integer"},
+                                     {v["type"] for v in output.get("anyOf", [output])})
+        version = MappingReferenceInput.model_json_schema(mode="validation")["properties"]["registrationVersion"]
+        self.assertEqual("integer", version["type"])
 
     def test_reference_keys_allow_only_precise_wide_decimal_strings(self):
         high = 2**53 + 1

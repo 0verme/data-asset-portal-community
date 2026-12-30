@@ -243,6 +243,11 @@ class ManualCodeTableCoreCrudTests(unittest.TestCase):
             self.assertNotIn("CUSTOMER_STATUS", sql)
             self.assertIn("CUSTOMER_STATUS", params)
             self.assertEqual(sql.count("?"), len(params))
+            if "p_code_item" not in sql:
+                self.assertIn("btrim(", sql.lower())
+                self.assertIn("'ı'", sql)
+                self.assertIn("'FFI'", sql)
+                self.assertNotIn("ß", params)
             for dialect in (sqlite.dialect(), postgresql.dialect(), mysql.dialect()):
                 self.assertIn("LIMIT", str(query.compile(dialect=dialect)))
 

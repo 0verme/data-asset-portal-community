@@ -11,7 +11,7 @@ export const states = {
   REVIEW: "映射需复核",
 };
 interface Mapping {
-  tablePk: number;
+  tablePk: CatalogId;
   sourceTable: string;
   sourceField: string;
   targetTable: string | null;
@@ -20,7 +20,7 @@ interface Mapping {
 }
 export interface Reference {
   id: string;
-  fieldPk: number;
+  fieldPk: CatalogId;
   mapping: Mapping;
   mappingAvailable: boolean;
   assetId: CatalogId;
@@ -47,9 +47,9 @@ export interface ForwardPage extends ReferencePage {
   mappingRevision: string;
 }
 const registrations = "/manual-code-tables/registrations";
-const forward = (field: number) => "/field-mappings/fields/" + field + "/references";
+const forward = (field: CatalogId) => "/field-mappings/fields/" + field + "/references";
 
-export const getReferences = (field: number, page: number) =>
+export const getReferences = (field: CatalogId, page: number) =>
   requestRemote<ForwardPage>(forward(field), { params: { page }, exactCatalogIds: true });
 export const reverseReferences = (table: string, page: number) =>
   requestRemote<ReferencePage>(registrations + "/" + table + "/mapping-references", {
@@ -65,7 +65,7 @@ export const registrationChoices = (q: string, page: number) =>
     exactCatalogIds: true,
     params: { q, page, pageSize: 20, bindingState: "BOUND", status: "enabled" },
   });
-export const putReference = (field: number, id: string, body: object) =>
+export const putReference = (field: CatalogId, id: string, body: object) =>
   requestRemote(forward(field) + "/" + id, { method: "PUT", body });
-export const revokeReference = (field: number, id: string) =>
+export const revokeReference = (field: CatalogId, id: string) =>
   requestRemote(forward(field) + "/" + id, { method: "DELETE" });

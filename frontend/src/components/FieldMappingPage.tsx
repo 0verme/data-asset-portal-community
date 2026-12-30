@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import type { CatalogId } from "../utils/catalogId.ts";
 import { mappingErrorMessage } from "./fieldMapping/mappingErrorMessage.ts";
 import type { TFunction } from "i18next";
 import { Trans, useTranslation } from "react-i18next";
@@ -314,7 +315,7 @@ export function FieldMappingPage({
   canExport, canReadReferences, canWriteReferences,
 }: FieldMappingPageProps) {
   const { t } = useTranslation("fieldMapping");
-  const [selectedField, setSelectedField] = useState<number | null>(null);
+  const [selectedField, setSelectedField] = useState<CatalogId | null>(null);
   const routeFilters = useMemo(
     () => ({
       sourceSystemId: route.sourceSystemId,

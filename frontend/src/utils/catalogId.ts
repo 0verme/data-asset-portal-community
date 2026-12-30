@@ -21,7 +21,7 @@ export function warehouseReferencePath(tableName: string | undefined | null, ass
 }
 
 const referenceKeys = new Set([
-  "tableId", "standardVersionId", "assetId", "fieldId", "relationId", "sourceAssetId", "sourceFieldId", "resultFieldId",
+  "tablePk", "fieldPk", "tableId", "standardVersionId", "assetId", "fieldId", "relationId", "sourceAssetId", "sourceFieldId", "resultFieldId",
   "asset_id", "field_id", "relation_id", "source_asset_id", "source_field_id", "result_field_id",
 ]);
 

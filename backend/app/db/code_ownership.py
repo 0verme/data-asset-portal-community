@@ -25,6 +25,24 @@ def _exact_code(element, compiler, **kw):
     return compiler.process(value, **kw)
 
 
+class _AsciiExpansions(FunctionElement):
+    type = String()
+    inherit_cache = True
+
+
+@compiles(_AsciiExpansions)
+def _ascii_expansions(element, compiler, **kw):
+    # Only the fixed alphabet goes into SQL literals. Avoid 22 extra binds per
+    # lookup. The column expression and every caller value stay with Core.
+    (value,) = element.clauses
+    sql = compiler.process(value, **kw)
+    for letter in "iıſßﬀﬁﬂﬃﬄﬅﬆ":
+        source = compiler.render_literal_value(letter, element.type)
+        target = compiler.render_literal_value(letter.upper(), element.type)
+        sql = f"replace({sql}, {source}, {target})"
+    return sql
+
+
 class HeaderCode(FunctionElement):
     """Match the ASCII group read by Python strip().upper() for an old header."""
 
@@ -43,7 +61,5 @@ def _header_code(element, compiler, **kw):
         legacy = func.regexp_like(column, "[^A-Z0-9_]", "c")
     else:
         legacy = column.collate("C").regexp_match("[^A-Z0-9_]")
-    value = TrimCatalogLabel(column)
-    for letter in "iıſßﬀﬁﬂﬃﬄﬅﬆ":
-        value = func.replace(value, letter, letter.upper())
+    value = _AsciiExpansions(TrimCatalogLabel(column))
     return compiler.process(case((legacy, func.upper(value)), else_=column), **kw)

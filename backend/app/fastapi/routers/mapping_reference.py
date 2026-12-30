@@ -20,15 +20,15 @@ def register_mapping_reference_routes(app):
     write = [Depends(require_permission("field_mapping:write"))]
 
     @router.get(forward)
-    def references(field_pk: int, page: int = Query(1, ge=1), pageSize: int = Query(20, ge=1, le=100)):
+    def references(field_pk: RegistrationId, page: int = Query(1, ge=1), pageSize: int = Query(20, ge=1, le=100)):
         return service.forward(field_pk, page, pageSize)
 
     @router.put(forward + "/{reference_id}", dependencies=write)
-    def attach(field_pk: int, reference_id: UUID, body: MappingReferenceInput):
+    def attach(field_pk: RegistrationId, reference_id: UUID, body: MappingReferenceInput):
         return {"id": service.attach(field_pk, str(reference_id), body)}
 
     @router.delete(forward + "/{reference_id}", dependencies=write)
-    def revoke(field_pk: int, reference_id: UUID):
+    def revoke(field_pk: RegistrationId, reference_id: UUID):
         service.revoke(field_pk, str(reference_id))
         return {"id": str(reference_id)}
 

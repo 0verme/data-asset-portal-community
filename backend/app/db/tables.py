@@ -225,7 +225,7 @@ data_source = _table(
 
 mapping_table = _table(
     "p_field_mapping_table",
-    Column("table_pk", Integer, primary_key=True),
+    Column("table_pk", BigInteger().with_variant(Integer(), "sqlite"), primary_key=True),
     Column("data_source_id", Integer),
     Column("upstream_system_id", Integer, nullable=False),
     Column("source_table_name", String(128), nullable=False),
@@ -246,8 +246,8 @@ mapping_table = _table(
 
 mapping_field = _table(
     "p_field_mapping_field",
-    Column("field_pk", Integer, primary_key=True),
-    Column("table_pk", Integer, nullable=False),
+    Column("field_pk", BigInteger().with_variant(Integer(), "sqlite"), primary_key=True),
+    Column("table_pk", BigInteger().with_variant(Integer(), "sqlite"), nullable=False),
     Column("source_field_name", String(128), nullable=False),
     Column("source_field_type", String(128)),
     Column("source_field_comment", String(1000)),
