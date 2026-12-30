@@ -1,19 +1,19 @@
 import { RemoteDiagnosticError } from "../../api/http.ts";
 import { remoteDiagnosticMessage } from "../../utils/remoteDiagnosticMessage.ts";
 import { getErrorMessage } from "../../utils/ui.ts";
-import { isValidTime } from "../common/time.ts";
+import { validateUnloadSchedule, type ScheduleField, type ScheduleIssue } from "../../data/unloadSchedule.ts";
 import type { TFunction } from "i18next";
 import type { UpstreamFieldKey } from "./upstreamFieldContract.ts";
 
-type ClientMessageKey = "error.required" | "editor.dbPrompt" | "error.noTimes" | "error.timeFormat";
+type ClientMessageKey = "error.required" | "editor.dbPrompt" | ScheduleIssue["message"]["key"];
 type SaveMessageKey = "error.duplicate" | "error.retry" | "error.generic";
 type UpstreamField = UpstreamFieldKey | "form";
-type FieldPath = UpstreamField | `unloadTimes[${number}]`;
+type FieldPath = UpstreamField | ScheduleField;
 
 export interface UpstreamFormError {
   field: FieldPath | null;
   message:
-    | { key: ClientMessageKey | "error.generic" | "error.invalidFormat" }
+    | { key: ClientMessageKey | "error.generic" }
     | { key: "editor.legacy"; value: string }
     | { key: "manualCodeTable.validation.entryStatus" | "manualCodeTable.validation.serverField"; ns: "dictionary" }
     | { text: string };
@@ -38,6 +38,7 @@ const FIELD_ALIASES: Readonly<Record<string, UpstreamField>> = Object.freeze({
   status_code: "status",
   system_id: "id",
   unload_times: "unloadTimes",
+  unload_interval: "unloadInterval",
 });
 
 const KNOWN_FIELDS = new Set<UpstreamField>([
@@ -53,11 +54,12 @@ const KNOWN_FIELDS = new Set<UpstreamField>([
   "db",
   "schema",
   "unloadTimes",
+  "unloadInterval",
 ]);
 
 const FIELD_PATH_PATTERN = /^([A-Za-z_$][\w$]*)(?:\[(\d+)\]|\.(\d+))?$/;
-const DETAIL_FIELD_PATTERN = /^([A-Za-z_$][\w$]*(?:\[\d+\]|\.\d+)?)\s*[:：]\s*(.+)$/;
-const INTERNAL_FIELD_PATTERN = /\b(?:id|abbr|name|dbType|owner|dept|status|host|db|schema|unloadTimes|body)\b/i;
+const DETAIL_FIELD_PATTERN = /^([A-Za-z_$][\w$]*(?:\[\d+\]|\.\w+)?)\s*[:：]\s*(.+)$/;
+const INTERNAL_FIELD_PATTERN = /\b(?:id|abbr|name|dbType|owner|dept|status|host|db|schema|unloadTimes|unloadInterval|minutes|startTime|endTime|body)\b/i;
 const TECHNICAL_ERROR_PATTERN = /\b(?:is required|is not allowed|field required|validation(?: error| failed)?|422)\b/i;
 
 function asRecord(value: unknown): UnknownRecord | null {
@@ -75,12 +77,15 @@ function diagnosticText(value: unknown): string {
 }
 
 function baseField(field: string | null): string {
-  return field?.split("[")[0] || "";
+  return field?.split(/\.|\[/)[0] || "";
 }
 
 function normalizeFieldPath(value: unknown): FieldPath | null {
   const rawField = text(value);
   if (!rawField) return null;
+  if (rawField === "unloadInterval.minutes" || rawField === "unloadInterval.startTime" || rawField === "unloadInterval.endTime") {
+    return rawField;
+  }
 
   const match = FIELD_PATH_PATTERN.exec(rawField);
   if (!match) return null;
@@ -131,9 +136,14 @@ function getRawErrorMessage(error: unknown): string | RemoteDiagnosticError {
 
 function fieldGuidance(field: FieldPath | null, message: string): UpstreamFormError["message"] {
   if (!field || field === "form") return { key: "error.generic" };
+  if (field === "unloadInterval.minutes") return { key: "error.minutes" };
+  if (field === "unloadInterval.endTime" && /after|greater|later|window/i.test(message)) return { key: "error.window" };
+  if (field === "unloadInterval.startTime" || field === "unloadInterval.endTime") return { key: "error.timeFormat" };
+  if (field === "unloadInterval") return { key: /conflict|unloadTimes|together|fixed times/i.test(message) ? "error.conflict" : "error.invalidFormat" };
   if (baseField(field) === "unloadTimes") {
-    if (/at least one time|contain at least/i.test(message)) return { key: "error.noTimes" };
-    if (/time format|hh:mm/i.test(message)) return { key: "error.timeFormat" };
+    if (/with an interval/i.test(message)) return { key: "error.conflict" };
+    if (/at least one time|contain at least|error\.noTimes/i.test(message)) return { key: "error.noTimes" };
+    if (/time format|hh:mm|error\.timeFormat/i.test(message)) return { key: "error.timeFormat" };
   }
   if (/is required|field required|must not be empty|cannot be empty|不能为空/i.test(message)) {
     return { key: field === "dbType" ? "editor.dbPrompt" : "error.required" };
@@ -161,7 +171,8 @@ function readDetail(detail: unknown): UpstreamFormError | null {
   if (!diagnostic) return null;
 
   const match = typeof detail === "string" ? DETAIL_FIELD_PATTERN.exec(diagnostic.trim()) : null;
-  const location = Array.isArray(record?.["loc"]) ? record["loc"].slice().reverse().find((item) => typeof item === "string") : undefined;
+  const path = Array.isArray(record?.["loc"]) ? record["loc"] : [];
+  const location = path.at(-2) === "unloadInterval" ? path.slice(-2).join(".") : path.slice().reverse().find(item => typeof item === "string");
   const field = normalizeFieldPath(match?.[1] ?? record?.["field"] ?? location);
   return { field, message: fieldGuidance(field, match?.[2] ?? diagnostic), diagnostic };
 }
@@ -183,20 +194,13 @@ export function validateUpstreamForm(form: unknown): UpstreamFormError[] {
     errors.push({ field, message: { key } });
   };
   const value = (key: string): string => text(values[key]);
-  const unloadTimes = Array.isArray(values["unloadTimes"]) ? values["unloadTimes"] : [];
 
   if (!value("id")) add("id", "error.required");
   if (!value("abbr")) add("abbr", "error.required");
   if (!value("name")) add("name", "error.required");
   if (!value("dbType")) add("dbType", "editor.dbPrompt");
   if (!value("host")) add("host", "error.required");
-  if (!unloadTimes.length) {
-    add("unloadTimes", "error.noTimes");
-  } else {
-    unloadTimes.forEach((item, index) => {
-      if (!isValidTime(item)) add(`unloadTimes[${index}]`, "error.timeFormat");
-    });
-  }
+  errors.push(...validateUnloadSchedule(values["unloadTimes"], values["unloadInterval"]));
 
   return errors;
 }
@@ -221,6 +225,9 @@ export function mergeUpstreamFieldErrors(
 
 function fieldLabel(error: UpstreamFormError, t: TFunction<"upstream">): string {
   const field = error.field;
+  if (field === "unloadInterval.minutes") return t("fields.minutes");
+  if (field === "unloadInterval.startTime") return t("fields.startTime");
+  if (field === "unloadInterval.endTime") return t("fields.endTime");
   const key = !field ? "form" : field.startsWith("unloadTimes[") ? "unloadTimes" : field as UpstreamField;
   return t(`fields.${key}`);
 }

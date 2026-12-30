@@ -17,6 +17,7 @@ import { API_MODE } from "../config/apiMode.ts";
 import { requestRemote } from './http.ts';
 import { parseCollectionResponse } from './collectionResponse.ts';
 import { LONG_REQUEST_TIMEOUT } from '../config/request.ts';
+import { canonicalTimes, validateUnloadSchedule } from '../data/unloadSchedule.ts';
 import { UPSTREAM_SYSTEMS, type MockUpstreamSystem } from '../data/upstreamSystems.ts';
 
 function clone<T>(value: T): T {
@@ -85,7 +86,7 @@ export async function getUpstreamSystems(params: UpstreamQueryParams = {}): Prom
       if (params.dbType && item.dbType !== params.dbType) return false;
       if (!q) return true;
       // Same keyword contract as the remote upstream list for the internal
-      // profile: business metadata plus connection locators and unload times.
+      // profile: business metadata plus connection locators and configured schedule values.
       return [
         item.id,
         item.abbr,
@@ -96,7 +97,9 @@ export async function getUpstreamSystems(params: UpstreamQueryParams = {}): Prom
         item.owner,
         item.dept,
         item.desc,
-        ...(item.unloadTimes || []),
+        ...(item.unloadInterval
+          ? [item.unloadInterval.minutes, item.unloadInterval.startTime, item.unloadInterval.endTime]
+          : item.unloadTimes || []),
       ].some((value) => String(value || '').toLowerCase().includes(q));
     })
     .map(toPublicSystem);
@@ -175,10 +178,29 @@ export async function saveUpstreamSystem(system: MockUpstreamSystem, oldId?: str
   }
 
   const items = readStore();
-  const next = items.filter((item) => item.id !== oldId && item.id !== system.id);
-  next.unshift(clone(system));
+  // An older client may echo an empty fixed-time list from an interval response.
+  // Only an explicit null can switch that system back to fixed times.
+  const current = oldId ? items.find(item => item.id === oldId) : undefined;
+  if (items.some(item => item.id === system.id && item.id !== oldId)) {
+    throw Object.assign(new Error('Upstream system already exists'), {
+      status: 409, payload: { error: { code: 'UPSTREAM_SYSTEM_ALREADY_EXISTS' } },
+    });
+  }
+  const unloadInterval = system.unloadInterval === undefined ? current?.unloadInterval ?? null : system.unloadInterval;
+  const issues = validateUnloadSchedule(system.unloadTimes, unloadInterval);
+  if (issues.length) {
+    throw Object.assign(new Error('Invalid unload schedule'), {
+      status: 422,
+      payload: { error: { code: 'UPSTREAM_VALIDATION_FAILED',
+        details: issues.map(({ field, message }) => ({ field, message: message.key })),
+      } },
+    });
+  }
+  const saved = { ...system, unloadInterval, unloadTimes: unloadInterval ? [] : canonicalTimes(system.unloadTimes) };
+  const next = items.filter((item) => item.id !== oldId);
+  next.unshift(saved);
   writeStore(next);
-  return clone(system);
+  return clone(saved);
 }
 
 export async function patchUpstreamStatus(

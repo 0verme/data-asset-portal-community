@@ -72,6 +72,10 @@ Upgrade a restored 0031 instance. Confirm health reports and task links survive 
 
 Upgrade a restored 0032 instance with no provider credentials. Confirm the new table uses replication, a `kind` primary key and a non-null `TEXT` ciphertext column. Verify the empty table before configuring synthetic LLM and RAG credentials against isolated fixtures. Reapply and verify. Confirm both connections still work without logging stored values. On a separate disposable copy, confirm that an incompatible column or primary key stops the upgrade at 0032.
 
+## `0034_upstream_interval` preflight
+
+Use an isolated 0033 restore with fixed times. Capture their count and values. Review `plan`, then run `apply`, `verify` and a second `apply`. Verify the second apply makes no changes, the three optional columns are NULL and all original times remain intact. Switch a test system to 08:00–22:00 every 10 minutes. Confirm 84 planned times and no stored child times. Test legacy PUT, search, concurrent edits and an explicit return to fixed times. On separate copies check partial DDL recovery and rejection of an incompatible interval column. Rehearse restoration with the 0033 tools before rollout.
+
 ## GaussDB timestamp default normalization check
 
 1. Use a restorable non-production validation copy with a valid DWS baseline and ledger. Confirm the profile's physical schema is the intended `dap` schema; do not probe other business schemas.

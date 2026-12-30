@@ -34,6 +34,8 @@ DATASETS_DIR = Path(__file__).resolve().parent / "datasets"
 # remain compatible with older databases that used IDs starting at one.
 DEMO_CODE_CATEGORY_ID_BASE = 1000
 DEMO_CODE_ITEM_ID_BASE = 10000
+# Older demo installations can already have operator-created rows starting at 9.
+STOCK_EVENTS_ID = 1001
 
 # Keep demo push rows inside the backend PUSH_AUTH_TYPE contract. The legacy
 # value is retained only so seeders can repair databases created by older
@@ -178,8 +180,10 @@ def reference_seed_guards(plan, schema_prefix=""):
     reference_fields = {row[1] for row in refs}
     mapping_ids = {row[1] for row in plan["p_field_mapping_field"]["rows"] if row[0] in reference_fields}
     mappings = [row for row in plan["p_field_mapping_table"]["rows"] if row[0] in mapping_ids]
-    source_ids = {row[1] for row in mappings}
-    upstream_ids = {row[2] for row in mappings}
+    # The interval example is independent of the registered mapping and
+    # must always check for ID conflicts, including soft-deleted objects.
+    source_ids = {row[1] for row in mappings} | {STOCK_EVENTS_ID}
+    upstream_ids = {row[2] for row in mappings} | {STOCK_EVENTS_ID}
     # Once the reference exists, let the product retain its original snapshot
     # and report REVIEW/UNAVAILABLE if the user edits the live mapping.
     pending = tuple(row[0] for row in refs)
@@ -198,6 +202,8 @@ def reference_seed_guards(plan, schema_prefix=""):
          ("mapping_rule", "is_deleted"), lambda row: row[1] in mapping_ids),
         ("p_upstream_system", (("system_pk",), ("system_id",)),
          ("data_source_id", "is_deleted"), lambda row: row[0] in upstream_ids),
+        ("p_upstream_change_log", (("change_id",),), ("system_pk", "system_id", "change_type"),
+         lambda row: row[0] == STOCK_EVENTS_ID),
         ("p_data_source", (("source_id",), ("source_code",)),
          ("is_deleted",), lambda row: row[0] in source_ids),
         ("p_manual_code_table_standard", (("standard_version_id",), ("table_id", "edition_key")),
@@ -216,10 +222,24 @@ def reference_seed_guards(plan, schema_prefix=""):
                 endpoint = inputs.get((table, row[0]))
                 history = (endpoint_history(schema_prefix, endpoint) if endpoint else
                            reference_seed_history(plan, schema_prefix, pending)
-                           if table in {"p_upstream_system", "p_data_source"} else ("", ()))
+                           if table in {"p_upstream_system", "p_data_source"} and row[0] != STOCK_EVENTS_ID else ("", ()))
                 grouped.setdefault(history, []).append([row[i] if i is not None else "N" for i in indices])
         for (history, params), rows in grouped.items():
             yield table, {"columns": columns, "rows": rows}, keys, history, params
+
+
+def legacy_upstream_source(plan, source_id, schema_prefix=""):
+    """Old system edits copied system_id into source_code. Require the original binding and edit history."""
+    system = next(row for row in plan["p_upstream_system"]["rows"] if row[1] == source_id)
+    return (
+        f"EXISTS (SELECT 1 FROM {schema_prefix}p_data_source d "
+        f"JOIN {schema_prefix}p_upstream_system u ON u.data_source_id = d.source_id "
+        f"JOIN {schema_prefix}p_upstream_change_log h ON h.system_pk = u.system_pk "
+        "WHERE d.source_id = ? AND u.system_pk = ? AND u.system_id = ? "
+        "AND d.source_code = u.system_id AND h.system_id = u.system_id AND h.change_type = 'UPDATE_SYSTEM' "
+        "AND d.is_deleted = 'N' AND u.is_deleted = 'N')",
+        (source_id, system[0], system[2]),
+    )
 
 
 def reference_seed_condition(table, row, plan, schema_prefix, inputs):
@@ -261,6 +281,19 @@ def reference_seed_condition(table, row, plan, schema_prefix, inputs):
         return (f"NOT EXISTS (SELECT 1 FROM {schema_prefix}{table_name} "
                 f"WHERE {pk_column} <> ? AND {predicates} AND is_deleted = 'N')",
                 (pk, *(values[column] for column in columns)))
+
+    if table == "p_data_source" and row[0] != STOCK_EVENTS_ID:
+        history, params = legacy_upstream_source(plan, row[0], schema_prefix)
+        return f"NOT {history}", params
+
+    if table == "p_upstream_unload_time":
+        # Replaying the seed must not restore fixed points after an operator
+        # changed a schedule. The same predicate is used for SQLite and SQL.
+        parent = planned("p_upstream_system", row[1])
+        return (f"EXISTS (SELECT 1 FROM {schema_prefix}p_upstream_system "
+                "WHERE system_pk = ? AND system_id = ? AND unload_interval_minutes IS NULL "
+                "AND updated_at = ? AND is_deleted = 'N')",
+                (row[1], parent["system_id"], parent["updated_at"]))
 
     if table not in {"p_manual_code_registration", "p_manual_code_table_standard", "p_mapping_reference"}:
         endpoint = inputs.get((table, row[0]))
@@ -605,18 +638,24 @@ def community_seed_plan() -> dict[str, dict]:
          "准实时同步出库包裹揽收、中转路由与签收异常轨迹事件。", ["00:15", "00:30", "00:45"], "2026-11-23 09:40:00"),
         (8, "up_service", "SVC", "售后中心", "Object Storage", "客户服务部", "客户体验数据组",
          "归档同步退换货申请单、质检记录与商品评价文件（当前维护暂停）。", ["03:00"], "2026-11-10 16:00:00"),
+        (STOCK_EVENTS_ID, "up_stock_events", "AVL", "可售库存事件", "Kafka", "供应链部", "供应链数据组",
+         "登记门店可售库存变动的分钟级卸数计划。", [], "2026-12-01 08:00:00"),
     ]
     upstream_system_rows = []
     upstream_unload_rows = []
     upstream_change_rows = []
+    source_status = {source[0]: source[-1] for source in sources}
     for source_id, system_id, abbr, name, db_type, dept, owner_name, desc, times, ts in upstream_specs:
-        status = sources[source_id - 1][-1]
+        status = source_status[source_id]
+        minutes = 5 if system_id == "up_stock_events" else None
+        start = "00:00" if minutes else None
+        count = (1440 + minutes - 1) // minutes if minutes else len(times)
         upstream_system_rows.append(
             (
                 source_id, source_id, system_id, abbr, name, db_type,
                 f"{abbr.lower()}.demo.invalid", f"RETAIL_{abbr}",
                 f"RETAIL_{abbr}_RO", status, owner_name, dept,
-                desc, len(times), "N", "demo", ts, "demo", ts,
+                desc, count, minutes, start, None, "N", "demo", ts, "demo", ts,
             )
         )
         for order, value in enumerate(times, start=1):
@@ -954,7 +993,8 @@ def community_seed_plan() -> dict[str, dict]:
             (
                 "system_pk", "data_source_id", "system_id", "system_abbr", "system_name",
                 "db_type", "host_name", "db_name", "schema_name", "status_code",
-                "owner_name", "dept_name", "system_desc", "unload_count", "is_deleted",
+                "owner_name", "dept_name", "system_desc", "unload_count",
+                "unload_interval_minutes", "unload_start_time", "unload_end_time", "is_deleted",
                 "created_by", "created_at", "updated_by", "updated_at",
             ),
             upstream_system_rows,

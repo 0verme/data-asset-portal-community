@@ -61,7 +61,7 @@ EXPECTED_COUNTS = {
     "p_indicator_item": 16,
     "p_indicator_source": 18,
     "p_system": 8,
-    "p_data_source": 8,
+    "p_data_source": 9,
     "p_api_param": 21,
     "p_api_response_field": 43,
     "p_api_asset": 10,
@@ -75,9 +75,9 @@ EXPECTED_COUNTS = {
     "p_health_tracking": 0,
     "p_health_receipt": 0,
     "p_governance_todo_asset": 2,
-    "p_upstream_system": 8,
+    "p_upstream_system": 9,
     "p_upstream_unload_time": 19,
-    "p_upstream_change_log": 8,
+    "p_upstream_change_log": 9,
     "p_push_system": 6,
     "p_push_job": 6,
     "p_push_job_field": 18,
@@ -837,6 +837,84 @@ class CommunityDemoSeedTests(unittest.TestCase):
         self.assertEqual({"MEM", "PIM", "OMS", "POS", "IMS", "MKT", "FUL", "SVC"}, {row[2] for row in rows})
         self.assertTrue(any(row[2] == "p_upstream_system" and row[3] == "upstream_system_id" for row in foreign_keys))
 
+    def test_upstream_demo_rules_survive_seed_replay_and_mode_changes(self):
+        from scripts.community_demo import BootstrapError, verify_demo_database
+        from demo.seed_governance import seed_demo
+
+        subprocess.run([sys.executable, str(ROOT / "scripts" / "schema_migrate.py"), "apply",
+                        "--profile", "community_sqlite", "--config", str(self.config_path)],
+                       check=True, capture_output=True, text=True)
+        seed_demo(self.database)
+        common_code_service.invalidate()
+        verify_demo_database(self.database)
+        service = UpstreamService()
+        for attempt in range(2):
+            if attempt:
+                self._seed()
+            systems = service.get_systems()
+            self.assertEqual(8, sum(bool(s["unloadTimes"]) for s in systems))
+            self.assertEqual(["00:15", "00:30", "00:45"],
+                             service.get_system_detail("up_fulfillment")["unloadTimes"])
+            sample = service.get_system_admin_detail("up_stock_events")
+            self.assertEqual({"minutes": 5, "startTime": "00:00", "endTime": None}, sample["unloadInterval"])
+            self.assertEqual([], sample["unloadTimes"])
+            with closing(sqlite3.connect(self.database)) as db:
+                self.assertEqual([(288, 0)], db.execute(
+                    "SELECT unload_count, (SELECT COUNT(*) FROM p_upstream_unload_time t "
+                    "WHERE t.system_pk = u.system_pk) FROM p_upstream_system u WHERE system_id = 'up_stock_events'"
+                ).fetchall())
+
+        # New fixed times are not seed IDs. A replay must not revive the old
+        # fixed children or reactivate the interval of an edited example.
+        member = service.get_system_admin_detail("up_member")
+        service.update_system("up_member", {**member, "unloadTimes": [], "unloadInterval": sample["unloadInterval"]})
+        service.update_system("up_stock_events", {**sample, "unloadTimes": ["09:17"], "unloadInterval": None})
+        seed_demo(self.database)
+        counts = verify_demo_database(self.database)
+        self.assertEqual(18, counts["p_upstream_unload_time"])
+        self.assertEqual(11, counts["p_upstream_change_log"])
+        self.assertEqual(sample["unloadInterval"], service.get_system_detail("up_member")["unloadInterval"])
+        self.assertEqual(["09:17"], service.get_system_detail("up_stock_events")["unloadTimes"])
+        with closing(sqlite3.connect(self.database)) as db:
+            self.assertEqual([], db.execute(
+                "SELECT unload_time FROM p_upstream_unload_time WHERE system_pk = ?", (member["upstreamSystemId"],)
+            ).fetchall())
+
+            db.execute("UPDATE p_upstream_system SET unload_count=1 WHERE system_id='up_member'")
+            db.commit()
+        with self.assertRaisesRegex(BootstrapError, "Inconsistent upstream schedule"):
+            verify_demo_database(self.database)
+
+        # Prior releases changed source_code on any upstream edit. Preserve
+        # only the historical binding supported by the actual update log.
+        with closing(sqlite3.connect(self.database)) as db:
+            db.execute("UPDATE p_upstream_system SET unload_count=288 WHERE system_id='up_member'")
+            db.execute("UPDATE p_data_source SET source_code='up_member' WHERE source_id=1")
+            db.commit()
+        seed_demo(self.database)
+        verify_demo_database(self.database)
+        with closing(sqlite3.connect(self.database)) as db:
+            db.execute("UPDATE p_data_source SET source_code='unrelated' WHERE source_id=1")
+            db.commit()
+        with self.assertRaisesRegex(BootstrapError, "conflicting upstream demo source"):
+            verify_demo_database(self.database)
+
+    def test_interval_example_does_not_claim_an_existing_identity(self):
+        from demo.seed_loader import STOCK_EVENTS_ID
+        self._seed()
+        with closing(sqlite3.connect(self.database)) as db:
+            db.execute("UPDATE p_upstream_system SET system_id='independent' WHERE system_pk=?", (STOCK_EVENTS_ID,))
+            db.commit()
+        with self.assertRaisesRegex(ValueError, "conflicting reference identity in p_upstream_system"):
+            self._seed()
+
+        with closing(sqlite3.connect(self.database)) as db:
+            db.execute("UPDATE p_upstream_system SET system_id='up_stock_events', is_deleted='Y' WHERE system_pk=?",
+                       (STOCK_EVENTS_ID,))
+            db.commit()
+        with self.assertRaisesRegex(ValueError, "conflicting reference identity in p_upstream_system"):
+            self._seed()
+
     def test_upstream_option_catalog_matches_form_values(self):
         self._seed()
         connection = sqlite3.connect(self.database)
@@ -910,7 +988,7 @@ class CommunityDemoSeedTests(unittest.TestCase):
 
         current = service.get_system_admin_detail("uo_ccbs")
         current.update({"dbType": "MySQL", "dept": "商品运营部"})
-        _before, updated = service._update_system("uo_ccbs", current)
+        updated = service.update_system("uo_ccbs", current)
         self.assertEqual("MySQL", updated["dbType"])
         self.assertEqual("商品运营部", updated["dept"])
         self.assertEqual("MySQL", service.get_system_admin_detail("uo_ccbs")["dbType"])
@@ -1125,6 +1203,10 @@ class CommunityDemoSeedTests(unittest.TestCase):
                     with redirect_stdout(output):
                         render_demo_seed_sql()
                 sql = output.getvalue()
+                self.assertIn("unload_interval_minutes, unload_start_time, unload_end_time", sql)
+                self.assertIn("'up_stock_events','AVL'", sql)
+                self.assertIn("288,5,'00:00',NULL", sql)
+                self.assertIn("unload_interval_minutes IS NULL", sql)
                 registration = sql.split(f"INSERT INTO {rendered_schema}.p_manual_code_registration (")[2].split(";")[0]
                 self.assertIn("owner_name = '交易数仓组'", registration)
                 self.assertIn("updated_by = 'demo'", registration)

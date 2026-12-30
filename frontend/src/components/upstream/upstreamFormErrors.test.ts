@@ -253,3 +253,41 @@ test("first invalid upstream field is scrolled into view and focused safely", ()
     });
   }
 });
+
+test("interval validation rejects mixed rules, invalid clocks, non-integers and reversed windows", () => {
+  const rule = { minutes: 10, startTime: "08:00", endTime: "22:00" };
+  const form = { ...validForm, unloadTimes: [], unloadInterval: rule };
+  const fields = (interval: unknown) => validateUpstreamForm({ ...form, unloadInterval: interval }).map(item => item.field);
+  assert.deepEqual(fields(rule), []);
+  assert.deepEqual(fields({ minutes: 5, startTime: "00:03" }), []);
+  assert.deepEqual(fields({ ...rule, endTime: null }), []);
+  assert.deepEqual(fields({ ...rule, extra: true }), ["unloadInterval"]);
+  for (const minutes of [false, "5", 0, -1, 0.5, Number.NaN, Number.MAX_SAFE_INTEGER + 1]) {
+    assert.deepEqual(fields({ ...rule, minutes }), ["unloadInterval.minutes"]);
+  }
+  for (const startTime of [undefined, "", ["08:00"], "1:00", "24:00", "00:60"]) {
+    assert.deepEqual(fields({ ...rule, startTime }), ["unloadInterval.startTime"]);
+  }
+  for (const endTime of ["08:00", "07:59", "", "23:60"]) {
+    assert.deepEqual(fields({ ...rule, endTime }), ["unloadInterval.endTime"]);
+  }
+  assert.deepEqual(validateUpstreamForm({ ...validForm, unloadInterval: rule }).map(item => item.field), ["unloadInterval"]);
+  assert.deepEqual(validateUpstreamForm({ ...validForm, unloadTimes: ["21:00", ""] }).map(item => item.field), ["unloadTimes[1]"]);
+});
+
+test("interval field errors from the service and nested 422s remain localized", () => {
+  const result = normalizeUpstreamApiError(apiError([
+    { field: "unloadInterval.minutes", message: "Input should be a valid integer" },
+    { loc: ["body", "unloadInterval", "startTime"], msg: "String should match pattern" },
+    { field: "unloadInterval.endTime", message: "Value error, endTime must be later than startTime" },
+    { field: "unloadInterval", message: "set unloadInterval to null to use fixed times" },
+  ]));
+  assert.deepEqual(result.fieldErrors.map(error => error.field), [
+    "unloadInterval.minutes", "unloadInterval.startTime", "unloadInterval.endTime", "unloadInterval",
+  ]);
+  for (const t of [zh, en]) {
+    assert.deepEqual(result.fieldErrors.map(error => formatUpstreamFieldError(error, t)), [
+      t("error.minutes"), t("error.timeFormat"), t("error.window"), t("error.conflict"),
+    ]);
+  }
+});

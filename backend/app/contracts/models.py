@@ -8,7 +8,7 @@ silently narrowing or redesigning it.
 # pyright: reportMissingImports=false
 from __future__ import annotations
 
-from typing import Any, Generic, TypeVar
+from typing import Annotated, Any, Generic, TypeVar
 
 # pi-lens-ignore: reportMissingImports
 from pydantic import (  # pyright: ignore[reportMissingImports]
@@ -16,6 +16,8 @@ from pydantic import (  # pyright: ignore[reportMissingImports]
     BaseModel,
     ConfigDict,
     Field,
+    ValidationInfo,
+    WithJsonSchema,
     field_validator,
 )
 
@@ -546,6 +548,35 @@ class SystemResponse(ContractModel):
     pageSize: int | None = None
 
 
+UNLOAD_TIME_PATTERN = r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"
+UnloadTime = Annotated[str, Field(pattern=UNLOAD_TIME_PATTERN)]
+
+
+class UnloadInterval(BaseModel):
+    """One daily, half-open wall-clock interval. Null end means next midnight."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    minutes: int = Field(ge=1, le=9_007_199_254_740_991)
+    startTime: UnloadTime
+    endTime: UnloadTime | None = None
+
+    def daily_count(self) -> int:
+        def minute_of_day(value: str) -> int:
+            return int(value[:2]) * 60 + int(value[3:])
+
+        end = minute_of_day(self.endTime) if self.endTime else 24 * 60
+        return 1 + (end - 1 - minute_of_day(self.startTime)) // self.minutes
+
+    @field_validator("endTime")
+    @classmethod
+    def later_than_start(cls, end: str | None, info: ValidationInfo) -> str | None:
+        start = info.data.get("startTime")
+        if start is not None and end is not None and end <= start:
+            raise ValueError("endTime must be later than startTime")
+        return end
+
+
 class UpstreamSystemItem(ContractModel):
     """Shared public/admin representation for an upstream system."""
 
@@ -558,6 +589,7 @@ class UpstreamSystemItem(ContractModel):
     db: str | None = None
     schema_name: str | None = Field(default=None, alias="schema")
     unloadTimes: list[str] = Field(default_factory=list)
+    unloadInterval: UnloadInterval | None = None
     status: str | None = None
     owner: str | None = None
     dept: str | None = None
@@ -575,6 +607,9 @@ class UpstreamSystemRequest(ContractModel):
     db: str | None = None
     schema_name: str | None = Field(default=None, alias="schema")
     unloadTimes: list[Any] | None = None
+    # Publish the exact OpenAPI schema but defer validation to the service,
+    # which returns field-specific errors and distinguishes omission from null.
+    unloadInterval: Annotated[Any, WithJsonSchema(UnloadInterval.model_json_schema())] | None = None
     status: str | None = None
     owner: str | None = None
     dept: str | None = None

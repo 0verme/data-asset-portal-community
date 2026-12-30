@@ -30,15 +30,15 @@ test("rendered components import their referenced helpers", async () => {
   );
   assert.match(
     upstreamDetail,
-    /import \{ nextUnload, ScheduleStepper \} from "\.\/UpstreamParts\.(jsx|tsx)";/,
+    /import \{ ScheduleCard \} from "\.\/UpstreamParts\.(jsx|tsx)";/,
   );
   assert.match(
     upstreamParts,
-    /export \{ getScheduleSteps, nextUnload \} from "\.\/scheduleStepper\.(js|ts)"/,
+    /import \{[^}]*dailySchedule,[^}]*scheduleTimeline,[^}]*timesForHour,[^}]*\} from "\.\/scheduleStepper\.(js|ts)"/,
   );
   assert.match(
     upstreamParts,
-    /export function ScheduleStepper\(\{[\s\S]*?times[\s\S]*?muted[\s\S]*?now[\s\S]*?\}: ScheduleStepperProps\)/,
+    /export function ScheduleCard\(\{ times, interval, enabled \}: ScheduleCardProps\)/,
   );
 });
 

@@ -482,6 +482,83 @@ def initialize_demo(
     return environment, python
 
 
+def _verify_upstream_demo(connection, plan):
+    """Verify seed identities and actual schedules, including edits made since installation."""
+    from backend.app.contracts.models import UNLOAD_TIME_PATTERN, UnloadInterval
+    from demo.seed_loader import legacy_upstream_source, STOCK_EVENTS_ID
+
+    seeds = {row[0]: row[1:4] for row in plan["p_upstream_change_log"]["rows"]}
+    edited = set()
+    created = set()
+    log_count = 0
+    for change, pk, code, kind in connection.execute(
+        "SELECT change_id, system_pk, system_id, change_type FROM p_upstream_change_log"
+    ):
+        log_count += 1
+        if kind == "SEED":
+            if seeds.pop(change, None) != [pk, code, kind]:
+                raise BootstrapError("Conflicting upstream demo history")
+        elif kind == "CREATE_SYSTEM":
+            created.add(pk)
+        elif kind == "UPDATE_SYSTEM":
+            edited.add(pk)
+        elif kind not in {"UPDATE_STATUS", "DELETE_SYSTEM"}:
+            raise BootstrapError("Unexpected upstream change type")
+    if seeds:
+        raise BootstrapError("Missing upstream demo history")
+
+    systems = plan["p_upstream_system"]
+    required = {r[0]: dict(zip(systems["columns"], r)) for r in systems["rows"]}
+    sources = dict(connection.execute("SELECT source_id, source_code FROM p_data_source"))
+    for pk, code, *_ in plan["p_data_source"]["rows"]:
+        if sources.get(pk) == code:
+            continue
+        legacy, params = legacy_upstream_source(plan, pk)
+        if pk == STOCK_EVENTS_ID or not connection.execute(f"SELECT 1 WHERE {legacy}", params).fetchone():
+            raise BootstrapError("Missing or conflicting upstream demo source")
+    fixed = {}
+    for pk, time in connection.execute(
+        "SELECT system_pk, unload_time FROM p_upstream_unload_time WHERE is_deleted='N' ORDER BY unload_time"
+    ):
+        fixed.setdefault(pk, []).append(time)
+    points = sum(map(len, fixed.values()))
+    seen = set()
+    for pk, source, count, minutes, start, end in connection.execute(
+        "SELECT system_pk, data_source_id, unload_count, unload_interval_minutes, "
+        "unload_start_time, unload_end_time FROM p_upstream_system"
+    ):
+        seen.add(pk)
+        times = fixed.pop(pk, [])
+        if pk in required:
+            seed = required[pk]
+            if source != seed["data_source_id"]:
+                raise BootstrapError("Conflicting upstream demo source binding")
+            if pk not in edited:
+                expected = sorted(row[2] for row in plan["p_upstream_unload_time"]["rows"] if row[1] == pk)
+                if (times, minutes, start, end) != (expected, seed["unload_interval_minutes"],
+                                                    seed["unload_start_time"], seed["unload_end_time"]):
+                    raise BootstrapError("Unexpected upstream demo schedule")
+        elif pk not in created or source not in sources:
+            raise BootstrapError("Unexpected upstream system without creation history")
+        if minutes is None:
+            valid = (start is None and end is None and count == len(times) > 0
+                     and all(re.fullmatch(UNLOAD_TIME_PATTERN, time) for time in times))
+        else:
+            try:
+                rule = UnloadInterval(minutes=minutes, startTime=start, endTime=end)
+            except ValueError as exc:
+                raise BootstrapError("Invalid upstream interval") from exc
+            valid = not times and count == rule.daily_count()
+        if not valid:
+            raise BootstrapError("Inconsistent upstream schedule or count")
+    if fixed or not required.keys() <= seen:
+        raise BootstrapError("Incomplete upstream demo schedules")
+    return {
+        "p_data_source": len(sources), "p_upstream_system": len(seen),
+        "p_upstream_change_log": log_count, "p_upstream_unload_time": points,
+    }
+
+
 def verify_demo_database(database: Path) -> dict[str, int]:
     """Verify the complete deterministic repository seed contract."""
     import sqlite3
@@ -611,8 +688,10 @@ def verify_demo_database(database: Path) -> dict[str, int]:
             condition, params = reference_seed_condition(table, row, plan, "", retained_inputs)
             return not condition or connection.execute(f"SELECT 1 WHERE {condition}", params).fetchone() is not None
 
-        counts: dict[str, int] = {}
+        counts = _verify_upstream_demo(connection, plan) if "p_upstream_change_log" in plan else {}
         for table, spec in plan.items():
+            if table in counts:
+                continue
             # The migration-owned inactive configuration rows are intentionally
             # outside the deterministic Community demo seed plan.
             expected = len(spec["rows"]) + {"p_code_category": 2, "p_code_item": 2}.get(table, 0)

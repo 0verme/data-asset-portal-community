@@ -7,6 +7,12 @@ import { UPSTREAM_DB_TYPE_VALUES } from "./commonCodes.ts";
 // from the same local catalog used by the form options.
 export const DB_TYPE_OPTIONS = UPSTREAM_DB_TYPE_VALUES;
 
+export interface UnloadInterval {
+  minutes: number;
+  startTime: string;
+  endTime?: string | null;
+}
+
 export interface MockUpstreamSystem {
   upstreamSystemId: number;
   id: string;
@@ -17,6 +23,7 @@ export interface MockUpstreamSystem {
   db: string;
   schema: string;
   unloadTimes: string[];
+  unloadInterval?: UnloadInterval | null;
   status: string;
   owner: string;
   dept: string;
@@ -98,10 +105,19 @@ const SPECS: readonly UpstreamSpec[] = [
     "客户服务部",
     "退货、退款、工单与评价数据",
   ],
+  [
+    1001,
+    "up_stock_events",
+    "AVL",
+    "可售库存事件",
+    "Kafka",
+    "供应链部",
+    "门店可售库存变动",
+  ],
 ];
 
 export const UPSTREAM_SYSTEMS: MockUpstreamSystem[] = SPECS.map(
-  ([upstreamSystemId, id, abbr, name, dbType, dept, subject], index) => ({
+  ([upstreamSystemId, id, abbr, name, dbType, dept, subject]) => ({
     upstreamSystemId,
     id,
     abbr,
@@ -110,11 +126,12 @@ export const UPSTREAM_SYSTEMS: MockUpstreamSystem[] = SPECS.map(
     host: `${abbr.toLowerCase()}.demo.invalid`,
     db: `DEMO_${abbr}`,
     schema: `DEMO_${abbr}_OWNER`,
-    unloadTimes:
-      index === 6
+    ...(id === "up_stock_events"
+      ? { unloadTimes: [], unloadInterval: { minutes: 5, startTime: "00:00", endTime: null } }
+      : { unloadTimes: id === "up_fulfillment"
         ? ["00:15", "00:30", "00:45"]
-        : ["01:00", "07:00", "13:00", "19:00"],
-    status: index === 7 ? "disabled" : "enabled",
+        : ["01:00", "07:00", "13:00", "19:00"] }),
+    status: id === "up_service" ? "disabled" : "enabled",
     owner: "演示数据维护组",
     dept,
     desc: `${subject}，仅用于完全虚构的零售演示。`,

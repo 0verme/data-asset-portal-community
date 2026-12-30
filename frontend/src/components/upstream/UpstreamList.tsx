@@ -19,7 +19,26 @@ import { CardGridView, EmptyState, RowActions, StatusBadge, ViewModeSwitcher, Wi
 import type { ViewMode } from "../common/ViewModeSwitcher.tsx";
 import { Icon } from "../ui.tsx";
 import { Button, Select } from "../../ui/index.ts";
+import { intervalSummary } from "./scheduleStepper.ts";
 import { DbBadge } from "./UpstreamParts.tsx";
+
+const MAX_FIXED_TIMES = 4;
+
+function ScheduleSummary({ system }: { system: PublicUpstreamSystem }) {
+  const { t } = useTranslation("upstream");
+  if (system.unloadInterval) {
+    return <span className="upstream-interval-summary">{intervalSummary(t, system.unloadInterval)}</span>;
+  }
+  const times = system.unloadTimes ?? [];
+  if (!times.length) return <span>{t("schedule.noPlan")}</span>;
+  const more = times.length - MAX_FIXED_TIMES;
+  return (
+    <div className="time-chips">
+      {times.slice(0, MAX_FIXED_TIMES).map(time => <span key={time} className="time-chip">{time}</span>)}
+      {more > 0 && <span className="time-chip" title={t("list.moreTimes", { more })}>+{more}</span>}
+    </div>
+  );
+}
 
 /**
  * Lightweight connection locator line for the card view. The remote API only
@@ -133,10 +152,8 @@ export function UpstreamList({
           )}
           renderFootLeft={(item) => (
             <div className="upstream-card-schedule">
-              <span className="upstream-card-foot-label">{t("list.times")}</span>
-              <div className="time-chips">
-                {item.unloadTimes.map((time) => <span key={time} className="time-chip">{time}</span>)}
-              </div>
+              <span className="upstream-card-foot-label">{t("schedule.title")}</span>
+              <ScheduleSummary system={item} />
             </div>
           )}
           renderFootMeta={(item) => (
@@ -174,7 +191,7 @@ export function UpstreamList({
               <tr>
                 <th style={{ width: "24%" }}>{t("list.system")}</th>
                 <th style={{ width: 140 }}>{t("fields.dbType")}</th>
-                <th>{t("fields.unloadTimes")}</th>
+                <th>{t("schedule.title")}</th>
                 <th style={{ width: 150 }}>{t("list.ownerDept")}</th>
                 <th style={{ width: 96 }}>{t("fields.status")}</th>
                 <th style={{ width: 300, textAlign: "right" }}>{t("list.actions")}</th>
@@ -205,10 +222,8 @@ export function UpstreamList({
                       </div>
                     </td>
                     <td data-label={t("fields.dbType")}><DbBadge type={item.dbType} /></td>
-                    <td data-label={t("fields.unloadTimes")}>
-                      <div className="time-chips">
-                        {item.unloadTimes.map((time) => <span key={time} className="time-chip">{time}</span>)}
-                      </div>
+                    <td data-label={t("schedule.title")}>
+                      <ScheduleSummary system={item} />
                     </td>
                     <td data-label={t("list.ownerDept")}>{item.owner} / {item.dept}</td>
                     <td data-label={t("fields.status")}><StatusBadge status={item.status} /></td>

@@ -55,6 +55,7 @@ REVISION_ORDER = (
     "0031_health_reports",
     "0032_account_activity",
     "0033_ai_credentials",
+    "0034_upstream_interval",
 )
 
 OPEN_MODULE_TABLES = (
@@ -829,7 +830,10 @@ def downgrade_to_prefix(database: FakeDwsDatabase, satisfied: Iterable[str]) -> 
 def _reverse_revision(
     database: FakeDwsDatabase, revision: str, satisfied: set[str]
 ) -> None:
-    if revision == "0033_ai_credentials":
+    if revision == "0034_upstream_interval":
+        for column in ("unload_interval_minutes", "unload_start_time", "unload_end_time"):
+            database.remove_column("p_upstream_system", column)
+    elif revision == "0033_ai_credentials":
         database.remove_table("p_ai_credential")
     elif revision == "0032_account_activity":
         database.remove_table("p_account_activity")

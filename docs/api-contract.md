@@ -12,7 +12,7 @@
 | 门户 / Repository Module Contract / 搜索 | `api/portal.ts`、`api/search.ts`、`api/hotKeywords.ts` | `/api/portal`、`/api/capabilities`、`/api/search`、`/api/search/hot-keywords` | 已注册 | 门户统计、兼容的仓库模块 capability contract、统一搜索 |
 | 认证 | `api/auth.ts`、`api/changePassword.ts` | `/api/auth` | 已注册 | 登录、登出、获取当前用户、自助改密 |
 | 个人工作空间 | `api/accountLibrary.ts`、`api/notifications.ts` | `/api/account` | 已注册 | 收藏、最近访问、通知与已读状态 |
-| 上游卸数 | `api/upstream.ts` | `/api/upstreams` | 已注册 | 管理上游源系统与卸数状态 |
+| 上游卸数 | `api/upstream.ts` | `/api/upstreams` | 已注册 | 管理上游源系统与卸数计划 |
 | 数据仓库 | `api/assets.ts` | `/api/assets` | 已注册 | 管理已配置层级的表资产、字段、DDL |
 | 字段映射 | `api/fieldMapping.ts` | `/api/field-mappings` | 已注册 | 查询源字段到目标字段映射关系 |
 | 血缘分析 | `api/lineage.ts` | `/api/lineage` | 已注册 | 同一元数据库中的 ACTIVE 快照查询 |
@@ -1061,6 +1061,7 @@ Base Path: `/api/upstreams`
   "name": "会员中心",
   "dbType": "Oracle",
   "unloadTimes": ["00:30", "06:00", "12:00", "18:00"],
+  "unloadInterval": null,
   "status": "enabled",
   "owner": "陈默",
   "dept": "会员运营部",
@@ -1095,6 +1096,22 @@ Base Path: `/api/upstreams`
 
 新增时不在目录中的新值会返回字段级 `422`；编辑历史记录时，已有历史值允许原样保存，详情和编辑页会保留并提示该值未在码值中维护，不执行破坏性数据迁移。成功响应使用同一 `data` 字段返回规范化后的系统对象。
 
+#### 卸数计划读写
+
+分页和全量列表、公开详情、维护详情及写入响应中的系统对象共用以下表示。计划属于业务元数据，读取沿用目录投影。新增、编辑和启停沿用 `upstream:write`。维护详情仍需 `upstream:read`。
+
+| 计划 | `unloadTimes` | `unloadInterval` |
+| --- | --- | --- |
+| 固定时点 | `["00:15", "00:30", "00:45"]` | `null` |
+| 全天或自定义首个时点 | `[]` | `{"minutes":5,"startTime":"00:03","endTime":null}` |
+| 指定时段 | `[]` | `{"minutes":10,"startTime":"08:00","endTime":"22:00"}` |
+
+- 固定计划写入至少一个 `HH:mm` 时点，自动排序去重。历史空计划可读取为 `[]` 和 `null`，编辑保存时须配置有效计划。旧版仅传 `unloadTimes` 的新增和固定计划更新仍受支持，间距不会改变其含义。
+- 间隔计划必须给出 `minutes` 和 `startTime`。分钟为 JSON 正整数，上限为 JavaScript 安全整数 `9007199254740991`。时间为 24 小时制 `00:00` 至 `23:59`，`endTime` 省略或为 `null` 时截止于次日零点，否则必须晚于同日的 `startTime`。不得附加未知规则字段。`unloadTimes` 必须省略或传 `[]`。
+- 每日从起点（含）按间隔累加，截止时刻（不含）前的时点才有效。以日内分钟计算，次数等于时段长度除以间隔后向上取整。浏览器使用本地时区，服务端按相同钟面时间校验和计数，不换算 UTC。当前分钟已到点，下一次严格晚于当前分钟。启停不改规则。没有执行结果、到仓状态或触发调度的含义。
+- 从间隔切回固定必须在 PUT 中**显式传 `"unloadInterval": null`** 和非空固定数组。已有间隔时，旧 PUT 省略 `unloadInterval`、并省略 `unloadTimes` 或传 `[]`，原规则保留。若同时传非空数组，服务端拒绝覆盖。客户端序列化时应区分缺省和显式清空。
+- 计划冲突、非法时间、无效间隔或空计划返回 HTTP 422。业务校验错误码为 `UPSTREAM_VALIDATION_FAILED`，按 `details[].field` 定位，例如 `unloadTimes[0]`、`unloadInterval.minutes`、`unloadInterval.startTime` 或 `unloadInterval.endTime`。请求体类型错误由接口层校验。
+
 ### 7.3 接口
 
 - `GET /api/upstreams/systems`
@@ -1108,7 +1125,7 @@ Base Path: `/api/upstreams`
 
 `GET /api/upstreams/systems`
 
-- `keyword`：按 `PUBLIC_CATALOG_PROFILE` 过滤后模糊匹配。`internal` 匹配 `id`、`abbr`、`name`、负责人、部门、说明、卸数时间，以及 host、db、schema 等连接定位元数据；`strict` 排除连接定位元数据与人员身份字段，因此这些字段不会命中。可搜索字段始终是可展示字段的子集。
+- `keyword`：按 `PUBLIC_CATALOG_PROFILE` 过滤后模糊匹配。`internal` 匹配 `id`、`abbr`、`name`、负责人、部门、说明、固定时点或间隔规则里的分钟数和起止时刻，以及 host、db、schema 等连接定位元数据；`strict` 排除连接定位元数据与人员身份字段，因此这些字段不会命中。可搜索字段始终是可展示字段的子集。间隔不会展开成每日时点参与匹配。门户统一搜索仍按系统元数据检索。
 - `status`：如 `enabled` / `disabled`
 - `dbType`：如 `Oracle`、`MySQL`、`PostgreSQL`，兼容目录 code 与展示 value。
 - `page`、`pageSize` / 旧 `limit`：只有显式传入任一分页参数才启用数据库分页；缺省页码为 1、页大小为 20，使用现有配置上限。`pageSize` 存在时优先于 `limit`；非法输入按既有规范归一化，非正整数钳制为 1。
