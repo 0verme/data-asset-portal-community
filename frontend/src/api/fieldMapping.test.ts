@@ -5,7 +5,9 @@ import {
   filterFieldMappingRows,
   getFieldMappingMockExportRows,
   getFieldMappingSourceSystems,
+  getFieldMappingStats,
   getFieldMappings,
+  matchesMappingSource,
   normalizeFieldMappingStats,
   summarizeTables,
 } from "./fieldMapping.ts";
@@ -103,7 +105,10 @@ test("table summaries keep mappings separate by complete business identity", () 
 });
 
 test("mock field export includes every filtered row regardless of current page and keeps sort order", async () => {
-  const sourceSystem = (await getFieldMappingSourceSystems()).find((item) => item.count > 1);
+  const fields = getFieldMappingMockExportRows("field");
+  const options = await getFieldMappingSourceSystems({ page: 1, pageSize: 20 });
+  const sourceSystem = options.items.find(item =>
+    fields.filter(row => row.sourceSystemId === item.sourceSystemId).length > 1);
   assert.ok(sourceSystem, "mock catalog should contain a source system with multiple fields");
   const params = {
     sourceSystemId: sourceSystem.sourceSystemId,
@@ -115,7 +120,7 @@ test("mock field export includes every filtered row regardless of current page a
   const currentPage = await getFieldMappings(params);
   const exportedRows = getFieldMappingMockExportRows("field", params);
   assert.equal(currentPage.items.length, 1);
-  assert.equal(exportedRows.length, sourceSystem.count);
+  assert.equal(exportedRows.length, fields.filter(row => row.sourceSystemId === sourceSystem.sourceSystemId).length);
   assert.ok(exportedRows.length > currentPage.items.length);
   const fieldNames = exportedRows.map((row) => row.srcField);
   for (let index = 1; index < fieldNames.length; index += 1) {
@@ -242,8 +247,45 @@ test("field mapping statistics do not treat missing targets or unknown modes as 
   assert.equal(summary[0]?.mappedCount, 0);
 });
 
+test("source lookup keeps padded decimal IDs exact and delegates technical aliases to the server", () => {
+  assert.ok(matchesMappingSource("٠٠０", 0));
+  assert.ok(matchesMappingSource("００٢٧", 27));
+  assert.ok(matchesMappingSource("𝟎𝟐𝟕", 27));
+  assert.ok(matchesMappingSource("legacy-source", 27));
+  const signed = "-9223372036854775808";
+  const rows = [{ sourceSystemId: signed }, { sourceSystemId: 1 }];
+  assert.deepEqual(filterFieldMappingRows(rows, { sourceSystemPk: signed, sourceSystemId: 1 }), [rows[0]]);
+  assert.deepEqual(filterFieldMappingRows(rows, { sourceSystemPk: "not-a-number" }), []);
+  assert.ok(matchesMappingSource("-２７", -27, true));
+  assert.ok(!matchesMappingSource("-27", 27, true));
+  assert.ok(!matchesMappingSource("٠٠٢٧", 28));
+  assert.ok(!matchesMappingSource("9007199254740993", "9007199254740992"));
+});
+
+test("mock source links canonicalize the same decimals for navigation, results, stats and export", async () => {
+  const snapshot = async (sourceSystemId: string) => {
+    const params = { page: 1, pageSize: 20, sourceSystemId };
+    return [
+      await getFieldMappingSourceSystems(params), await getFieldMappings(params), await getFieldMappingStats(params),
+      getFieldMappingMockExportRows("field", params),
+    ] as const;
+  };
+  const canonical = await snapshot("1");
+  assert.equal(canonical[0].total, 1);
+  assert.ok(canonical[1].total > 0);
+  for (const key of ["01", "００１", "٠١"]) assert.deepEqual(await snapshot(key), canonical);
+  assert.equal((await snapshot("not-a-source"))[1].total, 0);
+});
+
 test("source-system options retain duplicate names and expose name/code labels", async () => {
-  const options = await getFieldMappingSourceSystems();
+  const first = await getFieldMappingSourceSystems({ page: 1, pageSize: 1 });
+  const second = await getFieldMappingSourceSystems({ page: 2, pageSize: 1 });
+  assert.ok(first.total > 1);
+  assert.equal(first.items.length, 1);
+  assert.equal(first.total, second.total);
+  assert.notEqual(first.items[0]?.id, second.items[0]?.id);
+  const { items: options } = await getFieldMappingSourceSystems({ page: 1, pageSize: first.total });
+  assert.equal(options.length, first.total);
   assert.equal(new Set(options.map((item) => item.id)).size, options.length);
   options.forEach((item) => {
     assert.equal(formatSystemLabel(item), `${item.name} · ${item.systemCode}`);

@@ -96,6 +96,59 @@ class FieldMappingSourceSystemIdentityTests(unittest.TestCase):
                 self.assertEqual([expected_table], [item["srcTable"] for item in tables["items"]])
                 self.assertEqual(1, stats["sourceSystemCount"])
 
+    def test_option_pages_preserve_legacy_groups_and_search_visible_labels(self):
+        connection = connect({"type": "sqlite", "database": str(self.database)})
+        try:
+            connection.executescript(
+                """
+                UPDATE p_upstream_system SET status_code='disabled' WHERE system_pk=102;
+                INSERT INTO p_field_mapping_table
+                    (table_pk, data_source_id, upstream_system_id, source_table_name, target_layer_code)
+                VALUES (203, 2, 101, 'MEMBER_C', 'DWD');
+                INSERT INTO p_field_mapping_field
+                    (field_pk, table_pk, source_field_name, field_order)
+                VALUES (303, 203, 'C_ID', 1);
+                """
+            )
+            connection.commit()
+        finally:
+            connection.close()
+        app = create_fastapi_app(
+            identity_resolver=lambda _request: None, field_mapping_service_instance=self.service,
+        )
+        url = "/api/field-mappings/source-systems"
+        with TestClient(app) as client:
+            legacy = client.get(url).json()["items"]
+            self.assertCountEqual([(101, 1, 1), (101, 2, 1), (102, None, 1)], [
+                (r["id"], r["dataSourceId"], r["count"]) for r in legacy
+            ])
+            for query, ids, total in (
+                ({}, [101], 2), ({"page": 2}, [102], 2), ({"page": 3}, [], 2),
+                ({"keyword": "  源 mem_ "}, [102], 1), ({"keyword": "%"}, [], 0),
+                ({"sourceSystemId": " ", "upstreamSystemId": "up_member_test"}, [102], 1),
+                ({"sourceSystemId": "0"}, [], 0), ({"sourceSystemId": str(2**63)}, [], 0),
+            ):
+                page = client.get(url, params={"view": "options", "pageSize": 1, **query}).json()
+                self.assertEqual((ids, total), ([r["id"] for r in page["items"]], page["total"]))
+
+    def test_source_keyword_cannot_probe_redacted_text(self):
+        connection = connect({"type": "sqlite", "database": str(self.database)})
+        try:
+            connection.execute(
+                "UPDATE p_upstream_system SET system_name='name password=maskedvalue' WHERE system_pk=101"
+            )
+            connection.commit()
+        finally:
+            connection.close()
+        with patch.dict(os.environ, {"PUBLIC_CATALOG_PROFILE": "strict"}), TestClient(
+            create_fastapi_app(identity_resolver=lambda _request: None, field_mapping_service_instance=self.service)
+        ) as client:
+            url = "/api/field-mappings/source-systems?view=options"
+            self.assertEqual(0, client.get(url + "&keyword=maskedvalue").json()["total"])
+            result = client.get(url + "&keyword=name")
+            self.assertEqual(1, result.json()["total"])
+            self.assertNotIn("maskedvalue", result.text)
+
     def test_name_filter_is_not_an_identity_shortcut(self):
         result = self.service.get_field_mappings(
             {"srcSystem": "会员档案数据源", "pageSize": 20}

@@ -156,9 +156,10 @@ test("Remote: registered mapping fields keep a selection across pages and reset 
       role: "admin", user: "tester", permissions: ["field_mapping:read", "field_mapping:write",
         "code_table:read", "code_table:write", "asset:read", "system:menu:read"],
     } });
-    if (path === "/api/field-mappings/source-systems") return send([
-      { id: "1", sourceSystemId: "1", upstreamSystemId: "1", name: "Example", systemCode: "SYS" },
-    ]);
+    if (path === "/api/field-mappings/source-systems") return send({
+      page: 1, pageSize: 20, total: 1,
+      items: [{ id: "1", sourceSystemId: "1", name: "Example", systemCode: "SYS" }],
+    });
     if (path === "/api/field-mappings/stats") return send({
       sourceSystemCount: 1, sourceTableCount: 1, fieldCount: 1, mappedFieldCount: 1, unmappedFieldCount: 0,
       configuredTableCount: 1, incompleteTableCount: 0, emptyCommentCount: 0, coverage: 100, tableConfigCoverage: 100,
@@ -335,9 +336,10 @@ test("Remote: inspection preserves exact mapping and reference IDs, retries read
       role: "admin", user: "tester", permissions: ["field_mapping:read", "field_mapping:write",
         "code_table:read", "code_table:write", "asset:read", "system:menu:read"],
     } });
-    if (path === "/api/field-mappings/source-systems") return send([
-      { id: "1", sourceSystemId: "1", upstreamSystemId: "1", name: "Example", systemCode: "SYS" },
-    ]);
+    if (path === "/api/field-mappings/source-systems") return send({
+      page: 1, pageSize: 20, total: 1,
+      items: [{ id: "1", sourceSystemId: "1", name: "Example", systemCode: "SYS" }],
+    });
     if (path === "/api/field-mappings/stats") return send({
       sourceSystemCount: 1, sourceTableCount: 1, fieldCount: 3, mappedFieldCount: 3, unmappedFieldCount: 0,
       configuredTableCount: 1, incompleteTableCount: 0, emptyCommentCount: 0, coverage: 100, tableConfigCoverage: 100,

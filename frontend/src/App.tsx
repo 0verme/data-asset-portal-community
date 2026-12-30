@@ -18,6 +18,7 @@ import { useTranslation } from "react-i18next";
 
 import { DEFAULT_FAVICON_URL, resolveBrandingAssetUrl } from "./api/branding.ts";
 import type { LineageFocusRequest } from "./components/lineage/lineageAssetNavigation.ts";
+import { clearInFlightGetRequests } from "./api/http.ts";
 import type { LineageBootstrap, LineageNode } from "./api/lineage.ts";
 import { getMenus, MENUS_CHANGED_EVENT } from "./api/menus.ts";
 import type { MenuItem } from "./data/menus.ts";
@@ -95,6 +96,13 @@ export default function App(): React.ReactElement {
   const { config: branding, showFooterExternalLinks } = usePublicBrandingConfig(i18n.resolvedLanguage || i18n.language);
   const { setDefaultAccent } = useAppearance();
   const publicCatalog = usePublicCatalogConfig();
+  const authKey = getNavigationAuthKey(authSession.auth);
+  const readOwner = JSON.stringify([authKey, publicCatalog.config.profile]);
+
+  // Drop the previous owner's in-flight GETs during commit, before any
+  // descendant (including list views with layout effects) starts reading.
+  // A parent layout effect runs too late and can split a single initial load.
+  React.useInsertionEffect(() => clearInFlightGetRequests, [readOwner]);
 
   useEffect(() => {
     setDefaultAccent(branding.site.default_accent);
@@ -104,7 +112,7 @@ export default function App(): React.ReactElement {
   // Discard the old route's in-memory data when the identity or permissions change.
   return (
     <AppSession
-      key={getNavigationAuthKey(authSession.auth)}
+      key={authKey}
       authSession={authSession}
       branding={branding}
       showFooterExternalLinks={showFooterExternalLinks}
@@ -429,6 +437,26 @@ function AppSession({ authSession, branding, showFooterExternalLinks, publicCata
   const incomplete = listRoute?.readiness === "incomplete";
   const activeCatalogModule = catalogDataAccessReady && !editorAccessDenied && (!incomplete || auth.user) ? module : null;
 
+  const mappingOwner = activeCatalogModule === "mapping" ? portalOwner : null;
+  const [selectedSource, setSelectedSource] = useState<{ owner: string; id: string; label: string } | null>(null);
+  const [mappingSummary, setMappingSummary] = useState<{
+    owner: string; result: AppModuleContext["mappingReadiness"];
+  } | null>(null);
+  useEffect(() => {
+    if (!mappingOwner) {
+      setMappingSummary(null);
+      setSelectedSource(null);
+    }
+  }, [mappingOwner]);
+  const reportMappingReadiness = React.useCallback<AppModuleContext["reportMappingReadiness"]>((result) => {
+    if (!mappingOwner) return;
+    setMappingSummary(current => {
+      // A filtered page doesn't invalidate the global figure for this visit.
+      if (!result && current?.owner === mappingOwner) return current;
+      return { owner: mappingOwner, result };
+    });
+  }, [mappingOwner]);
+
   const asset = useAssetModule({
     active: activeCatalogModule === "dwm",
     viewerKey: navigationAuthKey,
@@ -676,6 +704,10 @@ function AppSession({ authSession, branding, showFooterExternalLinks, publicCata
     backToUpstreamList,
     businessAccessReady,
     askHistoryOwner: portalOwner,
+    selectedMappingSource: selectedSource?.owner === mappingOwner ? selectedSource : null,
+    selectMappingSource: (id, label) => setSelectedSource(mappingOwner && id ? { owner: mappingOwner, id, label } : null),
+    mappingReadiness: mappingSummary?.owner === mappingOwner ? mappingSummary?.result : undefined,
+    reportMappingReadiness,
     catalogAccessDisabled,
     catalogDataAccessReady,
     catalogExportEnabled: publicCatalogConfig.exportEnabled,
@@ -758,7 +790,7 @@ function AppSession({ authSession, branding, showFooterExternalLinks, publicCata
     visibleModuleKeys,
   };
   const moduleContent = <ModuleContent module={module} context={moduleContext} />;
-  const moduleSidebar = module === "portal" || module === "notFound" || editorAccessDenied ? null : <ModuleSidebar module={module} context={moduleContext} />;
+  const moduleSidebar = module === "portal" || module === "notFound" || editorAccessDenied ? null : <ModuleSidebar key={module === "mapping" ? mappingOwner : null} module={module} context={moduleContext} />;
 
   const footer = (
     <footer className="app-footer-shell" role="contentinfo">

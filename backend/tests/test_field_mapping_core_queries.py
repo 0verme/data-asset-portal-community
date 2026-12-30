@@ -1,12 +1,31 @@
 from __future__ import annotations
 
+import re
+import sys
 import unittest
 from unittest.mock import MagicMock
 
 from sqlalchemy import select
 from sqlalchemy.dialects import mysql, postgresql, sqlite
 
+from backend.app.db.field_labels import _final_sigma_pattern, _lower_pairs
 from backend.app.services.field_mapping_service import FieldMappingService
+
+
+class SearchCaseTests(unittest.TestCase):
+    def test_search_case_tables_cover_runtime_unicode(self):
+        # Keep the exhaustive check in tests, away from the first live search.
+        pairs, contexts = {}, []
+        for char in map(chr, range(sys.maxunicode + 1)):
+            lower = char.lower()
+            if char != lower and len(lower) == 1:
+                pairs[char] = lower
+            if ("AΣ" + char + "A").lower()[1] == "σ":
+                contexts.extend(("AΣ" + char, "AΣ" + char + "A", char + "Σ"))
+        self.assertEqual(pairs, _lower_pairs("".join(pairs.values())))
+        text = " ".join(contexts)
+        converted = re.sub(_final_sigma_pattern(), r"\1ς", text)
+        self.assertEqual(text.lower(), converted.replace("Σ", "σ").lower())
 
 
 class FieldMappingCoreQueryTests(unittest.TestCase):

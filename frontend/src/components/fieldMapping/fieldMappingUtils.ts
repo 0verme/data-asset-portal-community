@@ -1,5 +1,6 @@
 export interface FieldMappingRoute {
   sourceSystemId?: string | number | null | undefined;
+  sourceSystemPk?: string | undefined;
   upstreamSystemId?: string | number | null | undefined;
   sourceTable?: string | null | undefined;
   dwfTable?: string | null | undefined;
@@ -62,12 +63,6 @@ export function compareValues(left: unknown, right: unknown): number {
 
 export { downloadCsvContent, downloadCsvRows as downloadCsv } from "../../utils/csv.ts";
 
-function normalizeValue(value: unknown): string {
-  return String(value || "")
-    .trim()
-    .toLowerCase();
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
@@ -83,10 +78,16 @@ export function getSourceSystemId(system: unknown): string | number | "" {
   );
 }
 
+// A negative PK would be interpreted as a legacy technical ID on the old parameter.
+export function mappingSourceRoute(pk: unknown) {
+  const id = String(pk ?? "");
+  return /^-\d+$/.test(id) ? { sourceSystemPk: id, sourceSystemId: "" } : { sourceSystemPk: "", sourceSystemId: id };
+}
+
 export function getRouteSourceSystemId(
   route: FieldMappingRoute | null | undefined,
-): string | number | "" {
-  return route?.sourceSystemId || route?.upstreamSystemId || "";
+): string {
+  return route?.sourceSystemPk?.trim() || String(route?.sourceSystemId ?? "").trim() || String(route?.upstreamSystemId ?? "").trim();
 }
 
 export function formatSystemLabel(system: unknown, code?: unknown): string {
@@ -101,17 +102,6 @@ export function formatSystemLabel(system: unknown, code?: unknown): string {
   return name || systemCode;
 }
 
-export function resolveSourceSystemLabel(
-  route: FieldMappingRoute | null | undefined,
-  sourceSystems: readonly unknown[],
-): string {
-  const sourceSystemId = normalizeValue(getRouteSourceSystemId(route));
-  const sourceSystemMatch = sourceSystems.find(
-    (item) => normalizeValue(getSourceSystemId(item)) === sourceSystemId,
-  );
-  return sourceSystemMatch ? formatSystemLabel(sourceSystemMatch) : "";
-}
-
 export function buildLinkedFilters(
   route: FieldMappingRoute | null | undefined,
   _sourceSystemLabel?: string,
@@ -119,7 +109,7 @@ export function buildLinkedFilters(
   return {
     ...DEFAULT_FILTERS,
     sourceSystemId: getRouteSourceSystemId(route),
-    tablePk: route?.tablePk || "",
+    tablePk: route?.tablePk ?? "",
     srcTable: route?.sourceTable || "",
     targetTable: route?.dwfTable || "",
   };
@@ -140,14 +130,15 @@ export function buildFieldMappingRequestFilters(
 ): Partial<FieldMappingFilters> {
   const { srcSystem: _legacySourceSystemName, ...rest } = filters || {};
   const routeOwnsSourceSystem = Boolean(route && (
-    Object.prototype.hasOwnProperty.call(route, "sourceSystemId")
+    Object.prototype.hasOwnProperty.call(route, "sourceSystemPk")
+    || Object.prototype.hasOwnProperty.call(route, "sourceSystemId")
     || Object.prototype.hasOwnProperty.call(route, "upstreamSystemId")
   ));
   return {
     ...rest,
     sourceSystemId: routeOwnsSourceSystem
       ? getRouteSourceSystemId(route)
-      : rest.sourceSystemId || "",
+      : rest.sourceSystemId ?? "",
   };
 }
 
@@ -155,7 +146,7 @@ export function isLinkedRoute(
   route: FieldMappingRoute | null | undefined,
 ): boolean {
   return Boolean(
-    getRouteSourceSystemId(route) || route?.sourceTable || route?.dwfTable || route?.tablePk,
+    getRouteSourceSystemId(route) || route?.sourceTable || route?.dwfTable || String(route?.tablePk ?? ""),
   );
 }
 

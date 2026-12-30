@@ -63,7 +63,7 @@ export function getMockModuleReadiness(
   }
 }
 
-function normalizeRemoteReadinessItem(
+export function normalizeRemoteReadinessItem(
   module: ReadinessWorkspaceModuleInput,
   payload: unknown,
 ): ModuleReadinessResult {

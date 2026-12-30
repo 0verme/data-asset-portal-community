@@ -1,29 +1,32 @@
 """Live field and table pages and independent statistics on all pagination providers."""
 
+import os
 from contextlib import closing, contextmanager
 from secrets import randbits
 from unittest.mock import Mock, patch
 
+from fastapi.testclient import TestClient
 from sqlalchemy import BigInteger, delete, event, literal, select
 from sqlalchemy.sql import visitors
-from sqlalchemy.sql.selectable import Subquery
+from sqlalchemy.sql.selectable import Exists, Subquery
 
 from backend.app.db.core import _compile_for_jdbc
 from backend.app.db.facade import database_transaction, get_engine
 from backend.app.db.tables import data_source, mapping_field, mapping_table, upstream_system
+from backend.app.fastapi_app import create_fastapi_app
 from backend.app.services.field_mapping_service import FieldMappingService
 from backend.app.services.upstream_service import UpstreamService
 
 
 class MappingReadContract:
-    def _mapping_fixture(self):
+    def _mapping_fixture(self, *, negative=False):
         service = FieldMappingService()
         db = service._db
         # Keys are unique to this transaction, including in shared provider tests.
         base = 2**54 + randbits(53) * 256
         tables = [base + i for i in range(8)]
         source = base + 31
-        system = base + 41
+        system = -(base + 41) if negative else base + 41
         # Seed the physical BIGINT columns independently of the service's
         # inferred bind types, so a 32-bit read regression reaches the query.
         source_pk = literal(source, BigInteger())
@@ -63,7 +66,7 @@ class MappingReadContract:
         return service, tables[:6], source, system
 
     @contextmanager
-    def _mapping_query(self, service, row_limit):
+    def _mapping_query(self, service, row_limit, *, invalid_pk=False):
         reads = []
         fetch = service._db.fetch_rows
 
@@ -84,10 +87,161 @@ class MappingReadContract:
             jdbc, params, _ = _compile_for_jdbc(
                 "offline", statement, config={"type": "gaussdb", "schema": "dap"},
             )
-            self.assertIn("dap.p_field_mapping", jdbc)
+            if invalid_pk:
+                self.assertIn("FROM dap.p_upstream_system", jdbc)
+                self.assertIn("WHERE false", jdbc)
+            else:
+                self.assertIn("dap.p_field_mapping", jdbc)
             self.assertNotIn("POSTCOMPILE", jdbc)
             self.assertNotIn(self.prefix, jdbc)
             self.assertEqual(jdbc.count("?"), len(params))
+
+    def test_mapping_navigation_one_option_per_upstream(self):
+        service, tables, _, system = self._mapping_fixture()
+        app = create_fastapi_app(identity_resolver=lambda _: None, field_mapping_service_instance=service)
+        url = "/api/field-mappings/source-systems"
+        params = {"view": "options", "pageSize": 1, "keyword": "SYSTEM " + self.prefix.lower()}
+        with TestClient(app) as client:
+            with self._mapping_query(service, 1) as reads:
+                response = client.get(url, params=params)
+                self.assertEqual(200, response.status_code, response.text)
+            self.assertEqual({
+                "items": [{"id": system, "sourceSystemId": system, "name": self.prefix + "system",
+                           "systemCode": self.prefix}],
+                "page": 1, "pageSize": 1, "total": 1,
+            }, response.json())
+            statement = reads[0][0]
+            self.assertEqual(1, statement._limit_clause.value)
+            self.assertFalse(any(node is data_source for node in visitors.iterate(statement)))
+            self.assertFalse(len(statement._group_by_clauses))
+            self.assertEqual(2, sum(isinstance(node, Exists) for node in visitors.iterate(statement)))
+
+            with database_transaction():
+                service._db.insert_rows(mapping_field, [
+                    dict(field_pk=tables[0] + 100 + i, table_pk=tables[0], field_order=100 + i,
+                         source_field_name=f"extra_{i}") for i in range(100)
+                ])
+            for query in (
+                {"upstreamSystemId": self.prefix + "legacy-system"}, {"sourceSystemId": str(system)},
+                {"source_system_id": str(system), "sourceSystemId": " "},
+            ):
+                with self._mapping_query(service, 1):
+                    self.assertEqual(response.json(), client.get(url, params=dict(params, **query)).json())
+            for page in (2, 2**63):
+                with self._mapping_query(service, 1):
+                    empty = client.get(url, params=dict(params, page=page)).json()
+                self.assertEqual(dict(response.json(), page=page, items=[]), empty)
+
+            with database_transaction():
+                service._db.execute(mapping_table.update().where(
+                    mapping_table.c.table_pk.in_(tables),
+                ).values(is_deleted="Y"))
+            with self._mapping_query(service, 0):
+                deleted = client.get(url, params=params).json()
+            self.assertEqual(dict(response.json(), items=[], total=0), deleted)
+
+    def test_mapping_navigation_visible_keyword_second_page_and_soft_deletes(self):
+        service, tables, _, system = self._mapping_fixture()
+        with patch.object(self, "prefix", self.prefix + "B"):
+            _, _, _, other = self._mapping_fixture()
+        with database_transaction():
+            for key, name in (
+                (system, "A İSTANBUL ẞKÅΩǅ AΣ AΣB ΟΣ'Α ΟΣ. token=hidden1055"),
+                (other, "B Second"),
+            ):
+                service._db.execute(upstream_system.update().where(
+                    upstream_system.c.system_pk == literal(key, BigInteger()),
+                ).values(system_name=name))
+
+        app = create_fastapi_app(identity_resolver=lambda _: None, field_mapping_service_instance=service)
+        with patch.dict(os.environ, {"PUBLIC_CATALOG_PROFILE": "strict"}), TestClient(app) as client:
+            def options(keyword=self.prefix, **params):
+                response = client.get("/api/field-mappings/source-systems", params=dict(
+                    view="options", pageSize=1, keyword=keyword, **params,
+                ))
+                self.assertEqual(200, response.status_code, response.text)
+                self.assertNotIn("hidden1055", response.text)
+                return response.json()
+
+            with self._mapping_query(service, 1):
+                second = options(page=2)
+            self.assertEqual((2, 2, other), (second["total"], second["page"], second["items"][0]["id"]))
+            for term, expected in (
+                ("i\u0307st", 1), ("ßkåωǆ", 1), ("aς a", 1), ("aσb", 1), ("οσ'α", 1),
+                ("ος.", 1), ("aσ a", 0), ("hidden1055", 0),
+            ):
+                with self.subTest(term=term), self._mapping_query(service, expected):
+                    self.assertEqual(expected, options(term, sourceSystemId=system)["total"])
+
+            with database_transaction():
+                service._db.execute(mapping_field.update().where(mapping_field.c.table_pk.in_(tables)).values(
+                    is_deleted="Y",
+                ))
+            with self._mapping_query(service, 1):
+                first = options()
+            self.assertEqual((1, other), (first["total"], first["items"][0]["id"]))
+            with database_transaction():
+                service._db.execute(upstream_system.update().where(
+                    upstream_system.c.system_pk == literal(other, BigInteger()),
+                ).values(is_deleted="Y"))
+            with self._mapping_query(service, 0):
+                self.assertEqual(0, options()["total"])
+
+    def test_mapping_navigation_signed_key_and_legacy_identifier_are_distinct(self):
+        service, _, _, system = self._mapping_fixture(negative=True)
+        with patch.object(self, "prefix", self.prefix + "B"):
+            _, _, _, other = self._mapping_fixture()
+        with database_transaction():
+            service._db.execute(upstream_system.update().where(
+                upstream_system.c.system_pk == literal(other, BigInteger()),
+            ).values(system_id=str(system)))
+
+        app = create_fastapi_app(identity_resolver=lambda _: None, field_mapping_service_instance=service)
+        with TestClient(app) as client:
+            def get(endpoint, query):
+                result = client.get("/api/field-mappings/" + endpoint, params=query)
+                self.assertEqual(200, result.status_code, result.text)
+                return result.json()
+
+            with self._mapping_query(service, 2):
+                choices = get("source-systems", dict(view="options", keyword=self.prefix))
+                self.assertEqual({system, other}, {item["id"] for item in choices["items"]})
+            for query, expected in (
+                ({"sourceSystemPk": str(system)}, system),
+                ({"sourceSystemId": str(system)}, other),
+                ({"sourceSystemPk": str(other), "sourceSystemId": str(system)}, other),
+                ({"sourceSystemPk": str(-(2**63) - 1)}, None),
+                ({"sourceSystemPk": "invalid", "sourceSystemId": str(system)}, None),
+            ):
+                with self.subTest(query=query):
+                    keys = set() if expected is None else {expected}
+                    with self._mapping_query(service, len(keys), invalid_pk=expected is None):
+                        exact = get("source-systems", dict(query, view="options"))
+                    self.assertEqual(keys, {item["id"] for item in exact["items"]})
+                    for endpoint in ("fields", "tables"):
+                        items = get(endpoint, query)["items"]
+                        self.assertEqual(keys, {item["sourceSystemId"] for item in items})
+                    stats = get("stats", dict(query, includeReadiness=1))
+                    self.assertNotIn("readiness", stats)
+                    self.assertEqual(12 * len(keys), stats["data"]["fieldCount"])
+                    for export in (service.iter_field_mapping_export_batches, service.iter_table_mapping_export_batches):
+                        self.assertEqual(keys, {item["sourceSystemId"] for batch in export(query) for item in batch})
+
+    def test_mapping_navigation_only_global_stats_include_readiness(self):
+        service, tables, _, _ = self._mapping_fixture()
+        app = create_fastapi_app(identity_resolver=lambda _: None, field_mapping_service_instance=service)
+        url = "/api/field-mappings/stats"
+        with TestClient(app) as client:
+            with self._mapping_query(service, 1) as reads:
+                response = client.get(url, params={"includeReadiness": 1}).json()
+            self.assertFalse(any(node is data_source for node in visitors.iterate(reads[0][0])))
+            self.assertIn("readiness", response)
+            self.assertEqual(response["readiness"], client.get("/api/portal/readiness?module=mapping").json()["data"])
+            self.assertEqual({"data": response["data"]}, client.get(url).json())
+            with self._mapping_query(service, 1):
+                filtered = client.get(url, params={"includeReadiness": 1, "tablePk": tables[0]}).json()
+            self.assertEqual({"data"}, set(filtered))
+            self.assertEqual(2, filtered["data"]["fieldCount"])
 
     def test_mapping_read_export_streams_one_ordered_select(self):
         service, tables, _, system = self._mapping_fixture()

@@ -27,7 +27,6 @@ from ..db.facade import database_transaction, fetch_all, resolve_db_profile_name
 from ..db.manual_governance import registration
 from ..db.tables import (
     asset_table,
-    data_source,
     lineage_node,
     lineage_snapshot,
     manual_code_table,
@@ -260,17 +259,6 @@ class PortalService:
                         upstream_system,
                         mapping_table.c.upstream_system_id == upstream_system.c.system_pk,
                     )
-                    .outerjoin(
-                        data_source,
-                        and_(
-                            data_source.c.source_id
-                            == func.coalesce(
-                                mapping_table.c.data_source_id,
-                                upstream_system.c.data_source_id,
-                            ),
-                            data_source.c.is_deleted == "N",
-                        ),
-                    )
                 )
                 .where(
                     mapping_field.c.is_deleted == "N",
@@ -441,7 +429,6 @@ class PortalService:
 
     def _build_readiness_item(self, module_id: str) -> dict:
         canonical_id = self.normalize_readiness_module_id(module_id)
-        spec = READINESS_SPECS[canonical_id]
         if canonical_id == "system":
             return {
                 "moduleId": "system",
@@ -454,7 +441,13 @@ class PortalService:
                 "percentage": None,
                 "updatedAt": None,
             }
-        numerator, denominator, excluded_disabled = self._query_module_counts(canonical_id)
+        return self.readiness_from_counts(canonical_id, *self._query_module_counts(canonical_id))
+
+    @staticmethod
+    def readiness_from_counts(
+        canonical_id: str, numerator: int, denominator: int, excluded_disabled: int,
+    ) -> dict:
+        spec = READINESS_SPECS[canonical_id]
         if denominator <= 0:
             return {
                 "moduleId": canonical_id,

@@ -57,6 +57,7 @@ from .field_mapping_queries import (
     field_order,
     field_page,
     mapping_stats,
+    source_options_page,
     source_order,
     table_page,
     text_order,
@@ -1001,6 +1002,29 @@ class FieldMappingService(AuditActorMixin):
             "mappingRule": row["mapping_rule"],
             "updatedAt": self._format_date(row["updated_at"]),
         }
+
+    def get_source_options(self, params, *, profile):
+        page, size = self._resolve_paging(params)
+        offset = (page - 1) * size
+        rows = self._fetch_rows_logged(
+            source_options_page(params, profile, size, offset),
+            purpose="mapping source options",
+            method="get_source_options",
+            page=page,
+            page_size=size,
+            keyword=params.get("keyword"),
+        )
+        total = int(rows[0]["total"]) if rows else 0
+        items = [
+            {
+                "id": row["system_pk"],
+                "sourceSystemId": row["system_pk"],
+                "name": row["system_name"],
+                "systemCode": row["system_abbr"],
+            }
+            for row in rows if offset < total
+        ]
+        return {"items": items, "page": page, "pageSize": size, "total": total}
 
     def get_source_systems(self):
         statement = (

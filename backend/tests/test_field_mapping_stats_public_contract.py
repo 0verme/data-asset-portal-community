@@ -81,6 +81,21 @@ class FieldMappingStatsPublicContractTests(unittest.TestCase):
                 )
                 service.get_stats.assert_called_once()
 
+    def test_global_readiness_keeps_its_own_rounding_and_profile(self):
+        service = MagicMock()
+        service.get_stats.return_value = dict(
+            self._stats(16), coverage=6, mappedFieldCount=1, unmappedFieldCount=15,
+        )
+        with patch.dict(os.environ, {"PUBLIC_CATALOG_PROFILE": "strict"}), self._client(service) as client:
+            url = "/api/field-mappings/stats?includeReadiness=1"
+            result = client.get(url).json()
+            self.assertEqual(6.2, result["readiness"]["percentage"])
+            self.assertEqual(6, result["data"]["coverage"])
+            self.assertNotIn("password", result["data"])
+            for name in ("sourceSystemId", "upstreamSystemId", "source_system_id", "dataSourceId",
+                         "srcSystem", "srcField", "targetField", "emptyComment", "keyword"):
+                self.assertNotIn("readiness", client.get(url, params={name: "0"}).json())
+
     def test_field_count_remains_hidden_on_other_catalog_endpoints(self):
         service = MagicMock()
         service.get_table_mappings.return_value = {

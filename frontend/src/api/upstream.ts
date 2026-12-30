@@ -75,6 +75,7 @@ export async function getUpstreamSystems(params: UpstreamQueryParams = {}): Prom
   if (API_MODE === 'remote') {
     const payload = await requestRemote('/upstreams/systems', {
       params,
+      exactCatalogIds: true,
       timeout: LONG_REQUEST_TIMEOUT,
     });
     return normalizeCollection<PublicUpstreamSystem>(payload);
@@ -121,7 +122,7 @@ export async function getUpstreamSystemPage(params: UpstreamQueryParams = {}): P
   if (API_MODE === 'remote') {
     // Deliberately separate from the full collection/options API above.
     const payload = await requestRemote('/upstreams/systems', {
-      params: { ...params, page, pageSize }, timeout: LONG_REQUEST_TIMEOUT,
+      params: { ...params, page, pageSize }, exactCatalogIds: true, timeout: LONG_REQUEST_TIMEOUT,
     }) as UpstreamSystemPage;
     if (!payload || !Array.isArray(payload.items) || !Number.isFinite(payload.total) || !payload.facets || !payload.options || !payload.stats) {
       throw new Error('Invalid upstream page payload');
@@ -150,7 +151,7 @@ export async function getUpstreamSystemPage(params: UpstreamQueryParams = {}): P
 
 export async function getUpstreamSystem(systemId: string): Promise<PublicUpstreamSystem> {
   if (API_MODE === 'remote') {
-    const payload = await requestRemote(`/upstreams/systems/${encodeURIComponent(systemId)}`);
+    const payload = await requestRemote(`/upstreams/systems/${encodeURIComponent(systemId)}`, { exactCatalogIds: true });
     return normalizeDetail<PublicUpstreamSystem>(payload);
   }
   const item = readStore().find((system) => system.id === systemId);
@@ -161,7 +162,7 @@ export async function getUpstreamSystem(systemId: string): Promise<PublicUpstrea
 export async function getUpstreamSystemAdminDetail(systemId: string): Promise<MockUpstreamSystem> {
   if (API_MODE === 'remote') {
     return normalizeDetail<MockUpstreamSystem>(
-      await requestRemote(`/upstreams/systems/${encodeURIComponent(systemId)}/admin-detail`),
+      await requestRemote(`/upstreams/systems/${encodeURIComponent(systemId)}/admin-detail`, { exactCatalogIds: true }),
     );
   }
   const item = readStore().find((system) => system.id === systemId);
@@ -172,8 +173,8 @@ export async function getUpstreamSystemAdminDetail(systemId: string): Promise<Mo
 export async function saveUpstreamSystem(system: MockUpstreamSystem, oldId?: string): Promise<MockUpstreamSystem> {
   if (API_MODE === 'remote') {
     const payload = oldId
-      ? await requestRemote(`/upstreams/systems/${encodeURIComponent(oldId)}`, { method: 'PUT', body: system })
-      : await requestRemote('/upstreams/systems', { method: 'POST', body: system });
+      ? await requestRemote(`/upstreams/systems/${encodeURIComponent(oldId)}`, { method: 'PUT', body: system, exactCatalogIds: true })
+      : await requestRemote('/upstreams/systems', { method: 'POST', body: system, exactCatalogIds: true });
     return normalizeDetail<MockUpstreamSystem>(payload);
   }
 
@@ -210,6 +211,7 @@ export async function patchUpstreamStatus(
   if (API_MODE === 'remote') {
     const payload = await requestRemote(`/upstreams/systems/${encodeURIComponent(systemId)}/status`, {
       method: 'PATCH',
+      exactCatalogIds: true,
       body: { status },
     });
     return normalizeDetail<MockUpstreamSystem>(payload);

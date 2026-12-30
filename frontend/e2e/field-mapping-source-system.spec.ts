@@ -82,7 +82,16 @@ async function installRemoteFixtures(
           json: { error: { message: "测试源系统清单故障" } },
         });
       } else {
-        await requestRoute.fulfill({ json: { items: sourceSystems } });
+        const params = requestUrl.searchParams;
+        const page = Number(params.get("page"));
+        const pageSize = Number(params.get("pageSize"));
+        const keyword = (params.get("keyword") || "").toLowerCase();
+        const id = params.get("sourceSystemId");
+        const matches = sourceSystems.filter(row =>
+          (!id || id === row.sourceSystemId) && (row.name + " " + row.systemCode).toLowerCase().includes(keyword));
+        await requestRoute.fulfill({ json: {
+          items: matches.slice((page - 1) * pageSize, page * pageSize), page, pageSize, total: matches.length,
+        } });
       }
       return;
     }
@@ -167,7 +176,205 @@ async function expectQuery(
   return match;
 }
 
-test("source-system navigator searches locally and filters table/field queries, pagination, and CSV", async ({ page }, testInfo: TestInfo) => {
+test("mapping navigation distinguishes signed keys from old aliases without losing other choices", async ({ page }) => {
+  test.skip(!remoteFixturesEnabled);
+  const requests = createRequestLog();
+  await installRemoteFixtures(page, requests);
+  const key = "-9223372036854775808";
+  const item = { id: key, sourceSystemId: key, name: "历史来源", systemCode: "SIGNED" };
+  const normal = remoteSourceSystems[0];
+  await page.route("**/api/field-mappings/source-systems*", async route => {
+    const query = new URL(route.request().url()).searchParams;
+    const items = query.has("sourceSystemPk") ? [item] : [item, normal];
+    const payload = { items, page: 1, pageSize: Number(query.get("pageSize")), total: items.length };
+    await route.fulfill({ contentType: "application/json", body: JSON.stringify(payload).replaceAll('"' + key + '"', key) });
+  });
+  await page.goto("/field-mapping");
+  const other = page.getByRole("button", { name: "源系统 01 · SYS-01" });
+  const signed = page.getByRole("button", { name: "历史来源 · SIGNED" });
+  await expect(other).toBeVisible();
+  await signed.click();
+  await expect(page).toHaveURL(url => url.searchParams.get("sourceSystemPk") === key);
+  const signedRequest = (url: URL) => url.searchParams.get("sourceSystemPk") === key && !url.searchParams.has("sourceSystemId");
+  await expectQuery(requests.stats, 0, signedRequest);
+  await expectQuery(requests.tables, 0, signedRequest);
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "导出 CSV" }).click();
+  expect(await (await download).failure()).toBeNull();
+  await expectQuery(requests.exports, 0, signedRequest);
+  await page.reload();
+  await expect(page.locator(".fm-context-title")).toContainText("历史来源 · SIGNED");
+  await expect(signed).toHaveAttribute("aria-pressed", "true");
+  await other.click();
+  await expectQuery(requests.tables, 0, url => !url.searchParams.has("sourceSystemPk") && url.searchParams.get("sourceSystemId") === "1");
+  await page.goto("/field-mapping?sourceSystemId=" + key);
+  await expect(signed).toHaveAttribute("aria-pressed", "false");
+  await expectQuery(requests.tables, 0, url => !url.searchParams.has("sourceSystemPk") && url.searchParams.get("sourceSystemId") === key);
+});
+
+test("mapping navigation identifies an off-page source on an empty direct link", async ({ page }) => {
+  test.skip(!remoteFixturesEnabled);
+  const requests = createRequestLog();
+  await installRemoteFixtures(page, requests);
+  await page.goto("/field-mapping?sourceSystemId=" + longSystemId);
+  await expect(page.locator(".fm-context-title")).toContainText(longSystemLabel);
+  await expect(page.locator(".mapping-system-code")).toHaveCount(20);
+  expect(requests.sourceSystems.map(url => url.searchParams.get("pageSize")).sort()).toEqual(["1", "20"]);
+  expect(requests.sourceSystems.find(url => url.searchParams.get("pageSize") === "1")
+    ?.searchParams.get("sourceSystemId")).toBe(longSystemId);
+});
+
+test("mapping navigation hides internal source keys during lookup and after a missing or failed lookup", async ({ page }) => {
+  test.skip(!remoteFixturesEnabled);
+  const requests = createRequestLog();
+  await installRemoteFixtures(page, requests);
+  const source = "9007199254740993";
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route("**/api/field-mappings/source-systems*", async route => {
+    if (new URL(route.request().url()).searchParams.get("sourceSystemId") !== source) return route.fallback();
+    await gate;
+    await route.fulfill({ status: 503, json: { error: { message: "源系统定位失败" } } });
+  });
+  for (const key of [source, "9007199254740994"]) {
+    const lookup = page.waitForResponse(response =>
+      new URL(response.url()).pathname.endsWith("/source-systems")
+      && new URL(response.url()).searchParams.get("sourceSystemId") === key);
+    await page.goto("/field-mapping?sourceSystemId=" + key);
+    const heading = page.locator(".fm-context-title");
+    try {
+      await expect(heading).toBeVisible();
+      await expect(heading).not.toContainText(key);
+    } finally {
+      release();
+    }
+    expect((await lookup).status()).toBe(key === source ? 503 : 200);
+    if (key === source) await expect(page.locator(".fm-context-actions [role=alert]")).toBeVisible();
+    await expect(heading).toContainText("指定源系统");
+    await expect(heading).not.toContainText(key);
+    await page.getByRole("button", { name: "清除源系统筛选" }).click();
+    await expect(page).not.toHaveURL(/sourceSystemId/);
+  }
+});
+
+test("mapping navigation rejects a wrong lookup and supports padded and legacy source links", async ({ page }) => {
+  test.skip(!remoteFixturesEnabled);
+  const requests = createRequestLog();
+  await installRemoteFixtures(page, requests);
+  const row = remoteSourceSystems.find(item => item.id === longSystemId);
+  let rejected = false;
+  await page.route("**/api/field-mappings/source-systems*", async route => {
+    const target = new URL(route.request().url()).searchParams.get("sourceSystemId");
+    if (!target || (target === "28" && rejected)) return route.fallback();
+    if (target === "28") rejected = true;
+    await route.fulfill({ json: { page: 1, pageSize: 1, total: 1, items: [row] } });
+  });
+  for (const key of ["00027", "legacy-sys", "28"]) {
+    const lookup = page.waitForResponse(response =>
+      new URL(response.url()).pathname.endsWith("/source-systems")
+      && new URL(response.url()).searchParams.get("sourceSystemId") === key);
+    await page.goto("/field-mapping?sourceSystemId=" + key);
+    await lookup;
+    const heading = page.locator(".fm-context-title");
+    if (key === "28") {
+      await expect(page.locator(".fm-context-actions").getByRole("button", { name: "重试" })).toBeVisible();
+      await expect(heading).not.toContainText(longSystemLabel);
+      const loads = [requests.stats.length, requests.tables.length];
+      await page.locator(".fm-context-actions").getByRole("button", { name: "重试" }).click();
+      await expect(heading).toContainText("源系统 28 · SYS-28");
+      expect([requests.stats.length, requests.tables.length]).toEqual(loads);
+    } else {
+      await expect(heading).toContainText(longSystemLabel);
+    }
+  }
+});
+
+test("mapping navigation retains the chosen label across pages without fetching it again", async ({ page }) => {
+  test.skip(!remoteFixturesEnabled);
+  const requests = createRequestLog();
+  await installRemoteFixtures(page, requests);
+  await page.goto("/field-mapping");
+  await page.getByRole("button", { name: "下一页源系统" }).click();
+  await page.getByRole("button", { name: longSystemLabel, exact: true }).click();
+  await expectQuery(requests.tables, 0, url => url.searchParams.get("sourceSystemId") === longSystemId);
+  await page.getByRole("button", { name: "上一页源系统" }).click();
+  await expect(page.locator(".mapping-system-code")).toHaveCount(20);
+  await expect(page.locator(".fm-context-title")).toContainText(longSystemLabel);
+  await page.getByLabel("源系统表名").fill("MEMBER_PROFILE");
+  await page.getByRole("button", { name: "查询", exact: true }).click();
+  await expectQuery(requests.tables, 0, url => url.searchParams.get("srcTable") === "MEMBER_PROFILE");
+  await page.getByLabel("源字段名").fill("UNAPPLIED");
+  const before = requests.tables.length;
+  await page.locator(".fm-context-actions button").click();
+  await expectQuery(requests.tables, before, url => !url.searchParams.has("sourceSystemId")
+    && url.searchParams.get("srcTable") === "MEMBER_PROFILE" && !url.searchParams.has("srcField"));
+  await expect(page.getByLabel("源字段名")).toHaveValue("UNAPPLIED");
+  await expect(page.locator(".fm-context-title")).toHaveCount(0);
+  expect(requests.sourceSystems.map(url => url.searchParams.get("page"))).toEqual(["1", "2", "1"]);
+});
+
+test("mapping navigation keeps keyboard focus and a way back when page two fails", async ({ page }) => {
+  test.skip(!remoteFixturesEnabled);
+  const requests = createRequestLog();
+  await installRemoteFixtures(page, requests);
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  let attempts = 0;
+  await page.route("**/api/field-mappings/source-systems*", async route => {
+    if (new URL(route.request().url()).searchParams.get("page") !== "2") return route.fallback();
+    attempts++;
+    if (attempts > 1) return route.fallback();
+    await gate;
+    await route.fulfill({ status: 503, json: { error: { message: "选项暂时不可用" } } });
+  });
+  await page.goto("/field-mapping");
+  const next = page.getByRole("button", { name: "下一页源系统" });
+  const previous = page.getByRole("button", { name: "上一页源系统" });
+  try {
+    await next.focus();
+    await page.keyboard.press("Enter");
+    await expect.poll(() => attempts).toBe(1);
+    await expect(next).toBeFocused();
+    await expect(previous).toBeDisabled();
+  } finally {
+    release();
+  }
+  await expect(page.locator(".mapping-system-retry")).toBeVisible();
+  await expect(previous).toBeEnabled();
+  await previous.click();
+  await expect(page.locator(".mapping-system-code")).toHaveCount(20);
+  await next.click();
+  await expect(page.locator(".mapping-system-code")).toHaveCount(16);
+  expect(attempts).toBe(2);
+  await expect.poll(() => requests.tables.length).toBe(1);
+  await expect.poll(() => requests.stats.length).toBe(1);
+});
+
+test("mapping navigation rejects mismatched pages and malformed items without breaking the workspace", async ({ page }) => {
+  test.skip(!remoteFixturesEnabled);
+  const requests = createRequestLog();
+  await installRemoteFixtures(page, requests);
+  let attempts = 0;
+  await page.route("**/api/field-mappings/source-systems*", async route => {
+    if (new URL(route.request().url()).searchParams.get("page") !== "2" || attempts >= 2) return route.fallback();
+    attempts++;
+    const items = remoteSourceSystems.slice(20);
+    await route.fulfill({ json: attempts === 1
+      ? { page: 1, pageSize: 20, items: remoteSourceSystems.slice(0, 20), total: 36 }
+      : { page: 2, pageSize: 20, items: [{ ...items[0], name: null }, ...items.slice(1)], total: 36 } });
+  });
+  await page.goto("/field-mapping");
+  await page.getByRole("button", { name: "下一页源系统" }).click();
+  const retry = page.locator(".mapping-system-retry");
+  await retry.click({ timeout: 5000 });
+  await expect.poll(() => attempts).toBe(2);
+  await retry.click({ timeout: 5000 });
+  await expect(page.locator(".mapping-system-code")).toHaveCount(16);
+  await expect.poll(() => requests.tables.length).toBe(1);
+  await expect.poll(() => requests.stats.length).toBe(1);
+});
+
+test("source-system navigator searches on the server and filters table/field queries, pagination, and CSV", async ({ page }, testInfo: TestInfo) => {
   test.skip(!remoteFixturesEnabled, "This interaction test uses isolated remote API fixtures.");
   const requests = createRequestLog();
   await installRemoteFixtures(page, requests);
@@ -182,6 +389,12 @@ test("source-system navigator searches locally and filters table/field queries, 
   expect(initialTableRequest.searchParams.get("page")).toBe("1");
 
   const systemList = page.getByRole("navigation", { name: "源系统列表" });
+  await expect(systemList.locator(".mapping-system-code")).toHaveCount(20);
+  expect(requests.sourceSystems).toHaveLength(1);
+  expect(requests.sourceSystems[0]?.searchParams.get("view")).toBe("options");
+  expect(requests.sourceSystems[0]?.searchParams.get("pageSize")).toBe("20");
+  const advance = page.getByRole("button", { name: "下一页源系统" });
+  await expect(advance).toBeInViewport({ ratio: 0.99 });
   const listMetrics = await systemList.evaluate((element) => ({
     clientHeight: element.clientHeight,
     scrollHeight: element.scrollHeight,
@@ -200,11 +413,16 @@ test("source-system navigator searches locally and filters table/field queries, 
 
   const tableRequestCount = requests.tables.length;
   const fieldRequestCount = requests.fields.length;
+  await advance.click();
+  await expect(systemList.locator(".mapping-system-code")).toHaveCount(16);
+  expect(requests.sourceSystems.at(-1)?.searchParams.get("page")).toBe("2");
   await search.fill(longSystemName.slice(0, 10));
   await expect(page.locator(".mapping-system-list .mapping-system-item")).toHaveCount(2);
   await expect(page.getByRole("button", { name: longSystemLabel, exact: true })).toBeVisible();
   await search.fill(longSystemCode);
   await expect(page.getByRole("button", { name: longSystemLabel, exact: true })).toBeVisible();
+  expect(requests.sourceSystems.at(-1)?.searchParams.get("keyword")).toBe(longSystemCode);
+  expect(requests.sourceSystems.at(-1)?.searchParams.get("page")).toBe("1");
   expect(requests.tables).toHaveLength(tableRequestCount);
   expect(requests.fields).toHaveLength(fieldRequestCount);
 
@@ -318,6 +536,7 @@ test("source-system navigator searches locally and filters table/field queries, 
   await expect.poll(() => mobileSidebar.evaluate((element) => document.activeElement === element)).toBe(true);
   await mobileSidebar.locator(".sidebar-content").evaluate((element) => { element.scrollTop = 0; });
   await expect(page.getByRole("navigation", { name: "源系统列表" })).toBeVisible();
+  await expect(advance).toBeInViewport({ ratio: 0.99 });
   await expect(search).toBeVisible();
   const sidebarBounds = await mobileSidebar.evaluate((element) => {
     const rect = element.getBoundingClientRect();
@@ -375,7 +594,7 @@ test("disabled anonymous catalog defers source-system loading until login", asyn
     if (path === "/api/field-mappings/source-systems") {
       sourceSystemAccessStates.push(authenticated);
       return authenticated
-        ? route.fulfill({ json: { items: [sourceSystem] } })
+        ? route.fulfill({ json: { items: [sourceSystem], page: 1, pageSize: 20, total: 1 } })
         : route.fulfill({ status: 403, json: { error: { message: "catalog access disabled" } } });
     }
     if (path === "/api/field-mappings/stats") {

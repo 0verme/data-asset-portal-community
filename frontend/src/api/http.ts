@@ -29,6 +29,10 @@ const API_BASE_URL = (
 
 const runInFlightGetRequest = createInFlightGetRequestGroup();
 
+export function clearInFlightGetRequests(): void {
+  runInFlightGetRequest.clear();
+}
+
 export interface RemoteRequestOptions {
   method?: string | undefined;
   params?: Record<string, unknown> | undefined;

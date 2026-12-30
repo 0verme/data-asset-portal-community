@@ -24,6 +24,8 @@
   },
   "context": {
     "targetFilter": "目标表名包含「{{name}}」",
+    "lookupFailed": "源系统名称加载失败",
+    "clearSource": "清除源系统筛选",
     "currentOnly": "当前仅查看：{{source}}",
     "defaultSource": "指定源系统",
     "tableRedirect": "已按源系统跳转到表维度结果。",
@@ -156,6 +158,9 @@
     "valueText": "已滚动 {{current}}，可滚动 {{max}} 像素"
   },
   "sidebar": {
+    "previous": "上一页源系统",
+    "next": "下一页源系统",
+    "page": "{{page}}/{{pages}} · 共{{total}}个",
     "title": "源系统导航",
     "collapse": "收起源系统导航",
     "expand": "展开源系统导航",

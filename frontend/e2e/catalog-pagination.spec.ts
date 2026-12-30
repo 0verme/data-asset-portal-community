@@ -342,6 +342,15 @@ test('indicator remote paging retains the explicit unassigned-dimension filter',
 test('indicator remote paging retries a failed page request and does not leave a false empty state', async ({ page }) => {
   test.skip(!remote, 'Exercises the HTTP API mode; fixtures only isolate the remote contract.');
   const fixture = await setupRemoteFixture(page, { failFirstIndicatorList: true });
+  // Activate the list on the identity change so the initial layout effects
+  // run on mount, even on runners where authentication usually resolves first.
+  const catalogLoaded = page.waitForEvent('requestfinished', request =>
+    new URL(request.url()).pathname === '/api/public-catalog/config');
+  await page.route('**/api/auth/me', async (route) => {
+    await catalogLoaded;
+    await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    await route.fallback();
+  });
   const switchLocale = await observeLocaleSwitch(page, true);
   await page.goto('/indicator-maintenance?view=list');
   await expect(page.getByRole('heading', { name: '指标维护加载失败' })).toBeVisible({ timeout: 20_000 });
@@ -353,9 +362,12 @@ test('indicator remote paging retries a failed page request and does not leave a
   await switchLocale('zh-CN', async () => {
     await expect(page.getByRole('heading', { name: '指标维护加载失败' })).toBeVisible();
   });
+  const pageRequests = () => fixture.requests.filter(({ pathname }) => pathname === '/api/indicators');
+  expect(pageRequests()).toHaveLength(1);
   await page.getByRole('button', { name: '重新加载' }).click();
   await expect(page.locator('table.dt tbody tr')).toHaveCount(20, { timeout: 20_000 });
-  expect(fixture.requests.length).toBeGreaterThan(0);
+  expect(pageRequests()).toHaveLength(2);
+  expect(pageRequests()[1]?.href).toBe(pageRequests()[0]?.href);
 });
 
 test('report detail error returns focus to the same row action after a manual retry', async ({ page }) => {
