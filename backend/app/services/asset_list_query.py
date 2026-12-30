@@ -1,9 +1,9 @@
 """Database predicates and page keys for asset keyword drill-down."""
 from __future__ import annotations
 
-from sqlalchemy import BigInteger, String, case, cast, func, literal, or_, select
+from sqlalchemy import BigInteger, case, func, literal, or_, select
 
-from ..db.catalog_labels import TrimCatalogLabel, asset_match_text
+from ..db.catalog_labels import TrimCatalogLabel, asset_like
 from ..db.tables import asset_domain, asset_field, asset_table
 from ..security.public_field_policy import public_key_visible
 from ..utils.like_utils import LIKE_ESCAPE_CHAR, escape_like_keyword
@@ -19,7 +19,7 @@ def asset_keyword(raw, mode) -> str | SearchExpansion:
     return word
 
 
-def _matches(columns, keyword, profile):
+def _matches(columns, keyword, profile, provider):
     terms = keyword.terms if isinstance(keyword, SearchExpansion) else (keyword,)
     # PostgreSQL can re-run like_escape for each row of a generic plan.
     # Keep an explicit escape whenever a literal could change meaning,
@@ -30,23 +30,19 @@ def _matches(columns, keyword, profile):
         escaped = escape_like_keyword(text)
         escape = LIKE_ESCAPE_CHAR if escaped != text or "\\" in text else None
         patterns.append((f"%{escaped}%", escape))
-    # Use the same text conversion as the portal. In MySQL, CAST AS CHAR
-    # compares in the connection collation, which may differ from the column.
-    return or_(*(
-        func.lower(func.coalesce(cast(asset_match_text(column, profile), String), "")).like(pattern, escape=escape)
-        for column in columns for pattern, escape in patterns
-    ))
+    dialect = provider() if len(patterns) > 1 else None
+    return or_(*(asset_like(column, profile, patterns, dialect) for column in columns))
 
 
-def _matching_field(keyword, profile):
+def _matching_field(keyword, profile, provider):
     return (
         asset_field.c.asset_id == asset_table.c.asset_id,
         asset_field.c.is_deleted == ASSET_FIELD_ACTIVE_VALUE,
-        _matches((asset_field.c[name] for name, _ in ASSET_FIELD_MATCH_COLUMNS), keyword, profile),
+        _matches((asset_field.c[name] for name, _ in ASSET_FIELD_MATCH_COLUMNS), keyword, profile, provider),
     )
 
 
-def matches_asset(keyword, profile):
+def matches_asset(keyword, profile, provider):
     table = asset_table.c
     columns = (
         table.table_name, table.table_cn_name, asset_domain.c.domain_name, table.domain_code,
@@ -54,11 +50,11 @@ def matches_asset(keyword, profile):
     )
     visible = (column for column in columns if public_key_visible(column.name, profile))
     # One existence check for the whole union, even for six expansion terms.
-    fields = select(1).where(*_matching_field(keyword, profile)).correlate(asset_table)
-    return or_(_matches(visible, keyword, profile), fields.exists())
+    fields = select(1).where(*_matching_field(keyword, profile, provider)).correlate(asset_table)
+    return or_(_matches(visible, keyword, profile, provider), fields.exists())
 
 
-def field_preview(keyword, profile):
+def field_preview(keyword, profile, provider):
     """Only the first live matching field in the displayed asset's field order."""
     field = asset_field.c
     label = func.coalesce(
@@ -66,7 +62,7 @@ def field_preview(keyword, profile):
     )
     return (
         select(TrimCatalogLabel(field.field_name).concat(" ").concat(label))
-        .where(*_matching_field(keyword, profile))
+        .where(*_matching_field(keyword, profile, provider))
         .correlate(asset_table)
         .order_by(field.field_order, field.field_name, field.field_id)
         .limit(1)

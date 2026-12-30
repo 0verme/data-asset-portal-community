@@ -396,7 +396,7 @@ class AssetsService(AuditActorMixin):
         if readiness == "incomplete":
             clauses.append(incomplete("data-warehouse"))
         if keyword:
-            clauses.append(matches_asset(keyword, profile))
+            clauses.append(matches_asset(keyword, profile, self._db.provider))
         # Ignoring a requested hidden filter would widen its result to every table.
         for column, value in ((asset_table.c.schema_name, schema_name), (asset_table.c.owner_name, owner)):
             if value:
@@ -450,7 +450,7 @@ class AssetsService(AuditActorMixin):
             asset_table.c.table_desc,
         ]
         if match:
-            columns.append(field_preview(match, profile))
+            columns.append(field_preview(match, profile, self._db.provider))
         order = self._normalize_asset_order(order_by, profile)
         ordered_by_domain = order[0].element is asset_domain.c.domain_name
         with_domain = asset_table.outerjoin(

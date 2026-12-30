@@ -71,9 +71,22 @@ class KeywordSQL:
         self.params.extend((pattern, self.escape))
         return f"{value} LIKE ? ESCAPE ?"
 
+    def _any_match(self, column, patterns):
+        if (
+            self.dialect == "postgres" and len(patterns) > 1
+            and all(self.escape not in term and "\\" not in term for term in patterns)
+        ):
+            # One projection for all LIKE patterns. An escaped pattern
+            # needs its own ESCAPE clause, unavailable with LIKE ANY.
+            value = self._match_text(column)
+            self.params.extend(patterns)
+            terms = ", ".join("?" for _ in patterns)
+            return f"LOWER(COALESCE({value}, '')) LIKE ANY (ARRAY[{terms}])"
+        return " OR ".join(self._match(column, pattern) for pattern in patterns)
+
     def _field_conditions(self, patterns):
         return " OR ".join(
-            self._match(column, pattern) for column in self.fields for pattern in patterns
+            self._any_match(column, patterns) for column in self.fields
         )
 
     def _exists(self, patterns):
@@ -86,7 +99,7 @@ class KeywordSQL:
 
     def _where(self, patterns, *, expanded=False):
         conditions = [
-            self._match(column, pattern) for column in self.columns for pattern in patterns
+            self._any_match(column, patterns) for column in self.columns
         ]
         if self.fields:
             if expanded and self.parent_key:

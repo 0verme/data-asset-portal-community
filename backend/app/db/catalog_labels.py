@@ -2,7 +2,8 @@
 
 import re
 
-from sqlalchemy import String, and_, case, func, or_, type_coerce
+from sqlalchemy import String, and_, any_, case, cast, func, or_, type_coerce
+from sqlalchemy.dialects.postgresql import array
 from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.sql.functions import FunctionElement
 
@@ -189,6 +190,17 @@ def asset_match_text(column, profile):
     # (Text in the common model). Give ICU a finite bound without casting
     # or shortening the source value on any database.
     return public_catalog_label(type_coerce(column, String(2000)), profile)
+
+
+def asset_like(column, profile, patterns, dialect):
+    # As in portal search, MySQL CAST AS CHAR follows the connection
+    # collation, which may differ from the source column.
+    value = func.lower(func.coalesce(cast(asset_match_text(column, profile), String), ""))
+    if dialect == "postgres" and all(escape is None for _, escape in patterns):
+        # PostgreSQL can project and fold the column once for the whole
+        # union. LIKE ANY has no explicit escape clause.
+        return value.like(any_(array([pattern for pattern, _ in patterns])))
+    return or_(*(value.like(pattern, escape=escape) for pattern, escape in patterns))
 
 
 def catalog_label_probe(db_profile, statement, name, title, rules, *, profile):
