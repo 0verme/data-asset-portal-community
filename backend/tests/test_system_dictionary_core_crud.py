@@ -3,9 +3,12 @@ from __future__ import annotations
 import unittest
 from unittest.mock import MagicMock, patch
 
+from sqlalchemy import MetaData, String, create_engine
 from sqlalchemy.dialects import mysql, postgresql, sqlite
 
 from backend.app.db.core import _compile_for_jdbc
+from backend.app.db.metadata import LOGICAL_SCHEMA
+from backend.app.db.tables import code_category, code_item
 from backend.app.services.common_code_service import CommonCodeService
 from backend.app.services.system_management_service import SystemManagementService
 
@@ -66,6 +69,31 @@ class SystemDictionaryCoreCrudTests(unittest.TestCase):
         self.assertNotIn("SYSTEM_STATUS", sql)
         self.assertIn("SYSTEM_STATUS", params)
         self.assertEqual(sql.count("?"), len(params))
+
+    def test_option_keys_follow_the_header_when_items_have_a_stricter_collation(self):
+        # A historical header may accept both request spellings while the
+        # indexed item column accepts only the physical spelling.
+        schema = MetaData()
+        groups = code_category.to_metadata(schema, schema=None)
+        groups.c.category_code.type = String(64, collation="NOCASE")
+        items = code_item.to_metadata(schema, schema=None)
+        engine = create_engine("sqlite://")
+        self.addCleanup(engine.dispose)
+        options = CommonCodeService()
+        options._db_profile = "mixed"
+        shared = dict(category_code="Mixed_Code", is_active="Y", display_order=1, created_by="test", updated_by="test")
+        with engine.begin() as connection:
+            schema.create_all(connection)
+            connection.execute(groups.insert().values(category_id=1, category_name="Group", **shared))
+            connection.execute(items.insert().values(item_id=1, item_code="ONLY", item_name="One", **shared))
+            connection.execution_options(schema_translate_map={LOGICAL_SCHEMA: None})
+            options._db.fetch_rows = lambda query: connection.execute(query).mappings().all()
+            codes = ["MIXED_CODE", "mixed_code"]
+            result = options.get_items_batch(codes)
+            self.assertEqual(codes, result["categoryCodes"])
+            self.assertEqual([(code, "ONLY") for code in codes], [
+                (item["categoryCode"], item["code"]) for item in result["items"]
+            ])
 
     def test_dictionary_list_uses_core_join_and_bound_filter(self):
         self.service._core.fetch_rows = MagicMock(return_value=[self.row])

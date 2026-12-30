@@ -239,14 +239,17 @@ class ParameterWriteContract:
                 with patch.object(options, "_fetch_rows", wraps=options._fetch_rows) as fetch:
                     batch = options.get_items_batch([code, *missing])
                 fetch.assert_called_once()
-                (join,) = fetch.call_args.args[0].get_final_froms()
+                statement = fetch.call_args.args[0]
+                (join,) = statement.get_final_froms()
                 self.assertTrue(join.isouter)
                 self.assertIs(join.right, code_item)
-                self.assertEqual([[code, *missing]], [
-                    node.right.value for node in visitors.iterate(join.onclause)
-                    if getattr(node, "operator", None) is operators.in_op
-                    and node.left is code_category.c.category_code
-                ])
+                for predicate in (join.onclause, statement.whereclause):
+                    self.assertIsNotNone(predicate)
+                    self.assertEqual([[code, *missing]], [
+                        node.right.value for node in visitors.iterate(predicate)
+                        if getattr(node, "operator", None) is operators.in_op
+                        and node.left is code_category.c.category_code
+                    ])
                 self.assertEqual([code], batch["categoryCodes"])
                 self.assertEqual(missing, batch["missingCodes"])
                 self.assertEqual([], batch["items"])

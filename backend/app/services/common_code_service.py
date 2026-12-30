@@ -230,6 +230,9 @@ class CommonCodeService:
             # The database may equate multiple requested spellings. Join the
             # bounded input list so the whole batch shares one catalog read.
             category = code_category.c.category_code
+            # Restrict the headers before PostgreSQL can reorder the joins
+            # and probe items for every active group on a newly loaded table.
+            requested_groups = category.in_(uncached)
             keys = union_all(*(
                 select(literal(code).label("requested")) for code in uncached
             )).subquery()
@@ -255,11 +258,11 @@ class CommonCodeService:
                         and_(
                             category == code_item.c.category_code,
                             code_item.c.is_active == "Y",
-                            category.in_(uncached),
+                            requested_groups,
                         ),
                     )
                 )
-                .where(code_category.c.is_active == "Y")
+                .where(requested_groups, code_category.c.is_active == "Y")
                 .order_by(
                     code_category.c.display_order,
                     category,
