@@ -12,6 +12,7 @@ from backend.app.db.health_capture_budget import CaptureBudget, CaptureUnavailab
 from backend.app.db.health_capture_mysql import mysql_health_pin, mysql_source
 from backend.app.db.mysql_adapter import connect
 from backend.app.services import health_capture as capture
+from backend.tests.health_capture_support import healthy_portal
 
 
 @contextmanager
@@ -73,6 +74,7 @@ class MySQLHealthCaptureContract:
     def _capture(self, approval=None, audit=lambda _: True):
         return capture.capture_table_facts(
             self.config, approval or self.approval, is_current=lambda _: True, audit=audit,
+            portal_load=healthy_portal(), budget=CaptureBudget(),
         )
 
     def test_two_batches_keep_one_snapshot_during_write(self):

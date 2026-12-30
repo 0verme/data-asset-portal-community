@@ -16,11 +16,12 @@ from sqlalchemy import select
 
 from backend.app.contracts.open_catalog import TableGrant
 from backend.app.db.health_capture import capture_source, project_tables, table_projection
-from backend.app.db.health_capture_budget import CaptureBudget, CaptureUnavailable
+from backend.app.db.health_capture_budget import CaptureBudget, CaptureUnavailable, PortalLoad, PortalSample
 from backend.app.db.health_capture_sqlite import sqlite_health_pin
 from backend.app.db.tables import asset_table
 from backend.app.services.health_capture import ApprovedTable, TableApproval, capture_table_facts
 from backend.app.services.health_checks import table_registration_checks
+from backend.tests.health_capture_support import healthy_portal
 from backend.tests.test_open_catalog import fixture
 
 
@@ -64,7 +65,8 @@ class OnlineCaptureTests(unittest.TestCase):
             self.audits.append(grant.revision)
             return True
 
-        args = dict(config=self.config, approval=self.grant, is_current=lambda grant: grant is self.active, audit=audit)
+        args = dict(config=self.config, approval=self.grant, is_current=lambda grant: grant is self.active,
+                    audit=audit, portal_load=healthy_portal(), budget=CaptureBudget())
         return capture_table_facts(**(args | changes))
 
     def during_read(self, action, *, during_validation=False):
@@ -182,6 +184,64 @@ class OnlineCaptureTests(unittest.TestCase):
                 self.run_capture(budget=budget)
         self.change("UPDATE p_asset_table SET table_desc='still writable' WHERE asset_id=228")
         self.assertFalse(self.audits)
+
+    def test_pressure_latched_during_sql_survives_a_healthy_sample(self):
+        budget = CaptureBudget()
+
+        def signal():
+            budget.cancelled.set()
+            return 1
+
+        def query(conn, batch, rules):
+            rows = project_tables(conn, batch, rules)
+            conn.connection.driver_connection.create_function("pressure", 0, signal)
+            conn.exec_driver_sql("SELECT pressure()").close()
+            return rows
+
+        with patch("backend.app.services.health_capture.project_tables", side_effect=query):
+            with self.assertRaisesRegex(CaptureUnavailable, "CANCELLED"):
+                self.run_capture(budget=budget)
+        self.assertTrue(budget.cancelled.is_set())
+        self.assertFalse(self.audits)
+        self.assertEqual(129, self.run_capture().checked)
+
+    def test_portal_signal_required_before_opening_source(self):
+        now = time.monotonic_ns()
+        with patch("backend.app.services.health_capture.capture_source") as opened:
+            for sample in (None, PortalSample(now - 2_000_000_001, 10, 0), PortalSample(now + 10**10, 10, 0),
+                           PortalSample(now, 0, 0), PortalSample(now, True, 0), PortalSample(now, 10, -1)):
+                with self.subTest(sample=sample), self.assertRaisesRegex(CaptureUnavailable, "LOAD_UNKNOWN"):
+                    self.run_capture(portal_load=PortalLoad(10, lambda: sample))
+            with self.assertRaisesRegex(CaptureUnavailable, "LOAD_UNKNOWN"):
+                self.run_capture(portal_load=PortalLoad(10, lambda: 1 / 0))
+            with self.assertRaisesRegex(CaptureUnavailable, "PORTAL_PRESSURE"):
+                self.run_capture(portal_load=PortalLoad(10, lambda: PortalSample(time.monotonic_ns(), 10, 1)))
+            opened.assert_not_called()
+
+    def test_writes_take_priority_during_capture_and_audit(self):
+        p95 = 11_000_000
+        load = PortalLoad(10_000_000, lambda: PortalSample(time.monotonic_ns(), p95, 0))
+
+        def pressure(*_args):
+            nonlocal p95
+            p95 += 1
+            return True
+
+        def query(*args):
+            rows = project_tables(*args)
+            pressure()
+            return rows
+
+        with patch("backend.app.services.health_capture.project_tables", side_effect=query) as reads:
+            with self.assertRaisesRegex(CaptureUnavailable, "PORTAL_PRESSURE"):
+                self.run_capture(portal_load=load)
+            self.assertEqual(reads.call_count, 1)
+            self.assertFalse(self.audits)
+        p95 = 11_000_000
+        with self.assertRaisesRegex(CaptureUnavailable, "PORTAL_PRESSURE"):
+            self.run_capture(portal_load=load, audit=pressure)
+        self.change("UPDATE p_asset_table SET owner_name='after pressure' WHERE asset_id=228")
+        self.assertEqual(self.run_capture().checked, 129)
 
     def test_non_wal_memory_dws_and_missing_pin_fail_closed(self):
         for provider in ("dws", "gaussdb", "unsupported"):

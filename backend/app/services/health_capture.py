@@ -15,7 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from ..contracts.open_catalog_types import Digest, Id, Label, Name
 from ..db.health_capture import BATCH_SIZE, capture_source, project_tables
-from ..db.health_capture_budget import CaptureBudget, CaptureUnavailable
+from ..db.health_capture_budget import CaptureBudget, CaptureUnavailable, PortalLoad
 from ..db.machine_catalog import authorize
 from ..security.machine_policy import MachineError
 from .health_checks import table_registration_checks
@@ -101,7 +101,8 @@ def capture_table_facts(
     *,
     is_current: Callable[[TableApproval], bool],
     audit: Callable[[TableApproval], bool],
-    budget: CaptureBudget | None = None,
+    portal_load: PortalLoad,
+    budget: CaptureBudget,
 ) -> TableFacts:
     """Collect a single approved projection. Fail closed; never return a partial batch.
 
@@ -110,8 +111,9 @@ def capture_table_facts(
     revision alone cannot detect an ID reused during a read transaction.
     A new grant does not revive a retired one. Neither this
     callback nor audit receives the results. Both must explicitly acknowledge.
+    The trusted monitor supplies local samples and latches pressure during
+    queries via budget.cancelled. Never poll the portal from a batch callback.
     """
-    budget = budget or CaptureBudget()
     config = dict(config)
     if approval.source_pin != config.get("health_snapshot_pin"):
         raise CaptureUnavailable("CAPTURE_SOURCE_CHANGED")
@@ -120,6 +122,7 @@ def capture_table_facts(
         budget.check()
         if is_current(approval) is not True or time() >= approval.expires_at:
             raise CaptureUnavailable("CAPTURE_DENIED")
+        portal_load.check()
         budget.check()
 
     current()
@@ -156,6 +159,7 @@ def _collect(new_view, approval, current, audit):
 
     # The source transaction has ended before audit. Any DB or policy change
     # during audit must be checked independently before returning to the builder.
+    current()
     if audit(approval) is not True:
         raise CaptureUnavailable("CAPTURE_AUDIT_FAILED")
     check_live(identities=True)

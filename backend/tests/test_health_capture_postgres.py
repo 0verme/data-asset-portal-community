@@ -19,6 +19,7 @@ from backend.app.db.postgres_adapter import connect
 from backend.app.db.tables import asset_table, rbac_role
 from backend.app.migrations.schema import render_baseline_for_profile
 from backend.app.services import health_capture
+from backend.tests.health_capture_support import healthy_portal
 
 
 @contextmanager
@@ -123,6 +124,7 @@ class PostgresHealthCaptureTests(unittest.TestCase):
         def capture():
             return health_capture.capture_table_facts(
                 self.config, approval, is_current=lambda _: True, audit=lambda _: True,
+                portal_load=healthy_portal(), budget=CaptureBudget(),
             )
 
         with patch.object(health_capture, "project_tables", concurrent_write), patch(
@@ -150,6 +152,7 @@ class PostgresHealthCaptureTests(unittest.TestCase):
         approval = approval.model_copy(update={"members": (approval.members[0], last)})
         result = health_capture.capture_table_facts(
             self.config, approval, is_current=lambda _: True, audit=lambda _: True,
+            portal_load=healthy_portal(), budget=CaptureBudget(),
         )
         self.assertEqual(((last.asset_id, ("MISSING_OWNER",)),), result.findings)
 
@@ -162,7 +165,10 @@ class PostgresHealthCaptureTests(unittest.TestCase):
             return True
 
         with self.assertRaisesRegex(CaptureUnavailable, "DENIED"):
-            health_capture.capture_table_facts(self.config, approval, is_current=lambda _: True, audit=revoke)
+            health_capture.capture_table_facts(
+                self.config, approval, is_current=lambda _: True, audit=revoke,
+                portal_load=healthy_portal(), budget=CaptureBudget(),
+            )
 
     def test_one_view_across_writes_and_fresh_authorization(self):
         assets = select(asset_table.c.table_desc).order_by(asset_table.c.asset_id).limit(2)
