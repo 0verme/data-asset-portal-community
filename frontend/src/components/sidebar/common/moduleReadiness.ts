@@ -71,7 +71,7 @@ export const MODULE_READINESS_SPECS: Readonly<Record<ReadinessModuleId, ModuleRe
     defaultStatus: "pending_integration",
     primaryTable: "p_field_mapping_field",
     denominatorRule: "active source fields in p_field_mapping_field",
-    numeratorRule: "target_field_name and mapping_rule are configured",
+    numeratorRule: "target_field_name is non-empty",
     definition: "计入：已完成目标字段映射",
   },
   root: {

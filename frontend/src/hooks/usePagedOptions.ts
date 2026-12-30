@@ -34,7 +34,7 @@ export function usePagedOptions<T>({ active, selectedId, scope = '', load, ident
   const [page, setPage] = useState(1);
   const [retry, setRetry] = useState(0);
   const [response, setResponse] = useState<Response<T> | null>(null);
-  const [failedKey, setFailedKey] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{ key: string; error: Error } | null>(null);
   const key = JSON.stringify([scope, keyword, page, retry]);
   const data = response?.data;
   // Selecting a row we already have needs no second GET. Keep it visible
@@ -43,13 +43,14 @@ export function usePagedOptions<T>({ active, selectedId, scope = '', load, ident
     ?? (data?.selected && identify(data.selected) === selectedId ? data.selected : null);
   const ready = active && response?.key === key && (!selectedId || response.requestedId === selectedId || !!chosen);
   const requestKey = JSON.stringify([key, selectedId]);
-  const failed = active && failedKey === requestKey;
+  const error = active && failure?.key === requestKey ? failure.error : null;
+  const failed = error !== null;
   const loading = active && !ready && !failed;
 
   useEffect(() => {
     if (!active) {
       setResponse(null);
-      setFailedKey(null);
+      setFailure(null);
       setPage(1);
       setKeyword('');
       return;
@@ -69,10 +70,10 @@ export function usePagedOptions<T>({ active, selectedId, scope = '', load, ident
             return;
           }
           setResponse({ key, requestedId: selectedId, data: next });
-          setFailedKey(null);
+          setFailure(null);
         })
-        .catch(() => {
-          if (!signal.aborted) setFailedKey(requestKey);
+        .catch((reason: unknown) => {
+          if (!signal.aborted) setFailure({ key: requestKey, error: reason instanceof Error ? reason : new Error() });
         });
     }, keyword && page === 1 ? 180 : 0);
     return () => {
@@ -94,6 +95,7 @@ export function usePagedOptions<T>({ active, selectedId, scope = '', load, ident
     setPage,
     loading,
     failed,
+    error,
     retry: () => setRetry(n => n + 1),
   };
 }

@@ -302,9 +302,9 @@ export function parseInitialLocation(): LocationSnapshot {
         tab: searchParams.get("tab") === "field" ? "field" : "table",
         // sourceSystemId is canonical; old upstreamSystemId URLs are read
         // and normalized without changing the underlying identity.
-        sourceSystemId: searchParams.get("sourceSystemId")
-          || searchParams.get("source_system_id")
-          || searchParams.get("upstreamSystemId")
+        sourceSystemId: searchParams.get("sourceSystemId")?.trim()
+          || searchParams.get("source_system_id")?.trim()
+          || searchParams.get("upstreamSystemId")?.trim()
           || "",
         sourceTable: searchParams.get("sourceTable") || "",
         dwfTable: searchParams.get("dwfTable") || "",
@@ -620,11 +620,11 @@ export function buildNavigationLocation({
   }
 
   if (module === "mapping") {
-    const sourceSystemId = mappingRoute.sourceSystemId || mappingRoute.upstreamSystemId;
+    const sourceSystemId = mappingRoute.sourceSystemId?.trim() || mappingRoute.upstreamSystemId?.trim();
     if (sourceSystemId) params.set("sourceSystemId", sourceSystemId);
     if (mappingRoute.sourceTable) params.set("sourceTable", mappingRoute.sourceTable);
     if (mappingRoute.dwfTable) params.set("dwfTable", mappingRoute.dwfTable);
-    if (mappingRoute.tablePk) params.set("tablePk", String(mappingRoute.tablePk));
+    if (String(mappingRoute.tablePk ?? "").trim()) params.set("tablePk", String(mappingRoute.tablePk));
     if (mappingRoute.tab && mappingRoute.tab !== DEFAULT_MAPPING_ROUTE.tab) {
       params.set("tab", mappingRoute.tab);
     }

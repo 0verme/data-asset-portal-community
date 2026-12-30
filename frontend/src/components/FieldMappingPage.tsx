@@ -17,7 +17,7 @@ import type { CatalogId } from "../utils/catalogId.ts";
 import { mappingErrorMessage } from "./fieldMapping/mappingErrorMessage.ts";
 import type { TFunction } from "i18next";
 import { Trans, useTranslation } from "react-i18next";
-import { useEffect, useMemo, useRef, useState, type ChangeEvent, type Dispatch, type ReactNode, type SetStateAction } from "react";
+import { useEffect, useMemo, useState, type ChangeEvent, type Dispatch, type ReactNode, type SetStateAction } from "react";
 
 import {
   FIELD_MAPPING_DEFAULT_PAGE_SIZE,
@@ -31,10 +31,11 @@ import {
   fieldMappingTableIdentityKey,
   type EnrichedFieldMappingRow,
   type FieldMappingQueryParams,
-  type FieldMappingSourceSystemOption,
   type FieldMappingStats as FieldMappingStatsData,
   type FieldMappingTableSummary,
 } from "../api/fieldMapping.ts";
+import { normalizeRemoteReadinessItem } from "../api/moduleReadiness.ts";
+import type { ModuleReadinessResult } from "./sidebar/common/moduleReadiness.ts";
 import { API_MODE } from "../config/apiMode.ts";
 import { MappingInspection, MappingInspectionTrigger } from "./fieldMapping/MappingInspection.tsx";
 import { MappingReferences } from "./fieldMapping/MappingReferences.tsx";
@@ -67,7 +68,6 @@ import {
   formatSystemLabel,
   getRouteSourceSystemId,
   isTransformRule,
-  resolveSourceSystemLabel,
   sortMarker,
   type FieldMappingFilters as FieldMappingFilterState,
   type FieldMappingSort,
@@ -305,7 +305,34 @@ function sortMappingRows<T extends MappingRow>(rows: readonly T[], sort: FieldMa
   return nextRows;
 }
 
+function useLinkedSourceLabel(source: string, row: MappingRow | undefined, loading: boolean) {
+  const [lookup, setLookup] = useState<{ id: string; label: string } | null>(null);
+  const current = row && source ? formatSystemLabel(row) : "";
+  // A linked table normally supplies the label. If other filters leave it
+  // empty, resolve just the source in the URL, including a technical ID.
+  const missing = !current && !loading && source !== "" && lookup?.id !== source;
+  useEffect(() => {
+    if (!missing) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    void getFieldMappingSourceSystems({ page: 1, pageSize: 1, sourceSystemId: source }, signal)
+      .then(({ items }) => {
+        if (!signal.aborted) setLookup({ id: source, label: formatSystemLabel(items[0]) });
+      })
+      .catch(() => { /* Leave the default context label on lookup failure. */ });
+    return () => controller.abort();
+  }, [missing, source]);
+  return current || (lookup?.id === source ? lookup.label : "");
+}
+
+const NO_SORT: FieldMappingSortState = { key: "", direction: "asc" };
+
+function pageOnlySort(tab: MappingTab, key: MappingColumnKey | "") {
+  return tab === "table" || (API_MODE === "remote" && (key === "targetLayer" || key === "loadMode"));
+}
+
 export interface FieldMappingPageProps {
+  reportReadiness: (value: ModuleReadinessResult | null) => void;
   keyword: string;
   route?: MappingRoute | undefined;
   setRoute: Dispatch<SetStateAction<MappingRoute>>;
@@ -316,6 +343,7 @@ export interface FieldMappingPageProps {
 }
 
 export function FieldMappingPage({
+  reportReadiness,
   keyword,
   route = DEFAULT_MAPPING_ROUTE,
   setRoute,
@@ -344,8 +372,10 @@ export function FieldMappingPage({
   const [filters, setFilters] = useState<FieldMappingFilterState>(initialFilters);
   const [pageSize, setPageSize] = useState(FIELD_MAPPING_DEFAULT_PAGE_SIZE);
   const [page, setPage] = useState(1);
-  const [sort, setSort] = useState<FieldMappingSortState>({ key: "", direction: "asc" });
-  const [sourceSystems, setSourceSystems] = useState<FieldMappingSourceSystemOption[]>([]);
+  const [tableOrder, setTableOrder] = useState(NO_SORT);
+  const [fieldOrder, setFieldOrder] = useState(NO_SORT);
+  const [fieldPageOrder, setFieldPageOrder] = useState(NO_SORT);
+  const sort = tab === "table" ? tableOrder : fieldPageOrder.key ? fieldPageOrder : fieldOrder;
   const [stats, setStats] = useState<FieldMappingStatsData | null>(null);
   const [statsLoading, setStatsLoading] = useState(false);
   const [statsRequestKey, setStatsRequestKey] = useState("");
@@ -360,64 +390,16 @@ export function FieldMappingPage({
   const [listError, setListError] = useState<Error | null>(null);
   const [listRetryVersion, setListRetryVersion] = useState(0);
   const [exportError, setExportError] = useState<Error | null>(null);
-  const previousKeywordRef = useRef(keyword);
-  const routeSourceSystemId = String(getRouteSourceSystemId(routeFilters) || "");
-  const needsSourceLabel = Boolean(routeFilters.sourceTable || (routeSourceSystemId && routeFilters.dwfTable) || routeFilters.tablePk);
-  const previousSourceSystemRef = useRef(routeSourceSystemId);
-  const sourceSystemChanged = previousSourceSystemRef.current !== routeSourceSystemId;
-  const requestPage = previousKeywordRef.current === keyword && !sourceSystemChanged ? page : 1;
-  const requestFilters = useMemo(
-    () => buildFieldMappingRequestFilters(filters, routeFilters),
-    [filters, routeFilters],
-  );
-  const baseParams = useMemo<FieldMappingQueryParams>(
-    () => ({
-      ...requestFilters,
-      sourceSystemId: requestFilters.sourceSystemId || "",
-      keyword: keyword || "",
-    }),
-    [requestFilters, keyword],
-  );
-  const fieldSortKey = tab === "field" ? sort.key : "";
-  const fieldSortDirection = tab === "field" ? sort.direction : "";
-  const listParams = useMemo<FieldMappingQueryParams>(
-    () => ({
-      ...baseParams,
-      page: requestPage,
-      pageSize,
-      ...(fieldSortKey ? { sortKey: fieldSortKey, sortDirection: fieldSortDirection } : {}),
-    }),
-    [baseParams, requestPage, pageSize, tab, fieldSortKey, fieldSortDirection],
-  );
-  const statsQueryKey = JSON.stringify(baseParams);
-  const listQueryKey = JSON.stringify([tab, listParams]);
-
-  useEffect(() => {
-    let cancelled = false;
-    if (!needsSourceLabel) {
-      setSourceSystems([]);
-      return () => {
-        cancelled = true;
-      };
-    }
-
-    async function loadOptions(): Promise<void> {
-      try {
-        const mappingSystems = await getFieldMappingSourceSystems();
-        if (cancelled) return;
-        setSourceSystems(mappingSystems);
-      } catch {
-        if (!cancelled) setSourceSystems([]);
-      }
-    }
-
-    void loadOptions();
-    return () => {
-      cancelled = true;
-    };
-  }, [needsSourceLabel]);
-
-  useEffect(() => {
+  const routeSourceSystemId = getRouteSourceSystemId(routeFilters);
+  // Reconcile route-only constraints before starting either request. A passive
+  // effect here sends one request with the previous table key and another without.
+  const scope = JSON.stringify(routeFilters);
+  const [previous, setPrevious] = useState({ scope, keyword, tab });
+  if (previous.scope !== scope || previous.keyword !== keyword || previous.tab !== tab) {
+    setPrevious({ scope, keyword, tab });
+    setPage(1);
+  }
+  if (previous.scope !== scope) {
     const nextFilters = buildLinkedFilters(routeFilters);
     const mergeRouteFilters = (current: FieldMappingFilterState) => {
       const merged = {
@@ -431,8 +413,32 @@ export function FieldMappingPage({
     };
     setDraftFilters(mergeRouteFilters);
     setFilters(mergeRouteFilters);
-    setPage(1);
-  }, [routeFilters]);
+  }
+  const requestFilters = useMemo(
+    () => buildFieldMappingRequestFilters(filters, routeFilters),
+    [filters, routeFilters],
+  );
+  const baseParams = useMemo<FieldMappingQueryParams>(
+    () => ({
+      ...requestFilters,
+      sourceSystemId: requestFilters.sourceSystemId ?? "",
+      keyword: keyword || "",
+    }),
+    [requestFilters, keyword],
+  );
+  const fieldSortKey = tab === "field" ? fieldOrder.key : "";
+  const fieldSortDirection = tab === "field" ? fieldOrder.direction : "";
+  const listParams = useMemo<FieldMappingQueryParams>(
+    () => ({
+      ...baseParams,
+      page,
+      pageSize,
+      ...(fieldSortKey ? { sortKey: fieldSortKey, sortDirection: fieldSortDirection } : {}),
+    }),
+    [baseParams, page, pageSize, tab, fieldSortKey, fieldSortDirection],
+  );
+  const statsQueryKey = JSON.stringify(baseParams);
+  const listQueryKey = JSON.stringify([tab, listParams]);
 
   useEffect(() => {
     let cancelled = false;
@@ -441,14 +447,23 @@ export function FieldMappingPage({
     setStatsLoading(true);
     setStatsError(null);
 
+    const global = !Object.values(baseParams).some(value => String(value ?? "").trim());
+    if (!global) reportReadiness(null);
+
     async function loadStats(): Promise<void> {
       try {
-        const nextStats = await getFieldMappingStats(baseParams);
+        const nextStats = await getFieldMappingStats(baseParams, global);
         if (cancelled) return;
         setStats(nextStats);
+        if (global) {
+          const item = nextStats.readiness;
+          reportReadiness(item && typeof item === "object" && "moduleId" in item && item.moduleId === "mapping"
+            ? normalizeRemoteReadinessItem("mapping", item) : null);
+        }
       } catch (loadError: unknown) {
         if (cancelled) return;
         setStats(null);
+        if (global) reportReadiness(null);
         setStatsError(loadError instanceof Error ? loadError : new Error());
       } finally {
         if (!cancelled) setStatsLoading(false);
@@ -459,7 +474,7 @@ export function FieldMappingPage({
     return () => {
       cancelled = true;
     };
-  }, [baseParams, statsQueryKey, statsRetryVersion]);
+  }, [baseParams, statsQueryKey, statsRetryVersion, reportReadiness]);
 
   useEffect(() => {
     let cancelled = false;
@@ -484,7 +499,7 @@ export function FieldMappingPage({
           if (nextRows.pageSize !== pageSize) setPageSize(nextRows.pageSize);
           const lastPage = Math.max(1, Math.ceil(nextRows.total / nextRows.pageSize));
           const normalizedPage = Math.min(nextRows.page, lastPage);
-          if (normalizedPage !== requestPage) setPage(normalizedPage);
+          if (normalizedPage !== page) setPage(normalizedPage);
         } else {
           const nextRows = await getFieldMappingTables(listParams);
           if (cancelled) return;
@@ -493,7 +508,7 @@ export function FieldMappingPage({
           if (nextRows.pageSize !== pageSize) setPageSize(nextRows.pageSize);
           const lastPage = Math.max(1, Math.ceil(nextRows.total / nextRows.pageSize));
           const normalizedPage = Math.min(nextRows.page, lastPage);
-          if (normalizedPage !== requestPage) setPage(normalizedPage);
+          if (normalizedPage !== page) setPage(normalizedPage);
         }
       } catch (loadError: unknown) {
         if (cancelled) return;
@@ -507,17 +522,11 @@ export function FieldMappingPage({
     return () => {
       cancelled = true;
     };
-  }, [listParams, listQueryKey, pageSize, requestPage, tab, listRetryVersion]);
+  }, [listParams, listQueryKey, pageSize, page, tab, listRetryVersion]);
 
-  useEffect(() => {
-    previousKeywordRef.current = keyword;
-    previousSourceSystemRef.current = routeSourceSystemId;
-    setPage(1);
-  }, [keyword, routeSourceSystemId]);
-
-  const linkedView = Boolean(route.sourceTable || route.dwfTable || route.tablePk);
-  const targetOnly = route.dwfTable && !route.sourceTable && !route.tablePk && !routeSourceSystemId;
-  const currentSourceLabel = resolveSourceSystemLabel(route, sourceSystems);
+  const hasTableKey = Boolean(String(route.tablePk ?? ""));
+  const linkedView = Boolean(route.sourceTable || route.dwfTable || hasTableKey);
+  const targetOnly = route.dwfTable && !route.sourceTable && !hasTableKey && !routeSourceSystemId;
   const currentStats = statsRequestKey === statsQueryKey ? stats : null;
   const currentStatsError = statsRequestKey === statsQueryKey ? statsError : null;
   const currentStatsLoading = statsLoading || statsRequestKey !== statsQueryKey;
@@ -538,12 +547,12 @@ export function FieldMappingPage({
         : "unknown";
 
   const sortedFieldRows = useMemo(
-    () => sortMappingRows(fieldRows, sort),
-    [fieldRows, sort],
+    () => fieldPageOrder.key ? sortMappingRows(fieldRows, fieldPageOrder) : fieldRows,
+    [fieldRows, fieldPageOrder],
   );
   const sortedTableRows = useMemo(
-    () => sortMappingRows(tableRows, sort),
-    [sort, tableRows],
+    () => sortMappingRows(tableRows, tableOrder),
+    [tableOrder, tableRows],
   );
 
   const listIsCurrent = listRequestKey === listQueryKey;
@@ -552,6 +561,9 @@ export function FieldMappingPage({
   const totalRows = listIsCurrent ? (tab === "field" ? fieldTotal : tableTotal) : 0;
   const fieldPageRows = tab === "field" && listIsCurrent ? sortedFieldRows : [];
   const tablePageRows = tab === "table" && listIsCurrent ? sortedTableRows : [];
+  const currentSourceLabel = useLinkedSourceLabel(
+    linkedView ? routeSourceSystemId : "", fieldPageRows[0] ?? tablePageRows[0], currentListLoading,
+  );
 
   const tableColumns: TableColumn[] = [
     { key: "srcSystem", csvLabel: "源系统", width: 260 },
@@ -582,8 +594,7 @@ export function FieldMappingPage({
     .filter((column) => column.sortable !== false);
   const sortedColumn = sortableColumns.find((column) => column.key === sort.key);
   const sortLabel = (key: Exclude<MappingColumnKey, "__arrow">, state: FieldMappingSortState) => {
-    // The remote field list does not order these two columns before pagination.
-    const pageOnly = tab === "table" || (API_MODE === "remote" && (key === "targetLayer" || key === "loadMode"));
+    const pageOnly = pageOnlySort(tab, key);
     const column = t(`columns.${key}`);
     return t(`sort.${state.key ? state.direction : "clear"}`, {
       column: pageOnly ? t("sort.pageColumn", { column }) : column,
@@ -598,8 +609,15 @@ export function FieldMappingPage({
   };
 
   const toggleSort = (key: MappingColumnKey) => {
-    setPage(1);
-    setSort((current) => nextTableSort(current, key));
+    if (tab === "table") {
+      setTableOrder(current => nextTableSort(current, key));
+    } else if (pageOnlySort(tab, key)) {
+      setFieldPageOrder(current => nextTableSort(current, key));
+    } else {
+      setPage(1);
+      setFieldPageOrder(NO_SORT);
+      setFieldOrder(nextTableSort(sort, key));
+    }
   };
 
   const handleTabChange = (nextTab: MappingTab) => {
@@ -630,7 +648,7 @@ export function FieldMappingPage({
   const handleViewFieldMapping = (row: FieldMappingTableSummary) => {
     setRoute({
       tab: "field",
-      sourceSystemId: String(getRouteSourceSystemId(route) || row.sourceSystemId || row.upstreamSystemId || ""),
+      sourceSystemId: routeSourceSystemId || String(row.sourceSystemId ?? row.upstreamSystemId ?? ""),
       sourceTable: row.srcTable || "",
       dwfTable: row.targetTable || "",
       tablePk: row.tablePk ?? "",
@@ -713,18 +731,10 @@ export function FieldMappingPage({
   const exportCurrentTab = async () => {
     setExportError(null);
     try {
-      const exportSortKey = tab === "field"
-        ? sort.key
-        : orderedTableColumns.some(
-          (column) => column.sortable !== false && column.key === sort.key,
-        )
-          ? sort.key
-          : "";
+      const exportOrder = tab === "field" ? fieldOrder : tableOrder;
       const exportParams = {
         ...baseParams,
-        ...(exportSortKey
-          ? { sortKey: exportSortKey, sortDirection: sort.direction }
-          : {}),
+        ...(exportOrder.key ? { sortKey: exportOrder.key, sortDirection: exportOrder.direction } : {}),
       };
       const csv = await exportFieldMappingCsv(tab, exportParams);
       if (csv !== null) {
@@ -734,10 +744,8 @@ export function FieldMappingPage({
         );
         return;
       }
-      const exportRows = sortMappingRows(
-        getFieldMappingMockExportRows(tab, exportParams),
-        sort,
-      );
+      const mockRows = getFieldMappingMockExportRows(tab, exportParams);
+      const exportRows = tab === "field" ? mockRows : sortMappingRows(mockRows, tableOrder);
       if (tab === "field") {
         downloadCsv("字段映射_字段视图.csv", [
           FIELD_CSV_COLUMNS.map((item) => item.csvLabel),

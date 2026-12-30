@@ -156,6 +156,9 @@
     "valueText": "Scrolled {{current}} pixels; the scroll range is {{max}} pixels"
   },
   "sidebar": {
+    "previous": "Previous source systems page",
+    "next": "Next source systems page",
+    "page": "{{page}} / {{pages}} · {{total}} total",
     "title": "Source system navigation",
     "collapse": "Collapse source system navigation",
     "expand": "Expand source system navigation",

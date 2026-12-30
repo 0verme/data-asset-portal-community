@@ -21,7 +21,7 @@ test("a runtime without JSON token access must never round a wide ID into a neig
     native(text, revive ? (key, value: unknown) => revive(key, value) : undefined));
   assert.deepEqual(parseCatalogJson('{"assetId":42}'), { assetId: 42 });
   assert.deepEqual(parseCatalogJson('{"assetId":9007199254740993}'), { assetId: "9007199254740993" });
-  for (const key of ["tablePk", "fieldPk", "tableId", "standardVersionId", "sourceAssetId", "sourceFieldId", "resultFieldId", "source_asset_id", "result_field_id"]) {
+  for (const key of ["sourceSystemId", "upstreamSystemId", "dataSourceId", "tablePk", "fieldPk", "tableId", "standardVersionId", "sourceAssetId", "sourceFieldId", "resultFieldId", "source_asset_id", "result_field_id"]) {
     assert.deepEqual(parseCatalogJson('{"' + key + '":9007199254740993}'), { [key]: "9007199254740993" });
   }
   assert.deepEqual(parseCatalogJson('{"id":9007199254740993}', true), { id: "9007199254740993" });
@@ -36,4 +36,11 @@ test("warehouse links require a precise parent and every supplied field ID", () 
   assert.equal(warehouseReferencePath("a", 2 ** 53), null);
   assert.equal(warehouseReferencePath("a", 42, 2 ** 53), null);
   assert.equal(warehouseReferencePath("a", 42, "1&fieldId=7"), null);
+});
+
+test("mapping and upstream identities preserve adjacent BIGINT values and zero", () => {
+  const body = '{"sourceSystemId":9007199254740993,"upstreamSystemId":9007199254740992,"dataSourceId":0,"tablePk":0}';
+  assert.deepEqual(parseCatalogJson(body), {
+    sourceSystemId: "9007199254740993", upstreamSystemId: "9007199254740992", dataSourceId: 0, tablePk: 0,
+  });
 });

@@ -1,12 +1,10 @@
 import { useTranslation } from "react-i18next";
-import { useEffect, useMemo, useState } from "react";
+import { useState } from "react";
 
-import {
-  getFieldMappingSourceSystems,
-  type FieldMappingSourceSystemOption,
-} from "../../api/fieldMapping.ts";
+import { getFieldMappingSourceSystems } from "../../api/fieldMapping.ts";
+import { usePagedOptions, type OptionQuery } from "../../hooks/usePagedOptions.ts";
 import type { MappingRoute } from "../../routing/types.ts";
-import { Button, Input } from "../../ui/index.ts";
+import { Button, IconButton, Input } from "../../ui/index.ts";
 import { Icon } from "../ui.tsx";
 import { mappingErrorMessage } from "../fieldMapping/mappingErrorMessage.ts";
 import { formatSystemLabel, getRouteSourceSystemId } from "../fieldMapping/fieldMappingUtils.ts";
@@ -17,72 +15,24 @@ interface MappingSidebarProps {
   setRoute: (value: MappingRoute | ((current: MappingRoute) => MappingRoute)) => void;
 }
 
-function sourceSystemName(system: FieldMappingSourceSystemOption): string {
-  return String(system.name || system.systemName || "").trim();
-}
-
-function sourceSystemCode(system: FieldMappingSourceSystemOption): string {
-  return String(system.systemCode || system.systemAbbr || "").trim();
+async function loadSources({ keyword, page, pageSize }: OptionQuery, signal: AbortSignal) {
+  const result = await getFieldMappingSourceSystems({ page, pageSize, keyword: keyword.trim() }, signal);
+  return { ...result, selected: null };
 }
 
 export function MappingSidebar({ catalogAccessReady, route, setRoute }: MappingSidebarProps) {
   const { t } = useTranslation("fieldMapping");
-  const [sourceSystems, setSourceSystems] = useState<FieldMappingSourceSystemOption[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<Error | null>(null);
-  const [retryVersion, setRetryVersion] = useState(0);
-  const [search, setSearch] = useState("");
   const [expanded, setExpanded] = useState(true);
-
-  useEffect(() => {
-    let cancelled = false;
-    if (!catalogAccessReady) {
-      setSourceSystems([]);
-      setLoading(false);
-      setLoadError(null);
-      return () => {
-        cancelled = true;
-      };
-    }
-
-    setLoading(true);
-    setLoadError(null);
-
-    async function loadSourceSystems(): Promise<void> {
-      try {
-        const items = await getFieldMappingSourceSystems();
-        if (cancelled) return;
-        setSourceSystems(items);
-      } catch (error) {
-        if (cancelled) return;
-        setSourceSystems([]);
-        setLoadError(error instanceof Error ? error : new Error());
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    }
-
-    void loadSourceSystems();
-    return () => {
-      cancelled = true;
-    };
-  }, [catalogAccessReady, retryVersion]);
-
-  const filteredSystems = useMemo(() => {
-    const query = search.trim().toLocaleLowerCase();
-    if (!query) return sourceSystems;
-    return sourceSystems.filter((system) => (
-      `${sourceSystemName(system)} ${sourceSystemCode(system)}`
-        .toLocaleLowerCase()
-        .includes(query)
-    ));
-  }, [search, sourceSystems]);
-
-  const selectedSourceSystemId = String(getRouteSourceSystemId(route) || "");
+  // Route changes only affect the highlighted row, never the page of choices.
+  const options = usePagedOptions({
+    active: catalogAccessReady, load: loadSources, identify: item => String(item.sourceSystemId), selectedId: "",
+  });
+  const { items, keyword, page, pages, total, loading, error: loadError } = options;
+  const selectedSourceSystemId = getRouteSourceSystemId(route);
   const selectSourceSystem = (sourceSystemId: string) => {
     setRoute((current) => {
-      const currentSourceSystemId = String(getRouteSourceSystemId(current) || "");
-      const hasRouteTableFilter = Boolean(current.sourceTable || current.dwfTable || current.tablePk);
+      const currentSourceSystemId = getRouteSourceSystemId(current);
+      const hasRouteTableFilter = Boolean(current.sourceTable || current.dwfTable || String(current.tablePk ?? ""));
       if (currentSourceSystemId === sourceSystemId && !hasRouteTableFilter) return current;
       return {
         ...current,
@@ -118,8 +68,8 @@ export function MappingSidebar({ catalogAccessReady, route, setRoute }: MappingS
             aria-label={t("sidebar.search")}
             className="mapping-sidebar-search"
             type="search"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
+            value={keyword}
+            onChange={(event) => options.search(event.target.value)}
             placeholder={t("sidebar.placeholder")}
           />
           <nav className="mapping-system-list" aria-label={t("sidebar.list")}>
@@ -148,19 +98,17 @@ export function MappingSidebar({ catalogAccessReady, route, setRoute }: MappingS
                   variant="tertiary"
                   size="sm"
                   type="button"
-                  onClick={() => setRetryVersion((current) => current + 1)}
+                  onClick={options.retry}
                 >
                   {t("sidebar.retry")}
                 </Button>
               </div>
-            ) : sourceSystems.length === 0 ? (
-              <div className="mapping-system-state">{t("sidebar.empty")}</div>
-            ) : filteredSystems.length === 0 ? (
-              <div className="mapping-system-state">{t("sidebar.noMatch")}</div>
-            ) : filteredSystems.map((system) => {
-              const sourceSystemId = String(system.sourceSystemId ?? system.id ?? system.upstreamSystemId);
-              const name = sourceSystemName(system) || sourceSystemCode(system);
-              const code = sourceSystemCode(system);
+            ) : items.length === 0 ? (
+              <div className="mapping-system-state" role="status">{keyword.trim() ? t("sidebar.noMatch") : t("sidebar.empty")}</div>
+            ) : items.map((system) => {
+              const sourceSystemId = String(system.sourceSystemId);
+              const code = system.systemCode?.trim();
+              const name = system.name.trim() || code;
               const label = formatSystemLabel(system);
               const selected = selectedSourceSystemId === sourceSystemId;
               return (
@@ -180,6 +128,15 @@ export function MappingSidebar({ catalogAccessReady, route, setRoute }: MappingS
               );
             })}
           </nav>
+          {pages > 1 && (
+            <div className="mapping-system-pages">
+              <IconButton variant="tertiary" size="sm" type="button" aria-label={t("sidebar.previous")}
+                icon={<Icon name="chevron" size={15} />} disabled={page === 1} onClick={() => options.setPage(page - 1)} />
+              <span role="status">{t("sidebar.page", { page, pages, total })}</span>
+              <IconButton variant="tertiary" size="sm" type="button" aria-label={t("sidebar.next")}
+                icon={<Icon name="chevron" size={15} />} disabled={page === pages} onClick={() => options.setPage(page + 1)} />
+            </div>
+          )}
         </>
       ) : null}
     </section>

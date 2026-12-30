@@ -146,6 +146,18 @@ test("AI management and site branding have independent system-management routes"
   }
 });
 
+test("mapping routes skip blank aliases and preserve exact zero and wide identities", () => {
+  const route = parseLocation("/field-mapping?sourceSystemId=%20&source_system_id=0&upstreamSystemId=9");
+  assert.equal(route.mappingRoute.sourceSystemId, "0");
+  const wide = "9007199254740993";
+  const target = buildNavigationLocation({
+    module: "mapping",
+    routes: { ...emptyRoutes, mapping: { ...route.mappingRoute, sourceSystemId: " ", upstreamSystemId: wide, tablePk: 0 } },
+  });
+  assert.equal(target.url, "/field-mapping?sourceSystemId=9007199254740993&tablePk=0");
+  assert.equal(parseLocation(target.url).mappingRoute.sourceSystemId, wide);
+});
+
 test("mapping routes retain the persistent table identity", () => {
   const location = parseLocation("/field-mapping?sourceSystemId=101&tablePk=301");
   assert.equal(location.mappingRoute.tablePk, "301");

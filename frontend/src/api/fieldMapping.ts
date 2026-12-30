@@ -236,8 +236,8 @@ export function filterFieldMappingRows(
   params: FieldMappingQueryParams = {},
 ): EnrichedFieldMappingRow[] {
   const keyword = String(params.keyword || '').trim().toLowerCase();
-  const sourceSystemId = String(params.sourceSystemId || params.upstreamSystemId || '').trim();
-  const tablePk = String(params.tablePk || '').trim();
+  const sourceSystemId = String(params.sourceSystemId ?? '').trim() || String(params.upstreamSystemId ?? '').trim();
+  const tablePk = String(params.tablePk ?? '').trim();
   const srcSystem = String(params.srcSystem || '').trim();
   const srcTable = String(params.srcTable || '').trim().toLowerCase();
   const srcField = String(params.srcField || '').trim().toLowerCase();
@@ -246,7 +246,7 @@ export function filterFieldMappingRows(
   const targetField = String(params.targetField || '').trim().toLowerCase();
 
   return rows.filter((row) => {
-    if (sourceSystemId && String(row.sourceSystemId || row.upstreamSystemId || '') !== sourceSystemId) return false;
+    if (sourceSystemId && String(row.sourceSystemId ?? row.upstreamSystemId ?? '') !== sourceSystemId) return false;
     if (tablePk && String(row.tablePk ?? '') !== tablePk) return false;
     if (srcSystem && row.srcSystem !== srcSystem) return false;
     if (srcTable && !includesValue(row.srcTable, srcTable)) return false;
@@ -464,52 +464,57 @@ export function getFieldMappingMockExportRows(
 export interface FieldMappingSourceSystemOption {
   id: string | number;
   sourceSystemId: string | number;
-  upstreamSystemId: string | number;
   name: string;
-  systemName: string;
-  systemCode: string;
-  systemAbbr: string;
-  count: number;
+  systemCode: string | null;
 }
 
-export async function getFieldMappingSourceSystems(): Promise<FieldMappingSourceSystemOption[]> {
+export async function getFieldMappingSourceSystems(
+  params: { page: number; pageSize: number; keyword?: string; sourceSystemId?: string },
+  signal?: AbortSignal,
+): Promise<PagedFieldMappingResult<FieldMappingSourceSystemOption>> {
   if (API_MODE === 'remote') {
-    const payload = await requestRemote('/field-mappings/source-systems');
-    return normalizeCollection(payload, 'systems') as FieldMappingSourceSystemOption[];
+    const payload = await requestRemote('/field-mappings/source-systems', {
+      params: { ...params, view: 'options' }, signal, exactCatalogIds: 'withId',
+    });
+    const result = normalizePaged<FieldMappingSourceSystemOption>(payload);
+    if (!Number.isSafeInteger(result.pageSize) || result.pageSize <= 0 || result.pageSize > params.pageSize
+        || result.items.length > result.pageSize || !Number.isSafeInteger(result.total)
+        || result.total < result.items.length) {
+      throw new FieldMappingResponseError('page');
+    }
+    return result;
   }
 
-  const counts = FIELD_MAPPING_ROWS.reduce<Record<string, FieldMappingSourceSystemOption>>((acc, row) => {
-    const rawSourceSystemId = row.sourceSystemId ?? row.upstreamSystemId;
-    const sourceSystemId = rawSourceSystemId !== undefined && rawSourceSystemId !== null ? rawSourceSystemId : '';
-    const key = String(sourceSystemId);
-    const current = acc[key] || {
-      id: sourceSystemId,
-      sourceSystemId,
-      upstreamSystemId: row.upstreamSystemId ?? sourceSystemId,
-      name: row.srcSystem,
-      systemName: row.srcSystem,
-      systemCode: row.systemCode || '',
-      systemAbbr: row.systemCode || '',
-      count: 0,
-    };
-    current.count += 1;
-    acc[key] = current;
-    return acc;
-  }, {});
-
-  return Object.values(counts)
-    .sort((left, right) => String(left.name || '').localeCompare(String(right.name || ''), 'zh-CN')
-      || String(left.systemCode || '').localeCompare(String(right.systemCode || ''), 'zh-CN')
-      || Number(left.id || 0) - Number(right.id || 0));
+  const { page, pageSize, sourceSystemId } = params;
+  const keyword = params.keyword?.trim().toLowerCase();
+  const sources = new Map<string, FieldMappingSourceSystemOption>();
+  for (const row of FIELD_MAPPING_ROWS) {
+    const id = row.sourceSystemId ?? row.upstreamSystemId;
+    if (id == null || sources.has(String(id)) || (sourceSystemId && String(id) !== sourceSystemId)) continue;
+    const name = row.srcSystem;
+    const systemCode = row.systemCode || '';
+    if (keyword && !(name.trim() + ' ' + systemCode.trim()).toLowerCase().includes(keyword)) continue;
+    sources.set(String(id), { id, sourceSystemId: id, name, systemCode });
+  }
+  const options = [...sources.values()].sort((left, right) => left.name.localeCompare(right.name, 'zh-CN')
+    || (left.systemCode || '').localeCompare(right.systemCode || '', 'zh-CN')
+    || String(left.id).localeCompare(String(right.id), 'en', { numeric: true }));
+  return { items: options.slice((page - 1) * pageSize, page * pageSize), page, pageSize, total: options.length };
 }
 
-export async function getFieldMappingStats(params: FieldMappingQueryParams = {}): Promise<FieldMappingStats> {
+export async function getFieldMappingStats(
+  params: FieldMappingQueryParams = {},
+  includeReadiness = false,
+): Promise<FieldMappingStats & { readiness?: unknown }> {
   if (API_MODE === 'remote') {
     const payload = await requestRemote('/field-mappings/stats', {
-      params,
+      params: includeReadiness ? { ...params, includeReadiness: 1 } : params,
       timeout: LONG_REQUEST_TIMEOUT,
     });
-    return normalizeFieldMappingStats(payload);
+    const stats = normalizeFieldMappingStats(payload);
+    return includeReadiness && payload && typeof payload === 'object' && 'readiness' in payload
+      ? { ...stats, readiness: payload.readiness }
+      : stats;
   }
   return buildStats(getMockRows(params));
 }

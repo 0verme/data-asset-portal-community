@@ -103,7 +103,10 @@ test("table summaries keep mappings separate by complete business identity", () 
 });
 
 test("mock field export includes every filtered row regardless of current page and keeps sort order", async () => {
-  const sourceSystem = (await getFieldMappingSourceSystems()).find((item) => item.count > 1);
+  const fields = getFieldMappingMockExportRows("field");
+  const options = await getFieldMappingSourceSystems({ page: 1, pageSize: 20 });
+  const sourceSystem = options.items.find(item =>
+    fields.filter(row => row.sourceSystemId === item.sourceSystemId).length > 1);
   assert.ok(sourceSystem, "mock catalog should contain a source system with multiple fields");
   const params = {
     sourceSystemId: sourceSystem.sourceSystemId,
@@ -115,7 +118,7 @@ test("mock field export includes every filtered row regardless of current page a
   const currentPage = await getFieldMappings(params);
   const exportedRows = getFieldMappingMockExportRows("field", params);
   assert.equal(currentPage.items.length, 1);
-  assert.equal(exportedRows.length, sourceSystem.count);
+  assert.equal(exportedRows.length, fields.filter(row => row.sourceSystemId === sourceSystem.sourceSystemId).length);
   assert.ok(exportedRows.length > currentPage.items.length);
   const fieldNames = exportedRows.map((row) => row.srcField);
   for (let index = 1; index < fieldNames.length; index += 1) {
@@ -243,7 +246,14 @@ test("field mapping statistics do not treat missing targets or unknown modes as 
 });
 
 test("source-system options retain duplicate names and expose name/code labels", async () => {
-  const options = await getFieldMappingSourceSystems();
+  const first = await getFieldMappingSourceSystems({ page: 1, pageSize: 1 });
+  const second = await getFieldMappingSourceSystems({ page: 2, pageSize: 1 });
+  assert.ok(first.total > 1);
+  assert.equal(first.items.length, 1);
+  assert.equal(first.total, second.total);
+  assert.notEqual(first.items[0]?.id, second.items[0]?.id);
+  const { items: options } = await getFieldMappingSourceSystems({ page: 1, pageSize: first.total });
+  assert.equal(options.length, first.total);
   assert.equal(new Set(options.map((item) => item.id)).size, options.length);
   options.forEach((item) => {
     assert.equal(formatSystemLabel(item), `${item.name} · ${item.systemCode}`);

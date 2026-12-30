@@ -156,6 +156,9 @@
     "valueText": "已滚动 {{current}}，可滚动 {{max}} 像素"
   },
   "sidebar": {
+    "previous": "上一页源系统",
+    "next": "下一页源系统",
+    "page": "{{page}} / {{pages}} · 共 {{total}} 个",
     "title": "源系统导航",
     "collapse": "收起源系统导航",
     "expand": "展开源系统导航",

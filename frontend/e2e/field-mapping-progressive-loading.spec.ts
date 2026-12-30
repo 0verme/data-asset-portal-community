@@ -109,16 +109,8 @@ async function installApiFixtures(
     }
     if (path === "/api/field-mappings/source-systems") {
       await route.fulfill({
-        json: [{
-          id: "1",
-          sourceSystemId: "1",
-          upstreamSystemId: "1",
-          name: "测试源系统",
-          systemName: "测试源系统",
-          systemCode: "SYS-1",
-          systemAbbr: "SYS-1",
-          count: 1,
-        }],
+        json: { items: [{ id: "1", sourceSystemId: "1", name: "测试源系统", systemCode: "SYS-1" }],
+          page: 1, pageSize: Number(url.searchParams.get("pageSize")), total: 1 },
       });
       return;
     }
@@ -262,17 +254,95 @@ async function countEffectiveHeaderColumns(table: Locator): Promise<number[]> {
 test("source options failure stays visible and can be retried independently", async ({ page }) => {
   await installApiFixtures(page);
   let attempts = 0;
-  await page.route("**/api/field-mappings/source-systems", async (route) => {
+  await page.route("**/api/field-mappings/source-systems*", async (route) => {
     attempts += 1;
     await route.fulfill(attempts === 1
       ? { status: 503, json: { error: { message: "选项暂时不可用" } } }
-      : { json: { items: [] } });
+      : { json: { items: [], page: 1, pageSize: 20, total: 0 } });
   });
   await page.goto("/field-mapping");
   await expect(page.getByText("源系统清单加载失败", { exact: true })).toBeVisible();
   await page.locator(".mapping-system-retry").click();
   await expect(page.getByText("源系统清单加载失败", { exact: true })).toHaveCount(0);
   expect(attempts).toBe(2);
+});
+
+test("mapping navigation keeps one global snapshot and the exact source across linked routes", async ({ page }) => {
+  const wide = "9007199254740993";
+  const readiness = {
+    moduleId: "mapping", status: "ready", numerator: 1, denominator: 16, percentage: 6.2, excludedDisabledCount: 0,
+  };
+  const requests = await installApiFixtures(page, {
+    onTables: async route => {
+      const data = { items: [{ ...tableRow("TARGET"), sourceSystemId: wide, upstreamSystemId: wide }],
+        total: 1, page: 1, pageSize: 50 };
+      await route.fulfill({ contentType: "application/json", body: JSON.stringify(data).replaceAll('"' + wide + '"', wide) });
+    },
+    onStats: async (route, url) => {
+      const global = url.searchParams.get("includeReadiness") === "1";
+      const data = global ? { ...statsPayload(16), mappedFieldCount: 1, unmappedFieldCount: 15, coverage: 6 } : statsPayload(1);
+      await route.fulfill({ json: global ? { data, readiness } : { data } });
+    },
+  });
+  let standalone = 0;
+  await page.route("**/api/portal/readiness*", async route => {
+    standalone++;
+    await route.fulfill({ json: { data: readiness } });
+  });
+  const sources: URL[] = [];
+  await page.route("**/api/field-mappings/source-systems*", async route => {
+    sources.push(new URL(route.request().url()));
+    await route.fulfill({ contentType: "application/json", body:
+      '{"items":[{"id":0,"sourceSystemId":0,"name":"Zero","systemCode":"Z"},' +
+      '{"id":9007199254740993,"sourceSystemId":9007199254740993,"name":"Wide","systemCode":"W"}],' +
+      '"total":2,"page":1,"pageSize":20}' });
+  });
+  await page.goto("/field-mapping");
+  const status = page.locator('.module-readiness[data-module="mapping"] [role="status"]');
+  await expect(status).toContainText("1 / 16");
+  await expect(status).toContainText("6.2%");
+  await page.getByRole("button", { name: "查看字段映射", exact: true }).first().click();
+  await expect(page.getByRole("button", { name: "Wide · W" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByText("FIELD_ON_DEMAND", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Zero · Z" }).click();
+  await expect(page).toHaveURL(/sourceSystemId=0/);
+  await expect.poll(() => requests.fields.at(-1)?.searchParams.get("sourceSystemId")).toBe("0");
+  await expect(page.getByText("FIELD_ON_DEMAND", { exact: true })).toBeVisible();
+  await expect(status).toContainText("1 / 16");
+  expect(requests.stats.map(url => url.searchParams.get("includeReadiness"))).toEqual(["1", null, null]);
+  expect(requests.fields.map(url => [url.searchParams.get("sourceSystemId"), url.searchParams.get("tablePk")]))
+    .toEqual([[wide, "pk-TARGET"], ["0", null]]);
+  expect(requests.fields[1]?.searchParams.get("srcTable")).toBe("TARGET");
+  expect(sources.map(url => url.searchParams.get("view"))).toEqual(["options"]);
+  expect(standalone).toBe(0);
+});
+
+test("mapping navigation leaves server order intact and sorts only the current page locally", async ({ page }) => {
+  const requests = await installApiFixtures(page, {
+    onFields: async (route, url) => {
+      const page = Number(url.searchParams.get("page"));
+      const items = ["Z", "a"].map((srcComment, index) => ({
+        ...fieldRow, fieldPk: page * 10 + index, srcComment, srcField: "ROW_" + page + "_" + index,
+        loadMode: index === 0 ? "incr" : "full",
+      }));
+      await route.fulfill({ json: { page, pageSize: 50, total: 52, items } });
+    },
+  });
+  await page.goto("/field-mapping?tab=field");
+  const table = page.locator("#field-mapping-results-table");
+  await table.getByRole("columnheader", { name: /字段注释/ }).click();
+  await expect.poll(() => requests.fields.at(-1)?.searchParams.get("sortKey")).toBe("srcComment");
+  await page.getByRole("button", { name: "下一页", exact: true }).click();
+  const top = table.locator("tbody tr").first();
+  await expect(top).toContainText("ROW_2_0");
+  const previous = requests.fields.length;
+  const mode = table.getByRole("columnheader", { name: /入仓方式/ });
+  await mode.click();
+  await expect(top).toContainText("ROW_2_1");
+  await mode.click();
+  await expect(top).toContainText("ROW_2_0");
+  expect(requests.fields).toHaveLength(previous);
+  expect(requests.fields.at(-1)?.searchParams.get("page")).toBe("2");
 });
 
 test("default table results render independently of slow stats and field details are on demand", async ({ page }) => {

@@ -48,7 +48,7 @@ function moduleReadinessRefreshKey(
       // Global readiness changes on writes, independently of the selected page.
       return `dwm:${context.asset.readinessRevision}`;
     case "mapping":
-      return `mapping:${context.mappingRoute.sourceSystemId}:${context.mappingRoute.tablePk}`;
+      return "mapping";
     case "root":
       return `root:${context.root.rootGlobalTotal}:${context.root.roots.length}:${context.root.rootLoading}:${context.root.rootError}`;
     case "indicator":
@@ -78,6 +78,8 @@ function useWorkspaceModuleReadiness(
   const readinessModule: ReadinessWorkspaceModuleInput = isUpstream || module === "governanceTodos" ? "system" : module;
   const canonicalId = normalizeReadinessModuleId(readinessModule);
   const remoteMode = isRemoteReadinessMode();
+  const shared = module === "mapping" && context.catalogDataAccessReady ? context.mappingReadiness : null;
+  const useSummary = shared !== null && !(shared?.status === "unavailable" && retry > 0);
   const refreshKey = isUpstream ? "upstream" : moduleReadinessRefreshKey(readinessModule, context);
   const [remoteState, setRemoteState] = useState<{
     moduleId: string;
@@ -85,7 +87,7 @@ function useWorkspaceModuleReadiness(
   } | null>(null);
 
   useEffect(() => {
-    if (isUpstream || canonicalId === "system" || !remoteMode) {
+    if (isUpstream || canonicalId === "system" || !remoteMode || useSummary) {
       return undefined;
     }
     if (!context.catalogDataAccessReady) {
@@ -132,6 +134,7 @@ function useWorkspaceModuleReadiness(
     context.catalogDataAccessReady,
     isUpstream,
     refreshKey,
+    useSummary,
     remoteMode,
     retry,
   ]);
@@ -145,6 +148,7 @@ function useWorkspaceModuleReadiness(
     }
     return getMockModuleReadiness(canonicalId);
   }
+  if (useSummary) return shared ?? getModuleReadinessSkeleton(canonicalId, { status: "loading" });
   if (remoteState?.moduleId === canonicalId) {
     return remoteState.result;
   }

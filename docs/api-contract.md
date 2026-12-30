@@ -662,7 +662,7 @@ Base Path: `/api/field-mappings`
 
 ### 3.2 接口
 
-`GET /api/field-mappings/source-systems` 的选项至少返回 `id`、`sourceSystemId`、`name`、`systemCode` 和 `count`。`id` / `sourceSystemId` 只供程序使用，常规 UI 不展示数据库主键；显示标签为 `name · systemCode`。
+源系统名称和简称用于显示，`id` 和 `sourceSystemId` 只供程序定位。常规界面显示 `name · systemCode`。
 
 - `GET /api/field-mappings/source-systems`
 - `GET /api/field-mappings/stats`
@@ -672,6 +672,21 @@ Base Path: `/api/field-mappings`
 - `POST /api/field-mappings/import`（需要 `field_mapping:write`）
 
 ### 3.3 查询参数
+
+#### 源系统导航
+
+`GET /api/field-mappings/source-systems` 保留原有无参契约。它按上游和关联的数据源分组，返回全部分组以及每组的字段数 `count`。同一个上游可以出现在多个分组中。需要完整分组计数的调用方仍可使用该形式。
+
+侧栏使用 `GET /api/field-mappings/source-systems?view=options&page=1&pageSize=20`。存在未删除的映射表且该表有未删除明细的上游系统各占一项。已删除的上游不参与，停用但保留映射的上游仍可浏览。按名称、简称、上游主键依次排序。
+
+- 返回 `items`、`page`、`pageSize` 和匹配的上游总数 `total`。页码从 1 开始，默认每页 50 项，最多 200 项。越界时保留精确总数，返回空数组。
+- 每项只含 `id`、`sourceSystemId`、`name` 和 `systemCode`。两个编号均为上游主键。该视图省略 `count` 和 `dataSourceId`。
+- `keyword` 在当前访问者可见的名称和简称上做不区分大小写的子串匹配。两段各去掉首尾空白，之间以一个空格连接。`%` 和 `_` 按字面匹配。可使用下述三个上游标识参数之一精确定位。
+- 切换侧栏来源会清除链接中的表主键，保留筛选表单里已应用的表名等条件。新旧版本分批部署时先升级服务端，回退时先回退前端。
+
+#### 列表和统计
+
+`GET /api/field-mappings/stats` 默认保持原有的 `data` 响应。指定 `includeReadiness=1` 且没有非空的业务筛选值时，额外返回顶层 `readiness`，与 `GET /api/portal/readiness?module=mapping` 的 `data` 口径一致。它用同一次查询的已映射字段数和字段总数计算，保留一位小数。原 `data.coverage` 仍取整数百分比。带筛选的统计只描述当前结果，侧栏在本次访问中独立显示全局覆盖率。
 
 下列参数由 `stats`、`fields`、`tables` 共用：
 
@@ -702,6 +717,8 @@ Base Path: `/api/field-mappings`
 - `sortDirection`：`asc` / `desc`
 
 字段列表的精确总数和本页明细来自同一条 SQL。默认按上游系统名称、简称、系统主键和来源表名排序。同一系统下来源表名相同时，先按字段顺序和来源字段名排列，再按目标表名、目标字段名、`tablePk` 和 `fieldPk` 排列。因此不同映射表的字段可能交错出现在同一页。指定有效的排序字段时先按该列排序，同值再按默认顺序排列。文本列中的空值、空串和仅含普通空格的值排在其他值之后。未知排序字段沿用默认顺序。
+
+侧栏翻页与主列表翻页相互独立。远程字段视图的目标层、入仓方式只在当前页排序，保留原有全局顺序和页码，CSV 使用全局顺序。表视图的列排序只调整当前页，导出沿用下述表视图导出契约。
 
 ### 3.4 字段分页返回
 

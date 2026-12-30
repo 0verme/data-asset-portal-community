@@ -429,6 +429,22 @@ function AppSession({ authSession, branding, showFooterExternalLinks, publicCata
   const incomplete = listRoute?.readiness === "incomplete";
   const activeCatalogModule = catalogDataAccessReady && !editorAccessDenied && (!incomplete || auth.user) ? module : null;
 
+  const mappingOwner = activeCatalogModule === "mapping" ? portalOwner : null;
+  const [mappingSummary, setMappingSummary] = useState<{
+    owner: string; result: AppModuleContext["mappingReadiness"];
+  } | null>(null);
+  useEffect(() => {
+    if (!mappingOwner) setMappingSummary(null);
+  }, [mappingOwner]);
+  const reportMappingReadiness = React.useCallback<AppModuleContext["reportMappingReadiness"]>((result) => {
+    if (!mappingOwner) return;
+    setMappingSummary(current => {
+      // A filtered page doesn't invalidate the global figure for this visit.
+      if (!result && current?.owner === mappingOwner) return current;
+      return { owner: mappingOwner, result };
+    });
+  }, [mappingOwner]);
+
   const asset = useAssetModule({
     active: activeCatalogModule === "dwm",
     viewerKey: navigationAuthKey,
@@ -676,6 +692,8 @@ function AppSession({ authSession, branding, showFooterExternalLinks, publicCata
     backToUpstreamList,
     businessAccessReady,
     askHistoryOwner: portalOwner,
+    mappingReadiness: mappingSummary?.owner === mappingOwner ? mappingSummary?.result : undefined,
+    reportMappingReadiness,
     catalogAccessDisabled,
     catalogDataAccessReady,
     catalogExportEnabled: publicCatalogConfig.exportEnabled,
@@ -758,7 +776,7 @@ function AppSession({ authSession, branding, showFooterExternalLinks, publicCata
     visibleModuleKeys,
   };
   const moduleContent = <ModuleContent module={module} context={moduleContext} />;
-  const moduleSidebar = module === "portal" || module === "notFound" || editorAccessDenied ? null : <ModuleSidebar module={module} context={moduleContext} />;
+  const moduleSidebar = module === "portal" || module === "notFound" || editorAccessDenied ? null : <ModuleSidebar key={module === "mapping" ? mappingOwner : null} module={module} context={moduleContext} />;
 
   const footer = (
     <footer className="app-footer-shell" role="contentinfo">

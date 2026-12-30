@@ -82,7 +82,16 @@ async function installRemoteFixtures(
           json: { error: { message: "测试源系统清单故障" } },
         });
       } else {
-        await requestRoute.fulfill({ json: { items: sourceSystems } });
+        const params = requestUrl.searchParams;
+        const page = Number(params.get("page"));
+        const pageSize = Number(params.get("pageSize"));
+        const keyword = (params.get("keyword") || "").toLowerCase();
+        const id = params.get("sourceSystemId");
+        const matches = sourceSystems.filter(row =>
+          (!id || id === row.sourceSystemId) && (row.name + " " + row.systemCode).toLowerCase().includes(keyword));
+        await requestRoute.fulfill({ json: {
+          items: matches.slice((page - 1) * pageSize, page * pageSize), page, pageSize, total: matches.length,
+        } });
       }
       return;
     }
@@ -167,7 +176,7 @@ async function expectQuery(
   return match;
 }
 
-test("source-system navigator searches locally and filters table/field queries, pagination, and CSV", async ({ page }, testInfo: TestInfo) => {
+test("source-system navigator searches on the server and filters table/field queries, pagination, and CSV", async ({ page }, testInfo: TestInfo) => {
   test.skip(!remoteFixturesEnabled, "This interaction test uses isolated remote API fixtures.");
   const requests = createRequestLog();
   await installRemoteFixtures(page, requests);
@@ -182,6 +191,10 @@ test("source-system navigator searches locally and filters table/field queries, 
   expect(initialTableRequest.searchParams.get("page")).toBe("1");
 
   const systemList = page.getByRole("navigation", { name: "源系统列表" });
+  await expect(systemList.locator(".mapping-system-code")).toHaveCount(20);
+  expect(requests.sourceSystems).toHaveLength(1);
+  expect(requests.sourceSystems[0]?.searchParams.get("view")).toBe("options");
+  expect(requests.sourceSystems[0]?.searchParams.get("pageSize")).toBe("20");
   const listMetrics = await systemList.evaluate((element) => ({
     clientHeight: element.clientHeight,
     scrollHeight: element.scrollHeight,
@@ -200,11 +213,16 @@ test("source-system navigator searches locally and filters table/field queries, 
 
   const tableRequestCount = requests.tables.length;
   const fieldRequestCount = requests.fields.length;
+  await page.getByRole("button", { name: "下一页源系统" }).click();
+  await expect(systemList.locator(".mapping-system-code")).toHaveCount(16);
+  expect(requests.sourceSystems.at(-1)?.searchParams.get("page")).toBe("2");
   await search.fill(longSystemName.slice(0, 10));
   await expect(page.locator(".mapping-system-list .mapping-system-item")).toHaveCount(2);
   await expect(page.getByRole("button", { name: longSystemLabel, exact: true })).toBeVisible();
   await search.fill(longSystemCode);
   await expect(page.getByRole("button", { name: longSystemLabel, exact: true })).toBeVisible();
+  expect(requests.sourceSystems.at(-1)?.searchParams.get("keyword")).toBe(longSystemCode);
+  expect(requests.sourceSystems.at(-1)?.searchParams.get("page")).toBe("1");
   expect(requests.tables).toHaveLength(tableRequestCount);
   expect(requests.fields).toHaveLength(fieldRequestCount);
 
@@ -375,7 +393,7 @@ test("disabled anonymous catalog defers source-system loading until login", asyn
     if (path === "/api/field-mappings/source-systems") {
       sourceSystemAccessStates.push(authenticated);
       return authenticated
-        ? route.fulfill({ json: { items: [sourceSystem] } })
+        ? route.fulfill({ json: { items: [sourceSystem], page: 1, pageSize: 20, total: 1 } })
         : route.fulfill({ status: 403, json: { error: { message: "catalog access disabled" } } });
     }
     if (path === "/api/field-mappings/stats") {

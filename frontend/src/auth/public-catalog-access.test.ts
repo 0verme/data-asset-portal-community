@@ -7,12 +7,13 @@ const src = fileURLToPath(new URL("..", import.meta.url));
 const read = (relativePath: string) => readFile(`${src}/${relativePath}`, "utf8");
 
 test("remote auth bootstrap treats /auth/me 401 as anonymous public-catalog access", async () => {
-  const [app, search, moduleContent, moduleSidebar, mappingSidebar] = await Promise.all([
+  const [app, search, moduleContent, moduleSidebar, mappingSidebar, pagedOptions] = await Promise.all([
     read("App.tsx"),
     read("components/SearchPortalPage.tsx"),
     read("components/app/ModuleContent.tsx"),
     read("components/app/ModuleSidebar.tsx"),
     read("components/sidebar/MappingSidebar.tsx"),
+    read("hooks/usePagedOptions.ts"),
   ]);
 
   assert.match(app, /businessAccessReady = \(!isDbAuthMode\(\) \|\| authReady\) && publicCatalogConfigReady/);
@@ -22,8 +23,11 @@ test("remote auth bootstrap treats /auth/me 401 as anonymous public-catalog acce
   assert.match(app, /loadMenus\(navigationAuthKey\)/);
   assert.match(app, /catalogDataAccessReady = businessAccessReady && !catalogAccessDisabled/);
   assert.match(moduleSidebar, /catalogAccessReady=\{catalogDataAccessReady\}/);
-  assert.match(mappingSidebar, /if \(!catalogAccessReady\)\s*\{\s*setSourceSystems\(\[\]\)/);
-  assert.match(mappingSidebar, /\[catalogAccessReady, retryVersion\]/);
+  assert.match(mappingSidebar, /usePagedOptions\(\{\s*active: catalogAccessReady,/);
+  assert.match(pagedOptions, /if \(!active\)\s*\{\s*setResponse\(null\)/);
+  assert.match(pagedOptions, /const ready = active &&/);
+  assert.match(pagedOptions, /controller\.abort\(\)/);
+  assert.match(pagedOptions, /retry: \(\) => setRetry/);
   assert.match(search, /publicAccessReady = true/);
   assert.doesNotMatch(search, /请先登录后搜索/);
   assert.doesNotMatch(moduleContent, /AuthenticatedBusinessPrompt/);

@@ -62,12 +62,6 @@ export function compareValues(left: unknown, right: unknown): number {
 
 export { downloadCsvContent, downloadCsvRows as downloadCsv } from "../../utils/csv.ts";
 
-function normalizeValue(value: unknown): string {
-  return String(value || "")
-    .trim()
-    .toLowerCase();
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
@@ -85,8 +79,8 @@ export function getSourceSystemId(system: unknown): string | number | "" {
 
 export function getRouteSourceSystemId(
   route: FieldMappingRoute | null | undefined,
-): string | number | "" {
-  return route?.sourceSystemId || route?.upstreamSystemId || "";
+): string {
+  return String(route?.sourceSystemId ?? "").trim() || String(route?.upstreamSystemId ?? "").trim();
 }
 
 export function formatSystemLabel(system: unknown, code?: unknown): string {
@@ -101,17 +95,6 @@ export function formatSystemLabel(system: unknown, code?: unknown): string {
   return name || systemCode;
 }
 
-export function resolveSourceSystemLabel(
-  route: FieldMappingRoute | null | undefined,
-  sourceSystems: readonly unknown[],
-): string {
-  const sourceSystemId = normalizeValue(getRouteSourceSystemId(route));
-  const sourceSystemMatch = sourceSystems.find(
-    (item) => normalizeValue(getSourceSystemId(item)) === sourceSystemId,
-  );
-  return sourceSystemMatch ? formatSystemLabel(sourceSystemMatch) : "";
-}
-
 export function buildLinkedFilters(
   route: FieldMappingRoute | null | undefined,
   _sourceSystemLabel?: string,
@@ -119,7 +102,7 @@ export function buildLinkedFilters(
   return {
     ...DEFAULT_FILTERS,
     sourceSystemId: getRouteSourceSystemId(route),
-    tablePk: route?.tablePk || "",
+    tablePk: route?.tablePk ?? "",
     srcTable: route?.sourceTable || "",
     targetTable: route?.dwfTable || "",
   };
@@ -147,7 +130,7 @@ export function buildFieldMappingRequestFilters(
     ...rest,
     sourceSystemId: routeOwnsSourceSystem
       ? getRouteSourceSystemId(route)
-      : rest.sourceSystemId || "",
+      : rest.sourceSystemId ?? "",
   };
 }
 
@@ -155,7 +138,7 @@ export function isLinkedRoute(
   route: FieldMappingRoute | null | undefined,
 ): boolean {
   return Boolean(
-    getRouteSourceSystemId(route) || route?.sourceTable || route?.dwfTable || route?.tablePk,
+    getRouteSourceSystemId(route) || route?.sourceTable || route?.dwfTable || String(route?.tablePk ?? ""),
   );
 }
 

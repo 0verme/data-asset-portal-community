@@ -1,6 +1,7 @@
 // Copyright 2025 Jearhe
 // Licensed under the Apache License, Version 2.0.
 
+import type { CatalogId } from "../utils/catalogId.ts";
 import { UPSTREAM_DB_TYPE_VALUES } from "./commonCodes.ts";
 
 // Keep the fixture-facing name for existing consumers while sourcing values
@@ -14,7 +15,7 @@ export interface UnloadInterval {
 }
 
 export interface MockUpstreamSystem {
-  upstreamSystemId: number;
+  upstreamSystemId: CatalogId;
   id: string;
   abbr: string;
   name: string;

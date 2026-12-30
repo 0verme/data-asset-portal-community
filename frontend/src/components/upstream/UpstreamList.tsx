@@ -171,7 +171,7 @@ export function UpstreamList({
                     key: "view-tables",
                     label: t("list.tables"),
                     icon: "link",
-                    onClick: () => onViewTables?.({ sourceSystemId: String(item.upstreamSystemId || ""), tab: "table" }),
+                    onClick: () => onViewTables?.({ sourceSystemId: String(item.upstreamSystemId ?? ""), tab: "table" }),
                   },
                 ]}
                 toggle={canEdit ? {
@@ -237,7 +237,7 @@ export function UpstreamList({
                             key: "view-tables",
                             label: t("list.tables"),
                             icon: "link",
-                            onClick: () => onViewTables?.({ sourceSystemId: String(item.upstreamSystemId || ""), tab: "table" }),
+                            onClick: () => onViewTables?.({ sourceSystemId: String(item.upstreamSystemId ?? ""), tab: "table" }),
                           },
                         ]}
                         toggle={canEdit ? {

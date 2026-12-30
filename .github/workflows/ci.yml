@@ -1097,7 +1097,7 @@ jobs:
         env:
           DAP_KUMO_TEST_OUTPUT: ${{ runner.temp }}/api-asset-validation-playwright
           VITE_API_MODE: remote
-        run: npm run test:browser -- --grep "API asset validation|Remote data trust|strict collection response|indicator path malformed envelope|source options failure|field-mapping column contract|field mapping preserves applied filters|registered reference retains|report-options-authority"
+        run: npm run test:browser -- --grep "API asset validation|Remote data trust|strict collection response|indicator path malformed envelope|source options failure|source-system navigator|disabled anonymous catalog defers source-system|mapping navigation|field-mapping column contract|field mapping preserves applied filters|registered reference retains|report-options-authority"
 
       - name: Indicator and report database pagination browser regression (Chromium and WebKit)
         if: matrix.lane == 'f'
