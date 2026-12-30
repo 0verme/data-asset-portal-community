@@ -61,6 +61,11 @@ def connect(config: dict):
     connection.create_function("dap_indicator_dimension", 1, normalize_dimension_code, deterministic=True)
     connection.create_function("dap_field_type", 1, normalize_data_type, deterministic=True)
     connection.create_function("dap_field_lower", 1, str.lower, deterministic=True)
+    connection.create_function(
+        "dap_mapping_fold", 1,
+        lambda value: str(value).strip().casefold() if value is not None else None,
+        deterministic=True,
+    )
     connection.create_function("dap_internal_label", 1, _internal_label, deterministic=True)
     connection.create_function("dap_reference_label", 2, redact_reference_text, deterministic=True)
     connection.execute("PRAGMA foreign_keys = ON")

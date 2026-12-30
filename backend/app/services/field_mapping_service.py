@@ -40,11 +40,13 @@ from ..contracts.field_mapping import (  # pyright: ignore[reportMissingImports]
     FieldMappingImportResponse,
     FieldMappingImportSummary,
 )
+from ..db.code_ownership import ExactCode, HeaderCode
 from ..db.facade import (
     active_transaction_connection,
     database_transaction,
     resolve_db_profile_name,
 )
+from ..db.mapping_identity import import_system_lock_probe, mapping_name_matches
 from ..db.service import CoreAccess
 from ..db.tables import data_source, mapping_field, mapping_table, upstream_system
 from ..settings import get_page_size_limits
@@ -111,6 +113,7 @@ class FieldMappingImportItemError(ValueError):
 _ENABLED_DATA_SOURCE_STATUSES = frozenset(
     {"Y", "YES", "TRUE", "1", "ACTIVE", "ENABLED"}
 )
+_IMPORT_BATCH_SIZE = 100
 _TABLE_COMPARE_KEYS = (
     "upstream_system_id",
     "data_source_id",
@@ -229,12 +232,8 @@ class FieldMappingService(AuditActorMixin):
             "target_table_name",
             "source_field_name",
             "target_field_name",
+            "target_layer_code",
         }:
-            return (
-                str(left or "").strip().casefold()
-                == str(right or "").strip().casefold()
-            )
-        if key in {"target_layer_code", "load_mode"}:
             return (
                 str(left or "").strip().casefold()
                 == str(right or "").strip().casefold()
@@ -254,14 +253,13 @@ class FieldMappingService(AuditActorMixin):
     def _provided(model: Any, field_name: str) -> bool:
         return field_name in getattr(model, "model_fields_set", set())
 
-    def _load_import_data_source(self, data_source_id: int) -> dict[str, Any]:
-        rows = self._fetch_rows(
-            select(
-                data_source.c.source_id,
-                data_source.c.status_code,
-                data_source.c.is_deleted,
-            ).where(data_source.c.source_id == data_source_id)
-        )
+    def _load_import_data_source(self, data_source_id: int, *, for_update: bool) -> None:
+        statement = select(
+            data_source.c.source_id,
+            data_source.c.status_code,
+            data_source.c.is_deleted,
+        ).where(data_source.c.source_id == data_source_id)
+        rows = self._fetch_rows(self._db.for_update(statement) if for_update else statement)
         if not rows:
             raise FieldMappingImportItemError(
                 "DATA_SOURCE_NOT_FOUND", "数据源不存在或已删除"
@@ -273,62 +271,95 @@ class FieldMappingService(AuditActorMixin):
             raise FieldMappingImportItemError(
                 "DATA_SOURCE_NOT_AVAILABLE", "数据源不存在或未启用"
             )
-        return row
+
+    @staticmethod
+    def _eligible_systems(data_source_id: int):
+        c = upstream_system.c
+        # Two eligible rows prove ambiguity. Apply the same spelling and
+        # whitespace rules as the explicit-ID path before limiting.
+        return (
+            select(c.system_pk, c.data_source_id, c.is_deleted, c.status_code)
+            .where(
+                c.data_source_id == data_source_id,
+                ExactCode(HeaderCode(c.is_deleted)) == "N",
+                ExactCode(HeaderCode(c.status_code)).in_(sorted(_ENABLED_DATA_SOURCE_STATUSES)),
+            )
+            .order_by(c.system_pk)
+            .limit(2)
+        )
+
+    def _import_owner_hint(self, item: FieldMappingImportItemRequest) -> int | None:
+        if item.source_system_id is not None or item.data_source_id is None:
+            return None
+        statement = import_system_lock_probe(
+            self._db.provider(), self._eligible_systems(item.data_source_id)
+        )
+        if statement is None:
+            return None
+        rows = self._fetch_rows(statement)
+        if not rows:
+            self._load_import_data_source(item.data_source_id, for_update=False)
+            raise FieldMappingImportItemError(
+                "UPSTREAM_SYSTEM_NOT_AVAILABLE", "上游系统不存在或未启用"
+            )
+        return int(rows[0]["system_pk"])
 
     def _load_import_source_system(
-        self, item: FieldMappingImportItemRequest
-    ) -> tuple[dict[str, Any], int, int | None]:
+        self, item: FieldMappingImportItemRequest, *, for_update: bool, owner_hint: int | None
+    ) -> tuple[int, int | None]:
         requested_source_system_id = item.source_system_id
         requested_data_source_id = item.data_source_id
-        if requested_data_source_id is not None:
-            self._load_import_data_source(requested_data_source_id)
-
-        if requested_source_system_id is not None:
-            rows = self._fetch_rows(
-                select(upstream_system).where(
-                    upstream_system.c.system_pk == requested_source_system_id
-                )
+        lock_id = requested_source_system_id if owner_hint is None else owner_hint
+        if lock_id is not None:
+            c = upstream_system.c
+            statement = select(c.system_pk, c.data_source_id, c.is_deleted, c.status_code).where(
+                c.system_pk == lock_id
             )
-            if not rows:
-                raise FieldMappingImportItemError(
-                    "UPSTREAM_SYSTEM_NOT_FOUND", "上游系统不存在或已删除"
-                )
         elif requested_data_source_id is not None:
-            rows = self._fetch_rows(
-                select(upstream_system).where(
-                    upstream_system.c.data_source_id == requested_data_source_id
-                )
-            )
+            statement = self._eligible_systems(requested_data_source_id)
         else:
             raise FieldMappingImportItemError(
                 "UPSTREAM_SYSTEM_NOT_FOUND", "必须提供有效的上游系统标识"
             )
 
-        active_rows = [
-            row
-            for row in rows
-            if self._is_active(row.get("is_deleted"))
-            and self._is_enabled_status(row.get("status_code"))
-        ]
-        if requested_source_system_id is None and len(active_rows) > 1:
+        # Lock one candidate before its data source, in upstream edit order.
+        # MySQL uses a primary-key probe to avoid a secondary-index lock first.
+        if for_update and requested_source_system_id is None:
+            statement = statement.with_only_columns(upstream_system.c.system_pk).limit(1)
+        rows = self._fetch_rows(self._db.for_update(statement) if for_update else statement)
+        if requested_data_source_id is not None:
+            self._load_import_data_source(requested_data_source_id, for_update=for_update)
+            if for_update and requested_source_system_id is None:
+                # Waiting for the source lock can also expose a second owner
+                # under READ COMMITTED. Recheck without reversing lock order.
+                locked_id = rows[0]["system_pk"] if rows else None
+                rows = self._fetch_rows(self._eligible_systems(requested_data_source_id))
+                if len(rows) == 1 and rows[0]["system_pk"] != locked_id:
+                    rows = []
+        if requested_source_system_id is not None and not rows:
+            raise FieldMappingImportItemError(
+                "UPSTREAM_SYSTEM_NOT_FOUND", "上游系统不存在或已删除"
+            )
+        if len(rows) > 1:
             raise FieldMappingImportItemError(
                 "UPSTREAM_SYSTEM_AMBIGUOUS",
                 "数据源对应多个有效上游系统，请改用 sourceSystemId",
             )
-        if not active_rows:
+        if not rows or not self._is_active(rows[0]["is_deleted"]) or not self._is_enabled_status(
+            rows[0]["status_code"]
+        ):
             raise FieldMappingImportItemError(
                 "UPSTREAM_SYSTEM_NOT_AVAILABLE", "上游系统不存在或未启用"
             )
-        owner = active_rows[0]
-        resolved_source_system_id = self._safe_int(owner.get("system_pk"))
+        owner = rows[0]
+        resolved_source_system_id = self._safe_int(owner["system_pk"])
         if resolved_source_system_id <= 0:
             raise FieldMappingImportItemError(
                 "UPSTREAM_SYSTEM_NOT_FOUND", "上游系统主键无效"
             )
-
-        owner_data_source_id = (
-            self._safe_int(owner.get("data_source_id"), default=0) or None
-        )
+        owner_data_source_id = owner["data_source_id"]
+        if owner_data_source_id is not None:
+            owner_data_source_id = int(owner_data_source_id)
         if (
             requested_data_source_id is not None
             and owner_data_source_id != requested_data_source_id
@@ -337,8 +368,8 @@ class FieldMappingService(AuditActorMixin):
                 "IDENTITY_MISMATCH", "sourceSystemId 与 dataSourceId 不属于同一上游系统"
             )
         if owner_data_source_id is not None and requested_data_source_id is None:
-            self._load_import_data_source(owner_data_source_id)
-        return owner, resolved_source_system_id, owner_data_source_id
+            self._load_import_data_source(owner_data_source_id, for_update=for_update)
+        return resolved_source_system_id, owner_data_source_id
 
     @classmethod
     def _mapping_business_identity(
@@ -361,21 +392,6 @@ class FieldMappingService(AuditActorMixin):
             normalized(load_mode),
         )
 
-    def _load_mapping_candidates(
-        self, source_system_id: int, source_table: str
-    ) -> list[dict[str, Any]]:
-        return self._fetch_rows(
-            select(mapping_table)
-            .where(
-                and_(
-                    mapping_table.c.upstream_system_id == source_system_id,
-                    func.lower(mapping_table.c.source_table_name)
-                    == source_table.casefold(),
-                )
-            )
-            .order_by(mapping_table.c.table_pk.asc())
-        )
-
     @staticmethod
     def _raise_duplicate_mapping_identity(rows: list[dict[str, Any]]) -> None:
         table_pks = sorted(
@@ -387,6 +403,39 @@ class FieldMappingService(AuditActorMixin):
             f"table_pk={table_pks}",
         )
 
+    def _matching_import_tables(
+        self, values: dict[str, Any], *, excluding_table_pk: int | None = None
+    ) -> list[dict[str, Any]]:
+        def identity(row):
+            return self._mapping_business_identity(
+                row["upstream_system_id"],
+                row["source_table_name"],
+                row["target_layer_code"],
+                row["target_table_name"],
+                row["load_mode"],
+            )
+
+        wanted = identity(values)
+        owner, source, layer, target, mode = wanted
+        c = mapping_table.c
+        # Retired rows can be restored. Include them and preserve the complete
+        # conflict list, but never fetch descriptions for an exclusion check.
+        if excluding_table_pk is None:
+            statement = select(c.table_pk, c.is_deleted, *(c[key] for key in _TABLE_COMPARE_KEYS))
+        else:
+            statement = select(
+                c.table_pk, c.upstream_system_id, c.source_table_name,
+                c.target_layer_code, c.target_table_name, c.load_mode,
+            ).where(c.table_pk != excluding_table_pk)
+        rows = self._fetch_rows(statement.where(
+            c.upstream_system_id == owner,
+            mapping_name_matches(c.source_table_name, source),
+            mapping_name_matches(c.target_layer_code, layer, default="dwf"),
+            mapping_name_matches(c.target_table_name, target),
+            mapping_name_matches(c.load_mode, mode),
+        ))
+        return [row for row in rows if identity(row) == wanted]
+
     def _load_import_table(
         self,
         source_system_id: int,
@@ -397,77 +446,43 @@ class FieldMappingService(AuditActorMixin):
         load_mode: str | None,
         table_pk: int | None = None,
     ) -> dict[str, Any] | None:
-        rows = self._load_mapping_candidates(source_system_id, source_table)
         if table_pk is not None:
-            current = next(
-                (row for row in rows if self._safe_int(row.get("table_pk")) == table_pk),
-                None,
+            c = mapping_table.c
+            rows = self._fetch_rows(
+                select(c.table_pk, c.is_deleted, *(c[key] for key in _TABLE_COMPARE_KEYS))
+                .where(c.upstream_system_id == source_system_id, c.table_pk == table_pk)
             )
-            if current is None:
+            # The owner and primary key are exact. Check the name in Python so
+            # an accent-insensitive collation cannot grant access to a namesake.
+            if not rows or not self._same_value(
+                "source_table_name", rows[0]["source_table_name"], source_table
+            ):
                 raise FieldMappingImportItemError(
                     "TABLE_MAPPING_NOT_FOUND",
                     "tablePk 不属于指定的上游系统和源表映射",
                 )
-            return current
+            return rows[0]
 
-        requested_identity = self._mapping_business_identity(
-            source_system_id,
-            source_table,
-            target_layer,
-            target_table,
-            load_mode,
-        )
-        matches = [
-            row
-            for row in rows
-            if self._mapping_business_identity(
-                row.get("upstream_system_id"),
-                row.get("source_table_name"),
-                row.get("target_layer_code"),
-                row.get("target_table_name"),
-                row.get("load_mode"),
-            )
-            == requested_identity
-        ]
+        matches = self._matching_import_tables({
+            "upstream_system_id": source_system_id,
+            "source_table_name": source_table,
+            "target_layer_code": target_layer,
+            "target_table_name": target_table,
+            "load_mode": load_mode,
+        })
         if len(matches) > 1:
             self._raise_duplicate_mapping_identity(matches)
         return matches[0] if matches else None
-
-    def _assert_mapping_identity_available(
-        self, values: dict[str, Any], *, excluding_table_pk: int | None
-    ) -> None:
-        rows = self._load_mapping_candidates(
-            self._safe_int(values.get("upstream_system_id")),
-            str(values.get("source_table_name") or ""),
-        )
-        requested_identity = self._mapping_business_identity(
-            values.get("upstream_system_id"),
-            values.get("source_table_name"),
-            values.get("target_layer_code"),
-            values.get("target_table_name"),
-            values.get("load_mode"),
-        )
-        conflicts = [
-            row
-            for row in rows
-            if self._safe_int(row.get("table_pk")) != excluding_table_pk
-            and self._mapping_business_identity(
-                row.get("upstream_system_id"),
-                row.get("source_table_name"),
-                row.get("target_layer_code"),
-                row.get("target_table_name"),
-                row.get("load_mode"),
-            )
-            == requested_identity
-        ]
-        if conflicts:
-            self._raise_duplicate_mapping_identity(conflicts)
 
     def _load_import_fields(
         self, table_pk: int
     ) -> dict[tuple[str, str], dict[str, Any]]:
         rows = self._fetch_rows(
-            select(mapping_field)
+            select(
+                mapping_field.c.field_pk,
+                mapping_field.c.is_deleted,
+                *(mapping_field.c[key] for key in _FIELD_COMPARE_KEYS),
+            )
             .where(mapping_field.c.table_pk == table_pk)
             .order_by(mapping_field.c.field_pk.asc())
         )
@@ -562,15 +577,24 @@ class FieldMappingService(AuditActorMixin):
         )
 
     def _prepare_import_item(
-        self, index: int, item: FieldMappingImportItemRequest
+        self, index: int, item: FieldMappingImportItemRequest, *,
+        for_update: bool = False, owner_hint: int | None = None,
     ) -> dict[str, Any]:
-        _owner, source_system_id, data_source_id = self._load_import_source_system(item)
+        source_system_id, data_source_id = self._load_import_source_system(
+            item, for_update=for_update, owner_hint=owner_hint
+        )
         source_table = item.source_table.strip()
         provided = getattr(item, "model_fields_set", set())
-        requested_target_layer = item.target_layer.strip().upper()
+        # Preserve the identity of dotless i and other exceptional Unicode
+        # spellings. Case conversions may also expand beyond VARCHAR(32).
+        layer = item.target_layer.strip()
+        requested_target_layer = layer.upper()
+        if len(requested_target_layer) > 32 or requested_target_layer.casefold() != layer.casefold():
+            requested_target_layer = layer
         requested_target_table = self._optional_text(item.target_table)
         requested_load_mode = self._optional_text(item.load_mode)
-        requested_load_mode = requested_load_mode.casefold() if requested_load_mode else None
+        if requested_load_mode and len(folded := requested_load_mode.casefold()) <= 32:
+            requested_load_mode = folded
         current_table = self._load_import_table(
             source_system_id,
             source_table,
@@ -586,7 +610,7 @@ class FieldMappingService(AuditActorMixin):
         )
         field_actions: list[dict[str, Any]] = []
         final_fields = {
-            key: self._field_values_from_row(row)
+            key: row
             for key, row in current_fields.items()
             if self._is_active(row.get("is_deleted"))
         }
@@ -621,20 +645,19 @@ class FieldMappingService(AuditActorMixin):
         if current_table is None and "source_table_cn" not in provided:
             source_table_cn = source_table
         if current_table is None or "target_layer" in provided:
-            target_layer = item.target_layer.strip().upper()
+            target_layer = requested_target_layer
         else:
-            target_layer = (
-                str(current_table.get("target_layer_code") or "DWF").strip().upper()
-            )
+            target_layer = self._optional_text(current_table.get("target_layer_code")) or "DWF"
         if current_table is None or "target_table" in provided:
-            target_table = self._optional_text(item.target_table)
+            target_table = requested_target_table
         else:
             target_table = self._optional_text(current_table.get("target_table_name"))
         if current_table is None or "load_mode" in provided:
-            load_mode = self._optional_text(item.load_mode)
-            load_mode = load_mode.casefold() if load_mode else None
+            load_mode = requested_load_mode
         else:
-            load_mode = self._optional_text(current_table.get("load_mode"))
+            # Do not silently turn an unknown historical code into an active
+            # one when updating unrelated fields. Explicit values are canonical.
+            load_mode = current_table.get("load_mode")
         if current_table is None or "table_desc" in provided:
             table_desc = self._optional_text(item.table_desc)
         else:
@@ -657,14 +680,14 @@ class FieldMappingService(AuditActorMixin):
             ),
             "table_desc": table_desc,
         }
-        self._assert_mapping_identity_available(
-            table_values,
-            excluding_table_pk=(
-                self._safe_int(current_table.get("table_pk"))
-                if current_table is not None
-                else None
-            ),
-        )
+        # Without a primary key the complete identity has already been checked.
+        # With a key, merge omitted values before checking the other rows.
+        if item.table_pk is not None:
+            conflicts = self._matching_import_tables(
+                table_values, excluding_table_pk=item.table_pk
+            )
+            if conflicts:
+                self._raise_duplicate_mapping_identity(conflicts)
         table_changed = (
             current_table is None
             or not self._is_active(current_table.get("is_deleted"))
@@ -683,14 +706,16 @@ class FieldMappingService(AuditActorMixin):
         identity = {
             "sourceSystemId": source_system_id,
             "upstreamSystemId": source_system_id,
-            "dataSourceId": data_source_id,
+            # Historical non-positive links still need validation and storage.
+            # The optional public alias only accepts positive IDs.
+            "dataSourceId": data_source_id if data_source_id is not None and data_source_id > 0 else None,
             "sourceTable": table_values["source_table_name"],
             "targetLayer": table_values["target_layer_code"],
             "targetTable": table_values["target_table_name"],
             "loadMode": table_values["load_mode"],
         }
         before = None
-        if current_table is not None:
+        if for_update and current_table is not None and action == "updated":
             before = {
                 "table": {key: current_table.get(key) for key in _TABLE_COMPARE_KEYS},
                 "fields": [
@@ -699,14 +724,8 @@ class FieldMappingService(AuditActorMixin):
                     if self._is_active(row.get("is_deleted"))
                 ],
             }
-        after = {
-            "table": table_values,
-            "fields": list(final_fields.values()),
-        }
         return {
             "index": index,
-            "item": item,
-            "current_table": current_table,
             "table_values": table_values,
             "field_actions": field_actions,
             "table_pk": self._safe_int(current_table["table_pk"])
@@ -725,7 +744,6 @@ class FieldMappingService(AuditActorMixin):
                 field_action["action"] == "unchanged" for field_action in field_actions
             ),
             "before": before,
-            "after": after,
         }
 
     @staticmethod
@@ -776,51 +794,29 @@ class FieldMappingService(AuditActorMixin):
                 )
             )
 
-        create_actions = [
-            action
-            for action in prepared["field_actions"]
-            if action["action"] == "create"
-        ]
-        next_field_pk = (
-            self._db.next_pk(mapping_field, mapping_field.c.field_pk)
-            if create_actions
-            else None
-        )
-        create_offset = 0
-        for field_action in prepared["field_actions"]:
-            if field_action["action"] == "unchanged":
+        # Keep ID assignment in input order. All batches and the required
+        # audit belong to the same item transaction. Do not retry failed DML.
+        creates = []
+        updates = []
+        for action in prepared["field_actions"]:
+            if action["action"] == "unchanged":
                 continue
-            values = field_action["values"]
-            if field_action["action"] == "create":
-                if next_field_pk is None:
-                    raise RuntimeError(
-                        "field primary key allocation was not initialized"
-                    )
-                self._db.execute(
-                    insert(mapping_field).values(
-                        field_pk=next_field_pk + create_offset,
-                        table_pk=table_pk,
-                        **values,
-                        is_deleted="N",
-                        created_by=operator,
-                        created_at=func.current_timestamp(),
-                        updated_by=operator,
-                        updated_at=func.current_timestamp(),
-                    )
-                )
-                create_offset += 1
-                continue
-            current = field_action["current"]
-            self._db.execute(
-                update(mapping_field)
-                .where(mapping_field.c.field_pk == current["field_pk"])
-                .values(
-                    **values,
-                    is_deleted="N",
-                    updated_by=operator,
-                    updated_at=func.current_timestamp(),
-                )
-            )
+            values = {**action["values"], "is_deleted": "N", "updated_by": operator}
+            if action["action"] == "create":
+                creates.append({**values, "table_pk": table_pk, "created_by": operator})
+            else:
+                updates.append({**values, "field_pk": action["current"]["field_pk"]})
+
+        if creates:
+            # All four baselines supply CURRENT_TIMESTAMP on insertion.
+            start = self._db.next_pk(mapping_field, mapping_field.c.field_pk)
+            for field_pk, row in enumerate(creates, start):
+                row["field_pk"] = field_pk
+            for offset in range(0, len(creates), _IMPORT_BATCH_SIZE):
+                self._db.insert_rows(mapping_field, creates[offset:offset + _IMPORT_BATCH_SIZE])
+        for offset in range(0, len(updates), _IMPORT_BATCH_SIZE):
+            batch = updates[offset:offset + _IMPORT_BATCH_SIZE]
+            self._db.update_rows(mapping_field, batch, timestamp=mapping_field.c.updated_at)
 
     def _preview_import_item(
         self, index: int, item: FieldMappingImportItemRequest
@@ -832,8 +828,9 @@ class FieldMappingService(AuditActorMixin):
     def _import_one_item(
         self, index: int, item: FieldMappingImportItemRequest
     ) -> dict[str, Any]:
+        hint = self._import_owner_hint(item)
         with database_transaction():
-            prepared = self._prepare_import_item(index, item)
+            prepared = self._prepare_import_item(index, item, for_update=True, owner_hint=hint)
             result = self._import_item_result(prepared)
             if prepared["action"] == "unchanged":
                 return result

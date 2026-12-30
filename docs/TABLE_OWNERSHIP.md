@@ -47,7 +47,7 @@
 
 - `p_account_activity.user_id` 关联 `p_admin_user.id`。账号重命名保留收藏、最近访问与已读状态，删除账号时在同一事务中清理个人记录。资产通过类型和稳定主键定位，治理通知通过待办 ID 定位，读取时重新核对权限和当前对象，不复制资产标题、字段、待办正文或密码。表结构与升级说明见[账号活动与会话版本](../backend/schema/README.md#账号活动与会话版本)。
 - 治理待办使用 `todo_id` 关联资产和历史，两个子表都限制硬删除父记录。DWS 通过服务事务维持同一约束。关联表的 `asset_type` 与 `asset_pk` 共同定位数仓表、指标、报表或 API 的内部主键，跨类型关系由服务层校验。移除关联只把 `active` 设为 `N`，后续读取仍检查历史涉及的资产。负责人和操作人使用用户名，保留既有处理记录。
-- `p_field_mapping_table.upstream_system_id` 是字段映射的系统身份，逻辑关联 `p_upstream_system.system_pk`（RESTRICT）；`data_source_id` 仅保留为可空的 shared `p_data_source` 兼容关系，不能用于系统身份筛选。单条表映射由 `table_pk` 持久化定位，应用层业务身份为 `(upstream_system_id, source_table_name, target_layer_code, target_table_name, load_mode)`；对应索引不设 UNIQUE，避免 nullable 目标字段在不同数据库中的唯一语义差异，导入服务负责阻止完全相同身份冲突。
+- `p_field_mapping_table.upstream_system_id` 是字段映射的系统身份，逻辑关联 `p_upstream_system.system_pk`（RESTRICT）；`data_source_id` 仅保留为可空的 shared `p_data_source` 兼容关系，不能用于系统身份筛选。单条表映射由 `table_pk` 持久化定位，应用层业务身份为 `(upstream_system_id, source_table_name, target_layer_code, target_table_name, load_mode)`；对应索引不设 UNIQUE，避免 nullable 目标字段在不同数据库中的唯一语义差异，导入服务负责阻止完全相同身份冲突。导入和硬删除上游系统都先锁定相同的上游记录，再检查映射。按数据源解析的导入沿用相同锁序，先上游、后数据源。SQLite 在读取归属前预留写事务。导入预览不持有写锁。
 - `p_upstream_system.data_source_id` 逻辑关联 shared `p_data_source`（RESTRICT）；upstream 的连接信息仍是 deployment metadata，不代表实际连接已经可用。
 - 字段映射查询、统计、表/字段维度和导出链路统一按 `upstream_system_id` 关联；系统名称只用于阅读，`system_abbr` 作为用户侧消歧编码。
 - `p_push_system.master_system_id` 逻辑关联 `p_system`；`p_push_job` / `p_push_job_field` 保留 CASCADE 关系语义，hard-delete 服务在同一事务中显式按 child → parent 顺序删除。

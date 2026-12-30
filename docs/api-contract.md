@@ -754,7 +754,15 @@ Base Path: `/api/field-mappings`
 }
 ```
 
-表映射业务身份为 `sourceSystemId + sourceTable + targetLayer + targetTable + loadMode`，其中 `sourceSystemId` 对应 `p_upstream_system.system_pk`；同一上游系统和源表可以合法映射到多个目标表。`targetTable` 与 `loadMode` 保持可空，因此数据库使用普通查询索引，应用按完整五元组校验重复身份。`dataSourceId` 仅作为兼容输入，只有能唯一解析到一个有效上游系统时才接受。更新已有映射优先传 `tablePk` 精确定位实体；真实写入响应会返回生成/使用的 `tablePk`，`dryRun` 新建预览不生成主键。不传时由请求中的完整五元组定位，不能只按上游系统和源表取一条。允许空目标配置：省略/传空的目标字段按 NULL 参与业务身份；若要更新有目标值的映射，应提供完整身份或 `tablePk`。发现数据库中有多个完全相同身份时，导入返回 `DUPLICATE_MAPPING_IDENTITY`，不会任选其一。字段映射身份按所属表的 `sourceField + targetField` 解析。已有记录会返回 `created`、`updated` 或 `unchanged`，同一请求中的异常 item 返回 `failed`、`index`、`identity` 和错误码。请求遗漏的旧字段不会被删除；table 与 fields 在每个 item 的事务内一起提交。成功的真实 create/update 会清理映射统计缓存；`unchanged` 不写入伪修改审计。`dryRun: true` 只做校验和 action 预判，不写业务表、审计或缓存。
+表映射业务身份为 `sourceSystemId + sourceTable + targetLayer + targetTable + loadMode`。其中 `sourceSystemId` 对应 `p_upstream_system.system_pk`。同一上游系统和源表可以合法映射到多个目标表。`dataSourceId` 仅作为兼容输入，单独传入时必须能唯一解析到一个有效上游系统。同时提供两种编号时，两者必须指向同一归属。仅按数据源写入时先锁定候选上游，再锁定数据源并复核唯一归属。MySQL 在进入事务前按数据源预查候选主键，预查结果只用于定位锁。期间关联若已转到另一上游，则拒绝该项，请核对最新关系后重试。历史关联即使编号为零也要校验其可用性，响应中的可选 `dataSourceId` 只返回正数。
+
+- 更新已有映射优先传 `tablePk`。服务检查它所属的上游系统和源表，按已存值补足省略的目标和入仓方式，再排除自身检查冲突。省略 `loadMode` 会保留历史原文。省略 `targetLayer` 会保留已有层码的大小写，历史空白层按 `DWF` 返回并在更新时写回。显式传入时去除首尾空白并规范大小写，例如显式传入 `full` 可纠正历史值 `FULL` 或带尾空格的 `full`。
+- 不传 `tablePk` 时按完整五元组定位。比较名称和入仓方式时去除首尾空白并按 Unicode 大小写折叠，保留内部空格和重音差异。请求省略目标层时按 `DWF` 匹配，显式空白层不合法。显式层码转大写，入仓方式按大小写折叠保存。转换改变折叠后的身份或超过 32 个字符时保留去除首尾空白后的原文。`targetTable` 和 `loadMode` 可空，省略或空值按 NULL 参与业务身份。若要更新已有目标值，须提供完整身份或 `tablePk`。
+- 数据库使用普通查询索引，应用检查完整身份。软删除记录也参与查重。发现多条相同身份或更新后将与其他记录冲突时，该项返回 `DUPLICATE_MAPPING_IDENTITY` 和冲突表号。字段映射身份按所属表的 `sourceField + targetField` 解析，遗漏的旧字段继续保留。
+
+每个请求最多 500 项，每项 1 至 1,000 个字段。真实导入在每项事务中先锁定上游，再校验关联数据源，按所属表读取用于合并和审计的字段。新增和修改的字段分别按每批最多 100 行提交给驱动，表、字段和审计一起提交。某项失败会回滚整项，其余项继续处理。不同上游的并发写入仍可能遇到主键冲突，收到 `IMPORT_FAILED` 时请先核对该项和服务日志。
+
+成功项返回 `created`、`updated` 或 `unchanged` 及实际使用的 `tablePk`。失败项包含 `failed`、`index`、`identity` 和错误码。`unchanged` 不写修改审计。统计直接读取已提交的数据。`dryRun: true` 只做校验和 action 预判，既不锁定写入也不写业务表或审计，新建预览不生成主键。
 
 接口返回直接的导入响应：
 

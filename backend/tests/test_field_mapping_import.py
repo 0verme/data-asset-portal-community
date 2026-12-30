@@ -494,26 +494,117 @@ class FieldMappingImportServiceTests(unittest.TestCase):
     def test_failed_item_rolls_back_and_batch_continues(self):
         first = self._request().items[0]
         second = self._request(source_table="CUSTOMERS").items[0]
-        original_execute = self.service._db.execute
-        calls = 0
+        insert_rows = self.service._db.insert_rows
+        calls = []
 
-        def fail_on_first_field(statement):
-            nonlocal calls
-            calls += 1
-            if calls == 2:
-                raise RuntimeError("field write failed")
-            return original_execute(statement)
+        def fail_after_first_batch(table, rows):
+            written = insert_rows(table, rows)
+            calls.append(len(rows))
+            if len(calls) == 1:
+                raise RuntimeError("field write failed after insertion")
+            return written
 
-        with patch.object(self.service._db, "execute", side_effect=fail_on_first_field):
+        with patch.object(self.service._db, "insert_rows", side_effect=fail_after_first_batch):
             result = self.service.import_mappings(
                 FieldMappingImportRequest(items=[first, second])
             )
 
+        self.assertEqual([1, 1], calls)
         self.assertEqual("failed", result["items"][0]["action"])
         self.assertEqual("IMPORT_FAILED", result["items"][0]["error"]["code"])
         self.assertEqual("created", result["items"][1]["action"])
         self.assertEqual(1, self._count("p_field_mapping_table"))
         self.assertEqual(1, self._count("p_field_mapping_field"))
+
+    def test_import_preserves_omitted_legacy_mode_but_repairs_explicit_value(self):
+        original = self.service.import_mappings(self._request())
+        pk = original["items"][0]["identity"]["tablePk"]
+        for legacy in ("FULL", "full ", "\tincr"):
+            with self.subTest(legacy=legacy):
+                self.connection.execute(
+                    "UPDATE p_field_mapping_table SET load_mode=? WHERE table_pk=?", (legacy, pk)
+                )
+                self.connection.commit()
+                before = self._count("p_operation_log")
+                request = self._request(table_pk=pk).model_dump(by_alias=True, exclude_unset=True)
+                item = request["items"][0]
+                del item["loadMode"]
+                item["tableDesc"] = f"v{before}"
+                kept = self.service.import_mappings(request)
+                self.assertEqual("updated", kept["items"][0]["action"])
+                self.assertEqual(legacy, self.connection.execute(
+                    "SELECT load_mode FROM p_field_mapping_table WHERE table_pk=?", (pk,)
+                ).fetchone()[0])
+                self.assertEqual(0, self.service.get_stats()["configuredTableCount"])
+                item["loadMode"] = legacy
+                preview = self.service.import_mappings(dict(request, dryRun=True))
+                self.assertEqual("updated", preview["items"][0]["action"])
+                self.assertEqual("updated", self.service.import_mappings(request)["items"][0]["action"])
+                self.assertEqual("unchanged", self.service.import_mappings(request)["items"][0]["action"])
+                self.assertEqual(1, self.service.get_stats()["configuredTableCount"])
+                self.assertEqual(before + 2, self._count("p_operation_log"))
+
+    def test_linked_zero_source_is_validated_even_without_an_explicit_alias(self):
+        self.connection.execute(
+            "INSERT INTO p_data_source (source_id, source_code, source_name, source_type, status_code) "
+            "VALUES (0,'zero','zero','demo','disabled')"
+        )
+        self.connection.execute("UPDATE p_upstream_system SET data_source_id=0 WHERE system_pk=101")
+        self.connection.commit()
+        request = self._request(source_system_id=101)
+        denied = self.service.import_mappings(request)
+        self.assertEqual("DATA_SOURCE_NOT_AVAILABLE", denied["items"][0]["error"]["code"])
+        self.assertEqual(0, self._count("p_operation_log"))
+        self.connection.execute("UPDATE p_data_source SET status_code='enabled' WHERE source_id=0")
+        self.connection.commit()
+        created = self.service.import_mappings(request)
+        self.assertEqual("created", created["items"][0]["action"])
+        self.assertEqual(101, created["items"][0]["identity"]["sourceSystemId"])
+        self.assertNotIn("dataSourceId", created["items"][0]["identity"])
+        self.assertEqual((0,), self.connection.execute(
+            "SELECT data_source_id FROM p_field_mapping_table"
+        ).fetchone())
+
+    def test_mixed_batches_and_required_audit_are_atomic_per_item(self):
+        seed = [self._field(f"C{i}", order=i + 1) for i in range(101)]
+        self.service.import_mappings(self._request(fields=seed), actor="seed")
+        changed = [dict(row, sourceComment="new") for row in seed]
+        changed.insert(1, self._field("new1", order=200))
+        changed.append(self._field("new2", order=201))
+        request = self._request(fields=changed)
+        write = self.service._db.update_rows
+        batches = []
+
+        def fail_last(table, rows, **options):
+            batches.append(len(rows))
+            write(table, rows, **options)
+            if len(batches) == 2:
+                raise RuntimeError("rollback after last update")
+
+        for target, method, fault in (
+            (self.service._db, "update_rows", fail_last),
+            (self.service._operation_logs, "record_required_audit", RuntimeError("audit failed")),
+        ):
+            with patch.object(target, method, side_effect=fault):
+                result = self.service.import_mappings(request)
+            self.assertEqual("IMPORT_FAILED", result["items"][0]["error"]["code"])
+            self.assertEqual(1, self._count("p_operation_log"))
+            self.assertEqual(101, self._count("p_field_mapping_field"))
+            self.assertEqual((101, 101), self.connection.execute(
+                "SELECT field_total_count, mapped_field_count FROM p_field_mapping_table"
+            ).fetchone())
+            self.assertEqual(101, self.connection.execute(
+                "SELECT COUNT(*) FROM p_field_mapping_field WHERE updated_by='seed' AND source_field_comment='comment'"
+            ).fetchone()[0])
+        self.assertEqual([100, 1], batches)
+        result = self.service.import_mappings(request, actor="editor")["items"][0]
+        self.assertEqual((2, 101), (result["createdFieldCount"], result["updatedFieldCount"]))
+        self.assertEqual([("new1",), ("new2",)], self.connection.execute(
+            "SELECT source_field_name FROM p_field_mapping_field WHERE created_by='editor' ORDER BY field_pk"
+        ).fetchall())
+        self.assertEqual(101, self.connection.execute(
+            "SELECT COUNT(*) FROM p_field_mapping_field WHERE created_by='seed' AND updated_by='editor'"
+        ).fetchone()[0])
 
     def test_successful_import_writes_required_operation_audit(self):
         self.service.import_mappings(self._request())

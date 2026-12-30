@@ -215,6 +215,24 @@ def _gaussdb_path(connection):
         yield
 
 
+class JdbcParameterOrderTests(unittest.TestCase):
+    def test_positional_parameters_are_materialized_once_in_placeholder_order(self):
+        class Compiled:
+            positiontup = ("second", "first") * 300
+            reads = 0
+
+            @property
+            def params(self):
+                self.reads += 1
+                return {"first": "X", "second": "Y"}
+
+        compiled = Compiled()
+        with patch.object(core, "_compile_statement", return_value=("sql", compiled, "gaussdb")):
+            _, params, _ = core._compile_for_jdbc("profile", None)
+        self.assertEqual(("Y", "X") * 300, params)
+        self.assertEqual(1, compiled.reads)
+
+
 class JdbcBatchFastPathTests(unittest.TestCase):
     def setUp(self):
         self.cursor = _BatchCursor()
