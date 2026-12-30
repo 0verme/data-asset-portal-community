@@ -78,6 +78,57 @@ class MySQLIntegrationTests(unittest.TestCase):
         clear_engine_cache()
         self.environment.stop()
 
+    def test_catalog_capacity_preflights_every_table_and_resumes_partial_upgrades(self):
+        revision = import_module("backend.alembic.versions.0030_catalog_write_capacity")
+        suffix = uuid.uuid4().hex
+        report, metric, history = (f"{prefix}_{suffix}" for prefix in ("report", "metric", "history"))
+        targets = {
+            report: {"related_tables_json": False, "related_indicators_json": False},
+            metric: {"caliber_sql": True},
+            history: {"before_json": True, "after_json": True},
+        }
+        with get_engine(self.profile).begin() as db, patch.dict(revision.MYSQL_TARGETS, targets, clear=True):
+            execute = db.exec_driver_sql
+            definitions = {
+                report: "related_tables_json TEXT COLLATE utf8mb4_bin NOT NULL, related_indicators_json LONGTEXT NOT NULL",
+                metric: "caliber_sql MEDIUMTEXT",
+                history: "before_json TEXT, after_json VARCHAR(64)",
+            }
+            created = []
+            try:
+                for table, definition in definitions.items():
+                    execute(f"CREATE TABLE {table} ({definition}) DEFAULT CHARACTER SET utf8mb4")
+                    created.append(table)
+                execute(f"""INSERT INTO {report} VALUES ('["旧表"]', '[]')""")
+                execute(f"INSERT INTO {metric} VALUES ('原口径')")
+                execute(f"INSERT INTO {history} VALUES (NULL, '旧快照')")
+                with Operations.context(MigrationContext.configure(db)):
+                    for invalid in ("VARCHAR(64)", "TEXT NOT NULL", "TEXT COMMENT 'preserve'"):
+                        execute(f"ALTER TABLE {history} MODIFY after_json {invalid}")
+                        with self.subTest(invalid=invalid), self.assertRaisesRegex(RuntimeError, "after_json"):
+                            revision.upgrade()
+                        self.assertEqual("text", execute(f"SHOW COLUMNS FROM {report}").first()[1])
+                        self.assertEqual("mediumtext", execute(f"SHOW COLUMNS FROM {metric}").first()[1])
+                    execute(f"ALTER TABLE {history} MODIFY after_json TEXT")
+                    revision.upgrade()
+                    revision.upgrade()
+                self.assertEqual(('["旧表"]', "[]"), tuple(execute(f"SELECT * FROM {report}").one()))
+                self.assertEqual("原口径", execute(f"SELECT * FROM {metric}").scalar_one())
+                self.assertEqual((None, "旧快照"), tuple(execute(f"SELECT * FROM {history}").one()))
+                self.assertIn("utf8mb4_bin", execute(f"SHOW CREATE TABLE {report}").one()[1])
+                for table, columns in targets.items():
+                    actual = {r[0]: (r[1], r[2]) for r in execute(f"SHOW COLUMNS FROM {table}")}
+                    self.assertEqual({
+                        name: ("longtext", "YES" if nullable else "NO")
+                        for name, nullable in columns.items()
+                    }, actual)
+                    for name in columns:
+                        execute(f"UPDATE {table} SET {name} = REPEAT('🌾', 20000)")
+                        self.assertEqual(80000, execute(f"SELECT OCTET_LENGTH({name}) FROM {table}").scalar_one())
+            finally:
+                for table in reversed(created):
+                    execute(f"DROP TABLE {table}")
+
     def test_push_audit_upgrade_checks_both_tables_preserves_values_and_resumes(self):
         revision = import_module("backend.alembic.versions.0029_push_audit_capacity")
         suffix = uuid.uuid4().hex

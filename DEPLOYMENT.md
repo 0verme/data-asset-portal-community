@@ -363,6 +363,8 @@ python -m unittest backend.tests.test_hybrid_cross_repo
 
 升级到 `0029_push_audit_capacity` 前，先用与原库版本匹配的 CLI 核验。旧 MySQL 未登记库先用原包执行 `baseline --dry-run`、确认匹配后登记，再用新包升级。新版 `verify` 会对照新版基线，迁移前报告的旧列容量差异须逐项核实。按[下游审计容量](backend/schema/README.md#下游审计容量)在恢复副本确认历史值、日志表重建空间、锁等待和包大小。MySQL 在维护窗口扩宽三列，重复执行迁移和核验后先发后端再发前端。验证只改系统名称时作业不变，旧整批保存仍保留全部作业、字段及审计。回退依次还原前端、后端，保留扩宽列与迁移记录。
 
+升级到 `0030_catalog_write_capacity` 前，按[报表引用和指标写入容量](backend/schema/README.md#报表引用和指标写入容量)检查 MySQL 8 三张表和 PostgreSQL 早期增量建成的报表引用列。在恢复副本上验证数据、剩余空间和锁等待。升级后重复执行迁移与核验，抽查变更前后快照和操作日志。回退应用时保留宽列与账本。
+
 ### 5.1 Fresh database
 
 `schema_migrate.py apply` 按对应 profile 初始化 Schema，执行该方言的增量路径至当前 head，再初始化平台 RBAC 与默认菜单。生产 PostgreSQL 示例：

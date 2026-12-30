@@ -2216,6 +2216,33 @@ class PushAuditCapacity(DwsRevisionAdapter):
             raise DwsMigrationError(self.revision, observed=result.summary, reason="manual audit column repair required")
 
 
+class CatalogWriteCapacity(DwsRevisionAdapter):
+    revision = "0030_catalog_write_capacity"
+
+    def inspect(self, ctx: DwsRevisionContext) -> RevisionInspection:
+        for name, columns, nullable, default in (
+            ("p_report_asset", ("related_tables_json", "related_indicators_json"), False, "[]"),
+            ("p_indicator_item", ("caliber_sql",), True, None),
+            ("p_indicator_change_log", ("before_json", "after_json"), True, None),
+        ):
+            table = ctx.table(name)
+            for column in columns:
+                spec = table.columns.get(column) if table else None
+                if (
+                    not spec or _canonical_column_type(spec.type_name) != "TEXT"
+                    or spec.nullable != nullable or spec.default != default
+                ):
+                    return RevisionInspection(
+                        self.revision, RevisionState.CONFLICT, f"incompatible catalog column {name}.{column}",
+                    )
+        return RevisionInspection(self.revision, RevisionState.APPLIED, "catalog columns already use TEXT")
+
+    def apply(self, ctx: DwsRevisionContext) -> None:
+        result = self.inspect(ctx)
+        if result.state is RevisionState.CONFLICT:
+            raise DwsMigrationError(self.revision, observed=result.summary, reason="manual catalog column repair required")
+
+
 class PortalExamples(SearchHotKeywords):
     revision = "0022_portal_examples"
     seed_plan = staticmethod(plan_example_upgrade)
@@ -2258,6 +2285,7 @@ ADAPTERS: tuple[DwsRevisionAdapter, ...] = (
     GovernanceTodos(),
     IndicatorSourceFieldLookup(),
     PushAuditCapacity(),
+    CatalogWriteCapacity(),
 )
 
 _ADAPTERS_BY_REVISION: dict[str, DwsRevisionAdapter] = {

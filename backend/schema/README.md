@@ -70,6 +70,22 @@ DWS logical relationship inventory 由测试层的显式 contract 守护：逐�
 - 升级前在恢复副本验证数据和备份。MySQL 会隐式提交 DDL，变更可能重建大日志表并等待锁，须预留磁盘和维护窗口。先检查两表三列，再按表合并修改，保留字符集与排序规则。接受无默认值、注释和额外属性的可空 `TEXT`、`MEDIUMTEXT`、`LONGTEXT`。遇到缺列或不兼容定义会停止，人工核实差异后重试。兼容的部分完成状态只扩宽剩余各列。
 - SQLite、PostgreSQL 无物理变更。DWS 通过 [JDBC 适配器](../alembic/DWS_MIGRATION_COMPATIBILITY.md#0029_push_audit_capacity)核验原有可空 `TEXT`。执行 `apply`、`verify`，再重复执行，核对原有内容与新增多字节快照。回退应用保留扩宽列和迁移记录，禁止直接缩列导致审计丢失。如必须恢复数据库，用已验证的备份并先处理期间新增的审计记录。
 
+### 报表引用和指标写入容量
+
+`0030_catalog_write_capacity` 接在 `0029_push_audit_capacity` 之后。报表保存完整的表和指标引用，指标保存计算口径以及变更前后的来源快照。按字符校验通过的内容在多字节编码下可能超过旧列的字节上限。升级不改变接口校验、权限或审计范围。
+
+| 数据库 | 预期结构和处理 |
+| --- | --- |
+| MySQL 8 | 将 `p_report_asset.related_tables_json`、`related_indicators_json` 扩为非空 `LONGTEXT`，将 `p_indicator_item.caliber_sql`、`p_indicator_change_log.before_json`、`after_json` 扩为可空 `LONGTEXT`。沿用各列字符集和排序规则。 |
+| PostgreSQL | 新装和常规基线已是 `TEXT`。只有早期增量 `0003` 建表产生的两列报表引用需要从 `VARCHAR(4000)` 扩为 `TEXT`。保留 `NOT NULL` 和空数组默认值。主键序列和编号生成方式不变。 |
+| SQLite | 沿用 `TEXT`，无需物理变更。 |
+| GaussDB/DWS | [适配器](../alembic/DWS_MIGRATION_COMPATIBILITY.md#0030_catalog_write_capacity)核对五列的类型、可空性和默认值。 |
+
+1. 备份并在恢复副本核对 `status`、`plan` 和物理结构。先用原版本核验已登记库，另查历史增量生成的非预期差异，例如主键的序列默认值。区分上述两处旧列宽与其他偏差，逐项核实后再部署。不要为消除核验差异直接删除序列、改写账本或强行登记。
+2. 预留维护窗口、锁等待时间和重建大表的空间。MySQL 会隐式提交 DDL，执行前会检查三表所有目标列，按表合并修改。如列缺失，或类型、可空性、默认值、注释或额外属性与预期不符，先处理冲突。兼容的 `TEXT`、`MEDIUMTEXT`、`LONGTEXT` 可以混用，重试将跳过已完成列。PostgreSQL 只转换匹配历史定义的列，使用显式非默认排序规则或自定义域的旧列需单独核实。
+3. 执行 `apply`、`verify` 并重复执行。逐项比较迁移前后的报告、指标和历史记录，在副本上验证大批量引用和多字节口径的新增、编辑与审计。MySQL 传输仍受 `max_allowed_packet` 及部署请求大小约束。
+4. 回退应用时保留扩宽的列及迁移记录，用新版 CLI 核验。旧版应用可能无法处理已超出原有容量的记录。如需整库回退，先核对备份后新增数据并演练恢复。禁止直接缩窄或截断内容。
+
 ### GaussDB(DWS) 8.1.3 fresh-baseline compatibility
 
 当前明确的 DWS fresh-install DDL compatibility 目标为 GaussDB(DWS) 8.1.3，不代表对所有 GaussDB/DWS 8.x 版本作兼容保证。维护者提供的修复前真实 preflight 为 61 条语句中 56 PASS / 5 FAIL；本次针对全部五个实测失败点修复。相关 physical DDL decisions：当次基线中的 42 张表显式声明 `DISTRIBUTE BY REPLICATION/HASH`；不创建 physical `FOREIGN KEY`；不使用 8.1.3 不支持的 `CREATE INDEX IF NOT EXISTS`；`p_operation_log.id` 使用 `BIGSERIAL PRIMARY KEY`，逻辑 schema parser 将其视为 `BIGINT PRIMARY KEY` 并在 DWS reflection 中规范化 sequence-generated default。修复后的完整 DWS preflight 仍需在真实目标环境由维护者执行确认。
