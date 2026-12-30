@@ -248,6 +248,32 @@ test("asset detail tabs preserve URL state across reload and browser history", a
   await expect(page).toHaveURL(/[?&]tab=ddl(?:&|$)/);
 });
 
+for (const mode of ["new", "edit"] as const) {
+  test("warehouse query changes keep the " + mode + " draft and clear expansion", async ({ page }) => {
+    await setMockAuth(page, "admin");
+    const path = mode === "new" ? ASSET_PATH + "/new" : ASSET_PATH + "/" + EXISTING_ASSET + "/edit";
+    await page.goto(path + "?q=用户&keywordMode=expanded");
+    const name = page.getByLabel("表名（英文）");
+    const draft = "dwm_unsaved_changes";
+    await name.fill(draft);
+    await page.locator("#global-search .clear").click();
+    await expect.poll(() => new URL(page.url()).searchParams.has("q")).toBe(false);
+    expect(new URL(page.url()).pathname).toBe(path);
+    expect(new URL(page.url()).searchParams.has("keywordMode")).toBe(false);
+    await expect(name).toHaveValue(draft);
+
+    await page.locator("#global-search input").fill("会员");
+    await expect.poll(() => new URL(page.url()).searchParams.get("q")).toBe("会员");
+    expect(new URL(page.url()).pathname).toBe(path);
+    await expect(name).toHaveValue(draft);
+    await page.locator(".form-action-bar").getByRole("button", { name: "取消" }).click();
+    const dialog = page.getByRole("alertdialog");
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: "继续编辑" }).click();
+    await expect(name).toHaveValue(draft);
+  });
+}
+
 test("admin can edit details and choose to keep or discard dirty changes", async ({ page }, testInfo: TestInfo) => {
   await openAssetDetail(page, "admin");
   await page.getByRole("button", { name: "编辑表" }).click();

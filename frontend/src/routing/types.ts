@@ -49,6 +49,7 @@ interface ReadinessRoute extends Route {
 }
 
 export interface AssetRoute extends ReadinessRoute {
+  keywordMode?: "expanded";
   page: string;
   table: string | null;
   /** Canonical asset identity carried in the URL as ``?assetId=``. */

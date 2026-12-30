@@ -15,6 +15,7 @@
 
 import { API_MODE } from "../config/apiMode.ts";
 import { requestRemote } from './http.ts';
+import { expandMockQuery } from './mockSearchExpansion.ts';
 import { positiveCatalogId, type CatalogId } from '../utils/catalogId.ts';
 import { LONG_REQUEST_TIMEOUT } from '../config/request.ts';
 import { getMenus } from './menus.ts';
@@ -685,47 +686,6 @@ async function mockSearch(keyword: string, scope: string, limit: number): Promis
 
   const enabledMenuCodes = await getEnabledMenuCodes();
   return buildMockSearchResult(keyword, scope, limit, enabledMenuCodes);
-}
-
-const MOCK_SEARCH_SYNONYM_GROUPS: ReadonlyArray<{ kind: 'synonym' | 'alias'; terms: readonly string[] }> = [
-  { kind: 'synonym', terms: ['用户', '会员', '客户', '顾客', 'member', 'customer', 'user'] },
-  { kind: 'alias', terms: ['gmv', '销售额', '销售总额', '成交额', 'gross_sales_amount', 'sales_amount'] },
-  { kind: 'alias', terms: ['aov', '客单价', '平均客单价', 'avg_order_amount'] },
-  { kind: 'alias', terms: ['cvr', '转化率', '活动转化率', 'conversion_rate'] },
-  { kind: 'alias', terms: ['sku', 'spu', '商品', '货品', 'product'] },
-  { kind: 'synonym', terms: ['库存', '存货', '可售库存', 'stock', 'inventory'] },
-  { kind: 'synonym', terms: ['订单', '交易单', 'order', 'trade'] },
-  { kind: 'synonym', terms: ['门店', '店铺', '商铺', 'store', 'pos'] },
-  { kind: 'synonym', terms: ['履约', '物流', '配送', '包裹', 'fulfillment', 'delivery', 'package'] },
-  { kind: 'synonym', terms: ['售后', '退货', '退款', 'return', 'refund', 'service'] },
-  { kind: 'synonym', terms: ['营销', '活动', '促销', '优惠券', 'marketing', 'campaign'] },
-];
-
-function expandMockQuery(raw: string): { kind: 'synonym' | 'alias'; label: string; terms: string[] } | null {
-  const lowered = toSearchString(raw);
-  if (!lowered) return null;
-  let kind: 'synonym' | 'alias' | null = null;
-  const seen = new Set<string>([lowered]);
-  const terms: string[] = [];
-  for (const group of MOCK_SEARCH_SYNONYM_GROUPS) {
-    if (!group.terms.some((term) => term.toLowerCase() === lowered)) continue;
-    if (!kind) kind = group.kind;
-    for (const term of group.terms) {
-      const key = term.toLowerCase();
-      if (seen.has(key)) continue;
-      seen.add(key);
-      terms.push(term);
-      if (terms.length >= 6) break;
-    }
-    if (terms.length >= 6) break;
-  }
-  if (!terms.length) return null;
-  const resolvedKind = kind || 'synonym';
-  return {
-    kind: resolvedKind,
-    label: resolvedKind === 'alias' ? '别名扩展' : '同义词扩展',
-    terms,
-  };
 }
 
 /**

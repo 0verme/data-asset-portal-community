@@ -100,7 +100,10 @@ Set `PUBLIC_CATALOG_PROFILE` to `internal` (default), `strict`, or `disabled`.
 - `strict` hides connection locator metadata and person identity from display
   *and* from anonymous search: a hidden field is excluded from `/api/search`,
   `/api/upstreams/systems?keyword=`, and `matchedFields`, so it cannot be used
-  as a search side channel.
+  as a search side channel. The [warehouse list](../api-contract.md#23-查询参数)
+  applies this rule to literal and expanded keywords. Explicit filters on
+  hidden owner or schema values match no assets. Sorting by a hidden column
+  uses the default layer, table name and asset ID order.
 - `disabled` returns `401` for anonymous business reads (including anonymous
   search) and returns no anonymous menus.
 

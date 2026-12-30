@@ -132,6 +132,35 @@ test("asset filter, list/card/group modes, URL state, and browser history remain
   await expect(page.getByRole("row", { name: /dwm_trade_order_item_di/ })).toBeVisible();
 });
 
+test("expanded asset history restores the unfiltered list after a layer change", async ({ page }) => {
+  await setMockAuth(page, "readonly");
+  await page.goto("/data-warehouse?q=用户&keywordMode=expanded");
+  const rows = page.locator(".asset-page table.dt tbody tr");
+  await expect(rows.first()).toBeVisible();
+  const allLayers = page.locator("#mobile-sidebar").getByRole("button", { name: /全部层级/ });
+  await expect(allLayers).toHaveAttribute("aria-pressed", "true");
+  await rows.first().click();
+  await expect(page.locator(".dh-en")).toBeVisible();
+  await page.getByRole("button", { name: "返回数据仓库列表" }).first().click();
+  await expect(rows.first()).toBeVisible();
+  await page.locator("#mobile-sidebar").getByRole("button", { name: /DWM 中间层/ }).first().click();
+  await expect(page).toHaveURL(/layer=DWM/);
+  await expect(allLayers).toHaveAttribute("aria-pressed", "false");
+  await page.goBack();
+  await expect(page.locator(".dh-en")).toBeVisible();
+  await page.goBack();
+  await expect(rows.first()).toBeVisible();
+  await expect(allLayers).toHaveAttribute("aria-pressed", "true");
+  await expect(page).toHaveURL(/keywordMode=expanded/);
+  await expect(page).not.toHaveURL(/layer=/);
+  await page.goForward();
+  await expect(page.locator(".dh-en")).toBeVisible();
+  await page.goForward();
+  await expect(page).toHaveURL(/layer=DWM/);
+  await expect(page).toHaveURL(/keywordMode=expanded/);
+  await expect(allLayers).toHaveAttribute("aria-pressed", "false");
+});
+
 test("asset list remains readable at desktop and mobile widths and preserves the theme on reload", async ({ page }, testInfo) => {
   await openAssetList(page, "readonly");
   for (const width of [960, 768, 480, 390]) {

@@ -193,6 +193,23 @@ test("search result navigation opens the existing asset module without changing 
   await expect(page.locator(".asset-page")).toContainText(ASSET_NAME);
 });
 
+test("expanded asset search can open the list from an item without a canonical ID", async ({ page }) => {
+  await openPortal(page);
+  const search = page.getByRole("textbox", { name: "搜索数据资产" });
+  await search.fill("用户");
+  await search.press("Enter");
+  await page.locator(".sp-hit").first().click();
+
+  await expect(page).toHaveURL(/\/data-warehouse\?/);
+  await expect(page.locator(".asset-page table.dt tbody tr").first()).toBeVisible();
+  const params = new URL(page.url()).searchParams;
+  expect(params.get("q")).toBe("用户");
+  expect(params.get("keywordMode")).toBe("expanded");
+  await page.locator("#global-search input").fill("会员");
+  await expect.poll(() => new URL(page.url()).searchParams.get("q")).toBe("会员");
+  expect(new URL(page.url()).searchParams.has("keywordMode")).toBe(false);
+});
+
 test("search result rows remain within desktop-to-phone viewport bounds", async ({ page }, testInfo: TestInfo) => {
   await openPortal(page);
   const search = page.getByRole("textbox", { name: "搜索数据资产" });

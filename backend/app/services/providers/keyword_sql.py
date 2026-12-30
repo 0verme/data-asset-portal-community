@@ -8,6 +8,9 @@ from __future__ import annotations
 
 import json
 
+from sqlalchemy import bindparam, literal_column
+from sqlalchemy.dialects import mysql, postgresql, sqlite
+
 from ...db.catalog_labels import TrimCatalogLabel
 from ...security.public_field_policy import public_field_class_visible
 
@@ -23,6 +26,8 @@ class KeywordSQL:
     def __init__(self, entity, profile, escape, dialect):
         self.dialect = dialect
         self.entity = entity
+        self.profile = profile
+        self.projections = {}
         self.columns = _visible_matchers(entity, profile)
         self.child = entity.get("field_match")
         self.fields = _visible_matchers(self.child, profile) if self.child else []
@@ -33,6 +38,36 @@ class KeywordSQL:
                 self.parent_key = key
         self.escape = escape
         self.params = []
+        self.mask_patterns = None
+
+    def _projected_match(self, column, patterns):
+        # Compile the same predicate as the list, once per registered
+        # expression and pattern shape. Keep the driver's qmark order,
+        # including any policy constants introduced by the SQL compiler.
+        expr = column["expr"]
+        escapes = tuple(
+            self.escape if term is None or self.escape in term or "\\" in term else None
+            for term in patterns
+        )
+        key = expr, escapes, tuple(term is None for term in patterns)
+        if key not in self.projections:
+            provider = {"mysql": mysql, "sqlite": sqlite}.get(self.dialect, postgresql)
+            terms = [
+                (literal_column("chosen.term") if term is None else bindparam(f"word_{i}"), escapes[i])
+                for i, term in enumerate(patterns)
+            ]
+            predicate = self.entity["match_predicate"](
+                literal_column(expr), self.profile, terms, self.dialect,
+            )
+            compiled = predicate.compile(
+                dialect=provider.dialect(paramstyle="qmark"),
+                compile_kwargs={"catalog_patterns": self.mask_patterns},
+            )
+            self.projections[key] = (compiled.string, compiled.params, compiled.positiontup)
+        sql, values, order = self.projections[key]
+        args = {**values, **{f"word_{i}": term for i, term in enumerate(patterns)}}
+        self.params.extend(args[k] for k in order)
+        return sql
 
     def _text(self, column):
         # A registered expression can be numeric. MySQL supports CHAR here,
@@ -41,6 +76,8 @@ class KeywordSQL:
         return f"CAST({column['expr']} AS {target})"
 
     def _match(self, column, pattern):
+        if self.entity.get("match_predicate"):
+            return self._projected_match(column, [pattern])
         value = f"LOWER(COALESCE({self._text(column)}, ''))"
         if pattern is None:
             # The page's (key, pattern) pairs are bound in VALUES.
@@ -49,9 +86,14 @@ class KeywordSQL:
         self.params.extend((pattern, self.escape))
         return f"{value} LIKE ? ESCAPE ?"
 
+    def _any_match(self, column, patterns):
+        if self.entity.get("match_predicate"):
+            return self._projected_match(column, patterns)
+        return " OR ".join(self._match(column, pattern) for pattern in patterns)
+
     def _field_conditions(self, patterns):
         return " OR ".join(
-            self._match(column, pattern) for column in self.fields for pattern in patterns
+            self._any_match(column, patterns) for column in self.fields
         )
 
     def _exists(self, patterns):
@@ -64,7 +106,7 @@ class KeywordSQL:
 
     def _where(self, patterns, *, expanded=False):
         conditions = [
-            self._match(column, pattern) for column in self.columns for pattern in patterns
+            self._any_match(column, patterns) for column in self.columns
         ]
         if self.fields:
             if expanded and self.parent_key:
@@ -125,8 +167,18 @@ class KeywordSQL:
         self.params.append(limit)
         return sql, self.params
 
+    def _with_masks(self, source):
+        if not self.mask_patterns:
+            return source
+        # One constant row per scope keeps bindings small without a
+        # multiply-referenced CTE, which serializes the PG field scan.
+        target = "CHAR" if self.dialect == "mysql" else "TEXT"
+        masks = ", ".join(f"CAST(? AS {target}) AS rx{i}" for i in self.mask_patterns.values())
+        self.params.extend(self.mask_patterns)
+        return f"{source} CROSS JOIN (SELECT {masks}) catalog_masks"
+
     def _expanded_source(self, patterns):
-        source = self.entity["from"]
+        source = self._with_masks(self.entity["from"])
         if not self.parent_key:
             return source
         spec = self.child
@@ -137,12 +189,16 @@ class KeywordSQL:
         )
         return (
             f"{source} LEFT JOIN (SELECT {key} AS parent_key, {flags} "
-            f"FROM {spec['table']} WHERE {spec['active_where']} "
+            f"FROM {self._with_masks(spec['table'])} WHERE {spec['active_where']} "
             f"AND ({self._field_conditions(patterns)}) "
             f"GROUP BY {key}) evidence ON evidence.parent_key = {self.parent_key}"
         )
 
     def expanded_page(self, patterns, limit):
+        # Collect policy regexes while compiling the projected column hits.
+        # Each scope binds them in its FROM clause before any filters.
+        if self.parent_key and self.dialect != "sqlite" and self.entity.get("match_predicate"):
+            self.mask_patterns = {}
         # Aggregate all term flags in one pass over the active children.
         # Each matching parent occurs once, regardless of term overlap.
         hits = [

@@ -53,6 +53,101 @@ async function routePortal(page: Page) {
   });
 }
 
+test("expanded asset search opens one paged request and editing restores literal matching", async ({ page }) => {
+  await routePortal(page);
+  const requests: Array<{ keyword: string | null; mode: string | null; page: string | null }> = [];
+  await page.route(/\/api\/search\?/, (route) => route.fulfill({ json: {
+    query: "客户", scope: "asset", total: 2, expandedFrom: "客户", expandedTerms: ["member"],
+    groups: [{
+      type: "asset", label: "主题表", module: "dwm", count: 2, hasMore: true,
+      items: [{
+        id: "member_1", assetId: 1, title: "member_1", subtitle: "会员", meta: "DWM",
+        module: "dwm", type: "asset", category: "asset", ref: "member_1", matchedFields: [],
+      }],
+    }],
+  } }));
+  await page.route(/\/api\/assets\/tables\?/, (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    const keyword = params.get("keyword");
+    const mode = params.get("keywordMode");
+    requests.push({ keyword, mode, page: params.get("page") });
+    const names = mode === "expanded" ? ["member_1", "member_2"] : keyword === "member" ? ["member_exact"] : [];
+    const items = names.map((name, i) => ({ name, assetId: i + 1, layer: "DWM", fieldCount: 2, fields: [] }));
+    return route.fulfill({ json: { items, total: items.length, page: 1, pageSize: Number(params.get("pageSize")) } });
+  });
+
+  await page.goto("/?q=客户&scope=asset");
+  await page.locator(".sp-group-more").click();
+  const list = page.locator(".asset-page");
+  await expect(list).toContainText("member_2");
+  await expect(page).toHaveURL(/keywordMode=expanded/);
+  await page.reload();
+  await expect(list).toContainText("member_2");
+
+  const input = page.locator("#global-search input");
+  await input.fill("member");
+  await expect(list).toContainText("member_exact");
+  await input.fill("客户");
+  await expect.poll(() => requests.at(-1)?.keyword).toBe("客户");
+  await expect(list).not.toContainText("member_exact");
+  await expect(page).not.toHaveURL(/keywordMode/);
+  expect(requests).toEqual([
+    { keyword: "客户", mode: "expanded", page: "1" },
+    { keyword: "客户", mode: "expanded", page: "1" },
+    { keyword: "member", mode: null, page: "1" },
+    { keyword: "客户", mode: null, page: "1" },
+  ]);
+});
+
+for (const entry of ["legacy ID", "normalized group", "direct detail"] as const) {
+  test("expanded asset search keeps the server query for a " + entry, async ({ page }) => {
+    const group = entry === "normalized group";
+    const detail = entry === "direct detail";
+    const pages: URL[] = [];
+    page.on("request", (request) => {
+      const url = new URL(request.url());
+      if (url.pathname === "/api/assets/tables") pages.push(url);
+    });
+    await routePortal(page);
+    await page.route(/\/api\/search\?/, (route) => route.fulfill({ json: {
+      query: "客户", scope: "asset", total: group ? 2 : 1, expandedFrom: "客户", expandedTerms: ["member"],
+      groups: [{
+        type: "asset", label: "主题表", module: "dwm", count: group ? 2 : 1, hasMore: group,
+        items: [{
+          id: "member", assetId: detail || group ? 1 : 0, title: "member", subtitle: "会员", meta: "DWM",
+          module: "dwm", type: "asset", category: "asset", ref: "member", matchedFields: [],
+        }],
+      }],
+    } }));
+    await page.route(/\/api\/assets\/tables\?/, (route) => {
+      const size = Number(new URL(route.request().url()).searchParams.get("pageSize"));
+      const names = group ? ["member", "member_2"] : ["member"];
+      const items = names.map((name, i) => ({ assetId: i + 1, name, layer: "DWM", fieldCount: 0, fields: [] }));
+      return route.fulfill({ json: { items, total: items.length, page: 1, pageSize: size } });
+    });
+    if (detail) {
+      await page.route("**/api/assets/1", (route) => route.fulfill({ json: {
+        data: { assetId: 1, name: "member", layer: "DWM", fields: [] },
+      } }));
+    }
+    await page.goto(group ? "/?q=%C2%85客户&scope=asset" : "/?q=客户&scope=asset");
+    const request = page.waitForRequest(/\/api\/assets\/tables\?/);
+    await page.locator(group ? ".sp-group-more" : ".sp-hit").click();
+    if (detail) {
+      await expect(page.locator(".asset-detail-page .dh-en")).toHaveText("member");
+      await expect(page).toHaveURL(/\/data-warehouse\/member\?.*assetId=1/);
+      expect(pages).toHaveLength(0);
+      await page.getByRole("button", { name: "返回数据仓库列表" }).first().click();
+    }
+    const params = new URL((await request).url()).searchParams;
+    expect(params.get("keyword")).toBe("客户");
+    expect(params.get("keywordMode")).toBe("expanded");
+    await expect(page).toHaveURL(/\/data-warehouse\?.*keywordMode=expanded/);
+    await expect(page.locator(".asset-list-detail-trigger").filter({ hasText: /^member$/ })).toBeVisible();
+    expect(pages).toHaveLength(1);
+  });
+}
+
 const appearances = [
   { name: "light", theme: "light", accent: { kind: "preset", preset: "purple" }, density: "comfortable", language: "zh-CN" },
   { name: "dark", theme: "dark", accent: { kind: "preset", preset: "purple" }, density: "comfortable", language: "zh-CN" },

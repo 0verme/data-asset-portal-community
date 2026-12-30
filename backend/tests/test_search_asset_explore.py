@@ -12,6 +12,7 @@ import os
 import sqlite3
 import tempfile
 import unittest
+from collections import Counter
 from pathlib import Path
 from unittest.mock import patch
 
@@ -23,6 +24,7 @@ from backend.app.services.asset_field_match import (
 )
 from backend.app.services.assets_service import AssetsService
 from backend.app.services.providers import list_search_entities
+from backend.app.services.providers.keyword_sql import KeywordSQL
 from backend.app.services.search_provider import KeywordSearchProvider
 from demo.seed_sqlite import seed
 
@@ -333,6 +335,21 @@ class AssetExploreSearchTestCase(unittest.TestCase):
 
 class AssetFieldMatchContractTestCase(unittest.TestCase):
     """Both asset read entries must share the same field-match declaration."""
+
+    def test_expanded_asset_query_binds_long_policy_values_once_per_scope(self):
+        asset = next(entity for entity in list_search_entities() if entity["type"] == "asset")
+        provider = KeywordSearchProvider()
+        patterns = [provider._like_pattern(term) for term in ("用户", "会员", "顾客", "member", "customer", "user")]
+        longest = max(map(len, patterns))
+        for dialect in ("sqlite", "mysql", "postgres", "gaussdb"):
+            for profile in ("strict", "internal"):
+                with self.subTest(dialect=dialect, profile=profile):
+                    sql, params = KeywordSQL(asset, profile, provider.LIKE_ESCAPE, dialect).expanded_page(patterns, 5)
+                    self.assertEqual(sql.count("?"), len(params))
+                    # Only the policy binds long text in this fixture.
+                    # Its size must not multiply by every column and term.
+                    constants = Counter(item for item in params if isinstance(item, str) and len(item) > longest)
+                    self.assertLessEqual(max(constants.values(), default=0), 2)  # parent and field aggregate
 
     def _asset_field_match(self):
         config = next(

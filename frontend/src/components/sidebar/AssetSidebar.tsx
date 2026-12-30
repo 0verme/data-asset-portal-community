@@ -35,7 +35,7 @@ export function AssetSidebar({ asset, route, canEdit = false }: AssetSidebarProp
     setDomain,
     selectedLayer,
     setSelectedLayer,
-    assetBack,
+    assetGoList,
     assetCreate,
     domainCounts,
     layerCounts,
@@ -49,7 +49,7 @@ export function AssetSidebar({ asset, route, canEdit = false }: AssetSidebarProp
     getCount: (layer) => homeLoading || homeError ? "—" : layer.count || 0,
     onSelect: (nextValue) => {
       setSelectedLayer(nextValue);
-      assetBack();
+      assetGoList();
     },
     renderContent: ({ option, count }) => (
       <>
@@ -77,7 +77,7 @@ export function AssetSidebar({ asset, route, canEdit = false }: AssetSidebarProp
     getLabel: (item) => getWarehouseDomainLabel(item, t),
     onSelect: (nextValue) => {
       setDomain(nextValue);
-      assetBack();
+      assetGoList();
     },
   }).map((item) => ({
     ...item,
@@ -102,7 +102,7 @@ export function AssetSidebar({ asset, route, canEdit = false }: AssetSidebarProp
           active: !selectedLayer,
           onClick: () => {
             setSelectedLayer(null);
-            assetBack();
+            assetGoList();
           },
         }}
         items={layerItems}
@@ -120,7 +120,7 @@ export function AssetSidebar({ asset, route, canEdit = false }: AssetSidebarProp
           active: !domain,
           onClick: () => {
             setDomain(null);
-            assetBack();
+            assetGoList();
           },
         }}
         items={domainItems}

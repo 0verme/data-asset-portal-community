@@ -95,7 +95,9 @@ def _register_asset_routes(app: FastAPI, service: Any, *, snapshot_service: Any 
         return service
 
     def project_for_request(value: Any, context: RequestContext, authorization: Any) -> Any:
-        profile = profile_for_request(context, authorization)
+        return project_asset(value, profile_for_request(context, authorization))
+
+    def project_asset(value: Any, profile: str) -> Any:
         if profile != "internal" and isinstance(value, dict) and "assetRisks" in value:
             value = {**value, "assetRisks": []}
         projected = project_public_catalog_value(
@@ -141,6 +143,7 @@ def _register_asset_routes(app: FastAPI, service: Any, *, snapshot_service: Any 
         layer: str | None = Query(default=None),
         domain: str | None = Query(default=None),
         keyword: str | None = Query(default=None),
+        keyword_mode: str | None = Query(default=None, alias="keywordMode"),
         schema: str | None = Query(default=None),
         owner: str | None = Query(default=None),
         page: str | None = Query(default=None),
@@ -152,36 +155,19 @@ def _register_asset_routes(app: FastAPI, service: Any, *, snapshot_service: Any 
         context: RequestContext = Depends(get_request_context),
         authorization: Any = Depends(get_authorization_service),
     ):
+        profile = profile_for_request(context, authorization)
+        options = dict(
+            layer=layer, domain=domain, keyword=keyword, keyword_mode=keyword_mode, profile=profile,
+            schema=schema, owner=owner, page=page, page_size=page_size, order_by=order_by, **readiness,
+        )
         try:
             if str(summary or "").strip().lower() in {"1", "true", "yes"}:
-                payload = current_service.get_asset_table_page(
-                    layer=layer,
-                    domain=domain,
-                    keyword=keyword,
-                    schema=schema,
-                    owner=owner,
-                    page=page,
-                    page_size=page_size,
-                    order_by=order_by,
-                    **readiness,
-                )
+                payload = current_service.get_asset_table_page(**options)
             else:
-                payload = {
-                    "items": current_service.get_asset_tables(
-                        layer=layer,
-                        domain=domain,
-                        keyword=keyword,
-                        schema=schema,
-                        owner=owner,
-                        page=page,
-                        page_size=page_size,
-                        order_by=order_by,
-                        **readiness,
-                    )
-                }
+                payload = {"items": current_service.get_asset_tables(**options)}
         except AssetDataSourceError as error:
             return _service_error_response(error, 500)
-        payload = project_for_request(payload, context, authorization)
+        payload = project_asset(payload, profile)
         response_model = (
             AssetPageResponse if "page" in payload else ItemsResponse[AssetItem]
         )

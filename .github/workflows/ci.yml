@@ -1127,6 +1127,13 @@ jobs:
           VITE_API_MODE: mock
         run: npm run test:browser -- e2e/upstream-visual.spec.ts e2e/shared-shell-visual.spec.ts e2e/workspace-layout.spec.ts --project=chromium --workers=1
 
+      - name: Warehouse search history and draft preservation (Chromium and WebKit)
+        if: matrix.lane == 'b'
+        env:
+          DAP_KUMO_TEST_OUTPUT: ${{ runner.temp }}/warehouse-search-navigation-playwright
+          VITE_API_MODE: mock
+        run: npm run test:browser -- e2e/asset-list.spec.ts e2e/asset-detail-editor.spec.ts --grep "expanded asset history|warehouse query changes keep" --workers=2
+
       - name: Data warehouse workspace accessibility and visual evidence (Chromium)
         if: matrix.lane == 'b'
         env:

@@ -285,7 +285,9 @@ Compatibility（按表名读取，保留给旧书签 / 旧客户端）：
 
 - `summary=true` 返回 `items`、`page`、`pageSize` 和精确 `total`。筛选和稳定排序先于分页，越界页保留总数。每项 `fieldCount` 统计该表未删除的字段，零字段表返回 0，`fields` 为空数组。
 - 省略 `summary` 时保留完整字段契约。若同时省略 `page` 和 `pageSize`，返回匹配的全部表及其有效字段，适用于需要全集的兼容调用。列表应显式请求分页摘要。
-- `keyword` 可匹配表元数据和有效字段的名称、中文名及描述。多个字段命中同一张表仍只计一张表。
+- `keyword` 默认按字面子串匹配可见的表元数据和有效字段的名称、中文名及描述。`%`、`_` 和转义符按普通字符处理。多个字段命中同一张表仍只计一张表。
+- `keywordMode=expanded` 用于门户的扩词结果。传入原始 `keyword`，服务端按统一搜索词表匹配同义词或别名的并集，排除原词，按资产 ID 去重后统计并分页。例如 `GET /api/assets/tables?keyword=用户&keywordMode=expanded&summary=true&page=1&pageSize=20`。省略模式、模式未知或词表没有对应项时沿用字面查询。空关键词不触发扩词。
+- 公开目录按当前请求的可见范围匹配。资产文本先按公开策略脱敏，再计算关键词和扩展词的命中、计数及字段证据。`owner` 或 `schema` 对应的列被隐藏时，指定该列的非空精确筛选返回空集。按隐藏列排序时回退到层级编码、表名、资产 ID 升序。
 - `domain`：按主题域过滤
 - `layer`：按数据层级过滤；省略时返回全部已配置层级，取值以 `GET /api/assets/layers` 的当前 response 为准。这里不绑定 GitHub release 或 Demo footer 版本。
 
@@ -531,7 +533,7 @@ In **System Administration → Homepage Recommendations**, select a group to fil
 - `matchedFields` 追加轻量解释项：`{ "label": "字段", "value": "<field_name> <field_cn_name|field_desc>" }`，最多 3 条，不返回字段类型、可空等完整字段定义；
 - 表级元数据命中仍使用原有 `label`（例如 `资产中文名`、`描述`），可同时出现。
 
-`GET /api/assets/tables?keyword=`（数据仓库资产列表）与统一搜索共享同一份资产匹配契约（字段列由 `backend/app/services/asset_field_match.py` 单点声明），因此门户搜索结果的“查看全部”进入资产列表后仍按同一关键字召回，不会出现搜索页有结果、列表页 0 条的假闭环。
+`GET /api/assets/tables?keyword=`（数据仓库资产列表）与统一搜索共享同一份资产匹配契约（字段列由 `backend/app/services/asset_field_match.py` 单点声明）。资产组的“查看全部”沿用原关键字。如果结果含 `expandedFrom`，数据仓库 URL 保留原词 `q` 和 `keywordMode=expanded`，列表请求将 `q` 作为 `keyword` 传给服务端。分页、切换层级或主题域、刷新和从详情返回会保留模式。手动编辑或清空搜索框会退出扩词模式，并保留已打开的新增或编辑草稿。带有效资产 ID 的单项仍直接打开详情，返回列表时保留对应查询。扩词结果缺少有效 ID 时按当前响应的规范原词进入列表。
 
 ### 可复制的搜索请求
 
@@ -594,7 +596,7 @@ curl --get "http://127.0.0.1:15099/api/search" \
 }
 ```
 
-门户对 `hasMore` 为 true 的分组展示“查看全部 N 条”，点击后跳转到对应模块（资产组进入数据仓库资产列表）并携带同一关键字；门户不提供第二套搜索结果详情页。
+门户对 `hasMore` 为 true 的分组展示“查看全部 N 条”，点击后跳转到对应模块（资产组进入数据仓库资产列表）并携带同一关键字。资产分组按上述规则传递扩词模式。门户不提供第二套搜索结果详情页。
 
 ## 3. 字段映射模块 `field-mappings`
 

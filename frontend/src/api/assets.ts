@@ -23,6 +23,7 @@ import { getAssetLayerValue, normalizeAssetLayerFields } from '../utils/assetFil
 import { getAssetFieldCount } from '../utils/assetFieldCount.ts';
 import { generateDDLByDialect, getDDLDialectLabel, normalizeDDLResponse, type DDLNormalizedResult } from '../utils/ddlDialect.ts';
 import { requestRemote } from './http.ts';
+import { expandMockQuery } from './mockSearchExpansion.ts';
 import { parseCollectionResponse } from './collectionResponse.ts';
 import { mockReferencePage, parseReferencePage, referenceText, ReferencePageError, type ReferencePage, type ReferenceQuery } from './referenceOptions.ts';
 
@@ -237,6 +238,7 @@ export interface AssetQueryParams {
   layer?: string | undefined;
   domain?: string | undefined;
   keyword?: string | undefined;
+  keywordMode?: 'expanded' | undefined;
   page?: number | string | undefined;
   pageSize?: number | string | undefined;
   summary?: boolean | undefined;
@@ -257,7 +259,26 @@ function getMockTables(params: AssetQueryParams = {}): AssetTableItem[] {
 
 async function getMockAssetTables(params: AssetQueryParams = {}): Promise<AssetTableItem[]> {
   const rows = normalizeTableCollection(applyOverrides(clone(getMockTables(params))));
-  return params.readiness === 'incomplete' ? rows.filter((item) => !ready(item)) : rows;
+  const tables = params.readiness === 'incomplete' ? rows.filter((item) => !ready(item)) : rows;
+  const keyword = String(params.keyword || '').trim().toLowerCase();
+  if (!keyword) return tables;
+
+  const terms = (params.keywordMode === 'expanded' && expandMockQuery(keyword)?.terms) || [keyword];
+  const matches = (value: unknown): boolean => {
+    const text = String(value ?? '').toLowerCase();
+    return terms.some((term) => text.includes(term));
+  };
+  const results: AssetTableItem[] = [];
+  for (const table of tables) {
+    const fieldHit = table.fields.find((field) => matches(field.name) || matches(field.cn));
+    if (fieldHit || [
+      table.name, table.cn, table.owner, table.schema, table.layer, table.grain,
+      table.cycle, table.desc, table.domain,
+    ].some(matches)) {
+      results.push({ ...table, _fieldMatch: fieldHit ? `${fieldHit.name} ${fieldHit.cn}`.trim() : null });
+    }
+  }
+  return results;
 }
 
 function ready(item: AssetTableItem): boolean {
@@ -634,35 +655,7 @@ export async function getAssetTablePage(params: AssetQueryParams = {}): Promise<
     return normalizeAssetTablePage(payload, page, pageSize);
   }
 
-  const keyword = String(params.keyword || '').trim().toLowerCase();
-  const mockTables = await getMockAssetTables(params);
-  const matches: AssetTableItem[] = [];
-  for (const table of mockTables) {
-    if (!keyword) {
-      matches.push({ ...table, _fieldMatch: null });
-      continue;
-    }
-    // Same asset match contract as the remote list (and portal unified search):
-    // table metadata plus active field name / Chinese name.
-    const nameHit = [
-      table.name,
-      table.cn,
-      table.owner,
-      table.schema,
-      table.layer,
-      table.grain,
-      table.cycle,
-      table.desc,
-      table.domain,
-    ].some((value) => String(value || '').toLowerCase().includes(keyword));
-    const fieldHit = table.fields.find((field) =>
-      [field.name, field.cn].some((value) => String(value || '').toLowerCase().includes(keyword)),
-    );
-    if (nameHit || fieldHit) {
-      matches.push({ ...table, _fieldMatch: fieldHit ? `${fieldHit.name} ${fieldHit.cn}`.trim() : null });
-    }
-  }
-
+  const matches = await getMockAssetTables(params);
   const start = (page - 1) * pageSize;
   return {
     items: matches.slice(start, start + pageSize).map((table) => ({

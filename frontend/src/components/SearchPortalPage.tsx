@@ -92,7 +92,7 @@ function isStudioLocation() {
 
 export interface SearchPortalPageProps {
   onNavigate?:
-    | ((target: SearchNavigationTarget, term: string) => void)
+    | ((target: SearchNavigationTarget, term: string, keywordMode?: "expanded") => void)
     | undefined;
   onOpenModule?: (module: ModuleId) => void;
   onViewChange?: (view: "home" | "search" | "development") => void;
@@ -1214,10 +1214,13 @@ export function SearchPortalPage({
     syncSearchUrl("", nextScope);
   };
 
-  const handleNavigate = (
-    itemOrGroup: SearchNavigationTarget,
-    term: string,
-  ): void => {
+  const handleNavigate = (itemOrGroup: SearchNavigationTarget, term: string): void => {
+    // Only the current search response determines expansion. The browser's
+    // trim rules can differ from the server's. Recommendations are independent.
+    if (itemOrGroup.type === "asset" && result?.expandedFrom && result.expandedFrom === result.query) {
+      onNavigate?.(itemOrGroup, result.expandedFrom, "expanded");
+      return;
+    }
     onNavigate?.(itemOrGroup, term);
   };
 
@@ -1737,7 +1740,7 @@ export function SearchPortalPage({
               response={recommendations}
               searchedAssetIds={searchedAssetIds}
               term={searchedTerm}
-              onNavigate={handleNavigate}
+              onNavigate={onNavigate}
             />
           ) : null}
               </>
@@ -1768,7 +1771,7 @@ export function SearchPortalPage({
                 onRetry={() => runAiAsk(aiQuery, developmentRun.current, submittedTarget.current)}
                 onChoose={target => runAiAsk(aiQuery, false, target)}
                 onCancel={cancelAiAsk}
-                onNavigate={handleNavigate}
+                onNavigate={onNavigate}
               />
             ) : (
               <div className="sp-tab-empty">
