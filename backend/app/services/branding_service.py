@@ -20,6 +20,7 @@ from ..db.service import CoreAccess
 from ..db.tables import code_category, code_item
 from .operation_log_service import OPERATION_TYPE_UPDATE, operation_log_service
 from .system_management_service import SystemDataSourceError
+from .write_conflicts import key_write, resolve_write_conflicts
 
 BRANDING_CATEGORY_CODE = "SITE_BRANDING_CONFIG"
 BRANDING_ITEM_CODE = "CONFIG"
@@ -649,13 +650,17 @@ class BrandingService(AuditActorMixin):
                 created_by=now_actor,
                 updated_by=now_actor,
             ))
-        self._core_execute(statements)
+        if rows:
+            self._core_execute(statements)
+        else:
+            with key_write():
+                self._core_execute(statements)
 
     @actor_aware
     def update_admin_config(self, payload: Any, *, transaction=None) -> dict[str, Any]:
         before = self._load_config()
         after = self._normalize_update(payload, before)
-        with operation_log_service.audit(
+        with resolve_write_conflicts(), operation_log_service.audit(
             module_name="站点品牌",
             operation_type=OPERATION_TYPE_UPDATE,
             operation_object=BRANDING_CATEGORY_CODE,
@@ -671,7 +676,7 @@ class BrandingService(AuditActorMixin):
     def reset_admin_config(self) -> dict[str, Any]:
         before = self._load_config()
         after = _copy_config()
-        with operation_log_service.audit(
+        with resolve_write_conflicts(), operation_log_service.audit(
             module_name="站点品牌",
             operation_type=OPERATION_TYPE_UPDATE,
             operation_object=BRANDING_CATEGORY_CODE,

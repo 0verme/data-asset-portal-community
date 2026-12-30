@@ -20,7 +20,7 @@ import re
 import threading
 import time
 
-from sqlalchemy import and_, case, func, select
+from sqlalchemy import and_, case, func, literal, select, union_all
 
 from ..db.facade import resolve_db_profile_name
 from ..db.service import CoreAccess
@@ -117,7 +117,7 @@ class CommonCodeService:
 
     def invalidate(self, category_codes=None):
         target_codes = {
-            str(code or "").strip()
+            str(code or "").strip().upper()
             for code in (category_codes or [])
             if str(code or "").strip()
         }
@@ -127,7 +127,7 @@ class CommonCodeService:
                 self._item_cache = {
                     key: value
                     for key, value in self._item_cache.items()
-                    if key[-1] not in target_codes
+                    if key[-1].upper() not in target_codes and CATEGORY_CODE_RE.fullmatch(key[-1])
                 }
             else:
                 self._item_cache.clear()
@@ -227,9 +227,18 @@ class CommonCodeService:
                 cached[category_code] = entry
 
         if uncached:
+            # Up to MAX_BATCH_CATEGORIES indexed keys. Multiple spellings can
+            # resolve to the same MySQL row. Carry each requested key through
+            # the single item join instead of indexing the cache by raw data.
+            matches = union_all(*(
+                select(literal(code).label("requested"), code_category.c.category_code,
+                       code_category.c.display_order)
+                .where(code_category.c.category_code == code, code_category.c.is_active == "Y")
+                for code in uncached
+            )).subquery()
             statement = (
                 select(
-                    code_category.c.category_code,
+                    matches.c.requested.label("category_code"),
                     code_item.c.item_code,
                     code_item.c.item_name,
                     code_item.c.item_value,
@@ -239,21 +248,17 @@ class CommonCodeService:
                     code_item.c.is_active,
                 )
                 .select_from(
-                    code_category.outerjoin(
+                    matches.outerjoin(
                         code_item,
                         and_(
-                            code_category.c.category_code == code_item.c.category_code,
+                            matches.c.category_code == code_item.c.category_code,
                             code_item.c.is_active == "Y",
                         ),
                     )
                 )
-                .where(
-                    code_category.c.category_code.in_(uncached),
-                    code_category.c.is_active == "Y",
-                )
                 .order_by(
-                    code_category.c.display_order,
-                    code_category.c.category_code,
+                    matches.c.display_order,
+                    matches.c.category_code,
                     code_item.c.display_order,
                     code_item.c.item_code,
                 )

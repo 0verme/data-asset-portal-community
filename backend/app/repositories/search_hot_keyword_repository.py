@@ -9,6 +9,7 @@ from sqlalchemy import delete, func, insert, select, update
 
 from ..contracts.recommendation_groups import RECOMMENDATION_GROUP_CATEGORY, RECOMMENDATION_GROUP_ITEM
 from ..db.tables import code_category, code_item, search_hot_keyword
+from ..db.write_conflicts import key_write
 
 
 class SearchHotKeywordRepository:
@@ -97,7 +98,8 @@ class SearchHotKeywordRepository:
             created_by=actor,
             **values,
         ))
-        self._db.execute_statements(statements)
+        with key_write():
+            self._db.execute_statements(statements)
 
     def get_by_id(self, item_id: int) -> dict[str, Any] | None:
         statement = select(
