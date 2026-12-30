@@ -269,15 +269,17 @@ export function useNavigationController({
         if (nextModule === 'dwm') {
           // An invalid or absent ID takes the same list fallback as a group.
           // A valid citation keeps its direct detail route.
-          const list = next.query.trim() && pushTarget?.keywordMode === 'expanded'
-            ? { ...DEFAULT_ASSET_ROUTE, keywordMode: 'expanded' as const }
-            : DEFAULT_ASSET_ROUTE;
-          next.route = assetId === null || (pushTarget?.fieldId != null && fieldId === null) ? list : {
-            page: 'detail',
-            table: pushTarget?.assetName ?? null,
-            assetId,
-            ...(fieldId != null ? { fieldId } : {}),
-          };
+          const mode = next.query.trim() && pushTarget?.keywordMode === 'expanded'
+            ? { keywordMode: 'expanded' as const } : {};
+          next.route = assetId === null || (pushTarget?.fieldId != null && fieldId === null)
+            ? { ...DEFAULT_ASSET_ROUTE, ...mode }
+            : {
+                page: 'detail',
+                table: pushTarget?.assetName ?? null,
+                assetId,
+                ...mode,
+                ...(fieldId != null ? { fieldId } : {}),
+              };
         }
         if (nextModule === 'indicator') next.indicatorRoute = pushTarget?.indicatorRoute || DEFAULT_INDICATOR_ROUTE;
         if (nextModule === 'report') {

@@ -99,27 +99,45 @@ test("expanded asset search opens one paged request and editing restores literal
   ]);
 });
 
-for (const entry of ["legacy ID", "normalized group"] as const) {
+for (const entry of ["legacy ID", "normalized group", "direct detail"] as const) {
   test("expanded asset search keeps the server query for a " + entry, async ({ page }) => {
     const group = entry === "normalized group";
+    const detail = entry === "direct detail";
+    const pages: URL[] = [];
+    page.on("request", (request) => {
+      const url = new URL(request.url());
+      if (url.pathname === "/api/assets/tables") pages.push(url);
+    });
     await routePortal(page);
     await page.route(/\/api\/search\?/, (route) => route.fulfill({ json: {
       query: "客户", scope: "asset", total: group ? 2 : 1, expandedFrom: "客户", expandedTerms: ["member"],
       groups: [{
         type: "asset", label: "主题表", module: "dwm", count: group ? 2 : 1, hasMore: group,
         items: [{
-          id: "member", assetId: group ? 1 : 0, title: "member", subtitle: "会员", meta: "DWM",
+          id: "member", assetId: detail || group ? 1 : 0, title: "member", subtitle: "会员", meta: "DWM",
           module: "dwm", type: "asset", category: "asset", ref: "member", matchedFields: [],
         }],
       }],
     } }));
+    if (detail) {
+      await page.route("**/api/assets/1", (route) => route.fulfill({ json: {
+        data: { assetId: 1, name: "member", layer: "DWM", fields: [] },
+      } }));
+    }
     await page.goto(group ? "/?q=%C2%85客户&scope=asset" : "/?q=客户&scope=asset");
     const request = page.waitForRequest(/\/api\/assets\/tables\?/);
     await page.locator(group ? ".sp-group-more" : ".sp-hit").click();
+    if (detail) {
+      await expect(page.locator(".asset-detail-page .dh-en")).toHaveText("member");
+      await expect(page).toHaveURL(/\/data-warehouse\/member\?.*assetId=1/);
+      expect(pages).toHaveLength(0);
+      await page.getByRole("button", { name: "返回数据仓库列表" }).first().click();
+    }
     const params = new URL((await request).url()).searchParams;
     expect(params.get("keyword")).toBe("客户");
     expect(params.get("keywordMode")).toBe("expanded");
     await expect(page).toHaveURL(/\/data-warehouse\?.*keywordMode=expanded/);
+    expect(pages).toHaveLength(1);
   });
 }
 

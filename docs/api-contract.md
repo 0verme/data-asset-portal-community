@@ -533,7 +533,7 @@ In **System Administration → Homepage Recommendations**, select a group to fil
 - `matchedFields` 追加轻量解释项：`{ "label": "字段", "value": "<field_name> <field_cn_name|field_desc>" }`，最多 3 条，不返回字段类型、可空等完整字段定义；
 - 表级元数据命中仍使用原有 `label`（例如 `资产中文名`、`描述`），可同时出现。
 
-`GET /api/assets/tables?keyword=`（数据仓库资产列表）与统一搜索共享同一份资产匹配契约（字段列由 `backend/app/services/asset_field_match.py` 单点声明）。资产组的“查看全部”沿用原关键字。如果结果含 `expandedFrom`，数据仓库 URL 保留原词 `q` 和 `keywordMode=expanded`，列表请求将 `q` 作为 `keyword` 传给服务端。分页、切换层级或主题域、刷新和从详情返回会保留模式。手动编辑或清空搜索框会退出扩词模式，并保留已打开的新增或编辑草稿。带有效资产 ID 的单项仍直接打开详情。缺少有效 ID 时按当前响应的规范原词进入列表。
+`GET /api/assets/tables?keyword=`（数据仓库资产列表）与统一搜索共享同一份资产匹配契约（字段列由 `backend/app/services/asset_field_match.py` 单点声明）。资产组的“查看全部”沿用原关键字。如果结果含 `expandedFrom`，数据仓库 URL 保留原词 `q` 和 `keywordMode=expanded`，列表请求将 `q` 作为 `keyword` 传给服务端。分页、切换层级或主题域、刷新和从详情返回会保留模式。手动编辑或清空搜索框会退出扩词模式，并保留已打开的新增或编辑草稿。带有效资产 ID 的单项仍直接打开详情，返回列表时保留对应查询。扩词结果缺少有效 ID 时按当前响应的规范原词进入列表。
 
 ### 可复制的搜索请求
 

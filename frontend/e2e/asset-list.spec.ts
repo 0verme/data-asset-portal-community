@@ -153,6 +153,12 @@ test("expanded asset history restores the unfiltered list after a layer change",
   await expect(allLayers).toHaveAttribute("aria-pressed", "true");
   await expect(page).toHaveURL(/keywordMode=expanded/);
   await expect(page).not.toHaveURL(/layer=/);
+  await page.goForward();
+  await expect(page.locator(".dh-en")).toBeVisible();
+  await page.goForward();
+  await expect(page).toHaveURL(/layer=DWM/);
+  await expect(page).toHaveURL(/keywordMode=expanded/);
+  await expect(allLayers).toHaveAttribute("aria-pressed", "false");
 });
 
 test("asset list remains readable at desktop and mobile widths and preserves the theme on reload", async ({ page }, testInfo) => {
