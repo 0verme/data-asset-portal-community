@@ -92,10 +92,10 @@ test("home and peer workspaces retain shell and readiness hierarchy", async ({ p
     await expect(page.locator("h1.page-title")).toBeVisible();
     const footer = page.locator(".sidebar-progress");
     if (route === "upstream") {
-      await expect(footer.locator(".upstream-summary-number")).toHaveText("7 / 8");
+      await expect(footer.locator(".upstream-summary-number")).toHaveText("8 / 9");
       const progress = footer.getByRole("progressbar", { name: "系统启用比例" });
-      await expect(progress).toHaveAttribute("value", "7");
-      await expect(progress).toHaveAttribute("max", "8");
+      await expect(progress).toHaveAttribute("value", "8");
+      await expect(progress).toHaveAttribute("max", "9");
       await expect(footer.locator(".module-readiness")).toHaveCount(0);
     } else {
       await expect(footer.getByRole("status")).toContainText("%");
@@ -242,7 +242,7 @@ for (const { width, height, theme, accent } of [
           await expect(progress).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
           if (route === "/upstream") {
             await expect(placeholder).toHaveCount(0);
-            await expect(progress.getByRole("progressbar", { name: "系统启用比例" })).toHaveAttribute("max", "8");
+            await expect(progress.getByRole("progressbar", { name: "系统启用比例" })).toHaveAttribute("max", "9");
           } else if (route === "/root-management" && process.env["VITE_API_MODE"] === "mock") {
             await expect(placeholder.getByRole("status")).toHaveText("暂不可用");
             await expect(placeholder.locator(".sidebar-progress-track--empty")).toHaveAttribute("aria-hidden", "true");

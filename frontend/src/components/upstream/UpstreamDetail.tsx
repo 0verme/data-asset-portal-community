@@ -23,7 +23,7 @@ import {
 import { MetaItem, PageHeader, StatusBadge } from "../common/index.ts";
 import { Icon } from "../ui.tsx";
 import { Button } from "../../ui/index.ts";
-import { nextUnload, ScheduleStepper } from "./UpstreamParts.tsx";
+import { ScheduleCard } from "./UpstreamParts.tsx";
 import {
   displayUpstreamValue,
   getUpstreamDetailMetadata,
@@ -44,10 +44,6 @@ export function UpstreamDetail({ system, dbTypeOptions = [], deptOptions = [], o
   const { t } = useTranslation("upstream");
   const status = system.status || "";
   const enabled = status === "enabled";
-  const unloadTimes = Array.isArray(system.unloadTimes) ? system.unloadTimes : [];
-  const scheduleNow = new Date();
-  const next = unloadTimes.length ? nextUnload(unloadTimes, scheduleNow) : null;
-  const nextTime = next?.nextDay ? t("schedule.tomorrow", { time: next.label }) : next?.label;
   const systemName = displayUpstreamValue(system.name);
   const systemAbbr = displayUpstreamValue(system.abbr);
   const displaySystem = {
@@ -132,25 +128,7 @@ export function UpstreamDetail({ system, dbTypeOptions = [], deptOptions = [], o
         </div>
       </div>
 
-      <div className="file-head-card schedule-card">
-        <div className="schedule-card-header">
-          <div className="schedule-card-heading">
-            <h3 className="schedule-card-title"><Icon name="clock" size={14} color="var(--ink-3)" />{t("schedule.title")}</h3>
-            <div className="schedule-card-subtitle">{t("schedule.frequency", { total: unloadTimes.length })}</div>
-          </div>
-          <div className={`schedule-next${!enabled ? " is-muted" : ""}`}>
-            <span className="schedule-next-label">{t("schedule.nextUnload")}</span>
-            <span className="schedule-next-value">
-              {enabled ? nextTime ?? t("schedule.noPlan") : t("schedule.paused")}
-            </span>
-          </div>
-        </div>
-        {unloadTimes.length ? (
-          <ScheduleStepper times={unloadTimes} muted={!enabled} now={scheduleNow} />
-        ) : (
-          <div className="schedule-empty" role="status">{t("schedule.empty")}</div>
-        )}
-      </div>
+      <ScheduleCard key={system.id} times={system.unloadTimes} interval={system.unloadInterval} enabled={enabled} />
     </div>
   );
 }

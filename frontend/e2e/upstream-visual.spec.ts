@@ -87,6 +87,13 @@ test("upstream workspace responsive and theme evidence", async ({ page, browserN
     await expect(page.getByRole("heading", { name: "卸数计划" })).toBeVisible();
     await expectNoPageOverflow();
     await screenshot(`upstream-detail-${size.name}`);
+
+    await page.goto("/upstream/up_stock_events");
+    await expect(page.locator(".schedule-step")).toHaveCount(5);
+    await page.locator(".schedule-card").scrollIntoViewIfNeeded();
+    await expect(page.locator(".schedule-step-next")).toBeInViewport({ ratio: 0.95 });
+    await expectNoPageOverflow();
+    await screenshot(`upstream-interval-${size.name}`);
   }
 
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -94,11 +101,11 @@ test("upstream workspace responsive and theme evidence", async ({ page, browserN
   const filterOption = page.getByRole("button", { name: /PostgreSQL/ }).first();
   await expect(filterOption).toBeVisible();
   const summary = page.getByRole("region", { name: "系统覆盖摘要" });
-  await expect(summary).toContainText("已启用 7 个上游系统");
+  await expect(summary).toContainText("已启用 8 个上游系统");
   await filterOption.click();
   await page.locator(".upstream-sidebar .side-item").filter({ hasText: /^禁用/ }).click();
-  await expect(summary.locator("progress")).toHaveAttribute("max", "8");
-  await expect(summary.locator("progress")).toHaveAttribute("value", "7");
+  await expect(summary.locator("progress")).toHaveAttribute("max", "9");
+  await expect(summary.locator("progress")).toHaveAttribute("value", "8");
   await expect(summary).toContainText("7 类");
   await expect(page.getByRole("button", { name: "清空筛选" })).toBeEnabled();
   await page.getByRole("button", { name: "清空筛选" }).click();
@@ -188,6 +195,6 @@ test("upstream workspace responsive and theme evidence", async ({ page, browserN
 test("guest sees coverage without maintenance actions", async ({ page }) => {
   await page.goto("/upstream");
   const rail = page.locator(".sidebar-panel");
-  await expect(rail.locator("progress")).toHaveAttribute("value", "7");
+  await expect(rail.locator("progress")).toHaveAttribute("value", "8");
   await expect(rail.getByRole("button", { name: "新增系统" })).toHaveCount(0);
 });

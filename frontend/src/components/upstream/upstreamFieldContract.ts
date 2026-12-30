@@ -33,7 +33,8 @@ export type UpstreamFieldKey =
  | "host"
  | "db"
  | "schema"
- | "unloadTimes";
+ | "unloadTimes"
+ | "unloadInterval";
 
 export interface UpstreamFieldDefinition {
  key: UpstreamFieldKey;
@@ -101,6 +102,11 @@ const fieldDefinitions = [
   detailLocations: ["schedule"],
   mono: true,
  },
+ {
+  key: "unloadInterval",
+  editable: true,
+  detailLocations: ["schedule"],
+ },
 ] satisfies readonly UpstreamFieldDefinition[];
 
 const fieldContract: readonly UpstreamFieldDefinition[] = fieldDefinitions.map(
@@ -115,8 +121,8 @@ export const UPSTREAM_SYSTEM_FIELD_CONTRACT = Object.freeze(fieldContract);
 
 export const UPSTREAM_EDITABLE_BUSINESS_FIELDS = Object.freeze(
  UPSTREAM_SYSTEM_FIELD_CONTRACT.filter(
-  ({ editable, visibility, key }) =>
-   editable && visibility !== "connection" && key !== "unloadTimes",
+  ({ editable, visibility, detailLocations }) =>
+   editable && visibility !== "connection" && !detailLocations.includes("schedule"),
  ),
 );
 

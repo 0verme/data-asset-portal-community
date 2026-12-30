@@ -45,6 +45,7 @@ test("ordinary editable upstream fields have a detail read location", () => {
     "db",
     "schema",
     "unloadTimes",
+    "unloadInterval",
   ]);
   assert.deepEqual(fieldKeys(UPSTREAM_DETAIL_METADATA_FIELDS), [
     "id",

@@ -62,5 +62,13 @@
     "type": "object_storage",
     "description": "售后归档存储，汇集退货申请、质检单与商品评价文件",
     "status": "disabled"
+  },
+  {
+    "id": 1001,
+    "code": "STOCK_EVENTS",
+    "name": "可售库存事件数据源",
+    "type": "event_stream",
+    "description": "门店可售库存变动事件流，登记分钟级卸数计划",
+    "status": "enabled"
   }
 ]

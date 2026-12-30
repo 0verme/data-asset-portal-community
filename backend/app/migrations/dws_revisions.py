@@ -2292,6 +2292,33 @@ class AiCredentials(ManualGovernance):
     tables = ("p_ai_credential",)
 
 
+class UpstreamInterval(DwsRevisionAdapter):
+    revision = "0034_upstream_interval"
+    table = "p_upstream_system"
+    columns = ("unload_interval_minutes", "unload_start_time", "unload_end_time")
+
+    def inspect(self, ctx: DwsRevisionContext) -> RevisionInspection:
+        table = ctx.table(self.table)
+        if table is None:
+            return RevisionInspection(self.revision, RevisionState.CONFLICT, "missing upstream system table")
+        expected = baseline_schema("dws", ctx.root).tables[self.table].columns
+        for name in self.columns:
+            if name in table.columns and table.columns[name] != expected[name]:
+                return RevisionInspection(self.revision, RevisionState.CONFLICT, f"incompatible {self.table}.{name}")
+        complete = all(name in table.columns for name in self.columns)
+        state = RevisionState.APPLIED if complete else RevisionState.NOT_APPLIED
+        return RevisionInspection(self.revision, state, "optional upstream unload interval")
+
+    def apply(self, ctx: DwsRevisionContext) -> None:
+        result = self.inspect(ctx)
+        if result.state is RevisionState.CONFLICT:
+            raise DwsMigrationError(self.revision, observed=result.summary, reason="conflicting upstream schema")
+        expected = baseline_schema("dws", ctx.root).tables[self.table].columns
+        for name in self.columns:
+            if name not in ctx.columns(self.table):
+                ctx.execute(f"ALTER TABLE {ctx.qualified(self.table)} ADD COLUMN {name} {expected[name].type_name}")
+
+
 class PortalExamples(SearchHotKeywords):
     revision = "0022_portal_examples"
     seed_plan = staticmethod(plan_example_upgrade)
@@ -2338,6 +2365,7 @@ ADAPTERS: tuple[DwsRevisionAdapter, ...] = (
     HealthReports(),
     AccountActivity(),
     AiCredentials(),
+    UpstreamInterval(),
 )
 
 _ADAPTERS_BY_REVISION: dict[str, DwsRevisionAdapter] = {

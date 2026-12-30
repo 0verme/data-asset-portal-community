@@ -280,8 +280,8 @@ test("warehouse matches the upstream desktop frame and keeps pending readiness b
   await page.setViewportSize({ width: 1626, height: 1314 });
   await page.goto("/upstream");
   const enabled = page.getByRole("progressbar", { name: "系统启用比例" });
-  await expect(enabled).toHaveAttribute("value", "7");
-  await expect(enabled).toHaveAttribute("max", "8");
+  await expect(enabled).toHaveAttribute("value", "8");
+  await expect(enabled).toHaveAttribute("max", "9");
   const baseline = await page.locator(".sidebar-panel").boundingBox();
   const headingStyle = () => page.locator("h1.page-title").evaluate((element) => {
     const { fontSize, fontWeight, lineHeight, gap } = getComputedStyle(element);

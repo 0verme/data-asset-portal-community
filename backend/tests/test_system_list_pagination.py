@@ -26,7 +26,7 @@ from backend.app.fastapi_app import create_fastapi_app
 from backend.app.migrations.schema import initialize
 from backend.app.services.common_code_service import common_code_service
 from backend.app.services.push_service import PushService, PushSystemNotFoundError, PushValidationError
-from backend.app.services.upstream_service import UpstreamService
+from backend.app.services.upstream_service import UpstreamService, UpstreamSystemNotFoundError
 
 
 class SystemListPaginationTests(unittest.TestCase):
@@ -268,6 +268,46 @@ class SystemListPaginationTests(unittest.TestCase):
         self.assertLessEqual(sum(self.result_sizes), 7)
         for column in ("system_code", "host_name", "dept_name", "p_push_job"):
             self.assertFalse(any(column in sql for sql in self.sql))
+
+    def test_upstream_page_batches_only_fixed_times_and_never_expands_intervals(self):
+        self.connection.execute(
+            "UPDATE dwp.p_upstream_system SET unload_interval_minutes=5, unload_start_time='00:03', "
+            "unload_count=288 WHERE system_pk <= 5"
+        )
+        # Simulate residual rows from an external legacy writer. They cannot
+        # become visible or searchable as a second, active schedule.
+        self.connection.commit()
+        page = self.upstream.get_system_page(page=1, page_size=5, keyword="00:03")
+        self.assertEqual((5, 2), (page["total"], len(self.result_sizes)))
+        for item in page["items"]:
+            self.assertEqual([], item["unloadTimes"])
+            self.assertEqual({"minutes": 5, "startTime": "00:03", "endTime": None}, item["unloadInterval"])
+        self.assertEqual(2, self.upstream.get_system_page(page=1, keyword="23:15")["total"])
+        self.result_sizes.clear()
+        mixed = self.upstream.get_system_page(page=1, page_size=7)
+        self.assertEqual(7, len(mixed["items"]))
+        self.assertEqual([7, 4], self.result_sizes[:2])
+        self.assertEqual(3, len(self.result_sizes))
+
+    def test_schedule_read_does_not_bind_a_reused_key_to_the_old_system(self):
+        original = self.upstream._fetch_rows_logged
+
+        def replace_after_read(*args, **kwargs):
+            rows = original(*args, **kwargs)
+            if kwargs["purpose"] == "upstream system detail":
+                self.connection.executescript("""
+                    DELETE FROM dwp.p_upstream_system WHERE system_pk = 1;
+                    INSERT INTO dwp.p_upstream_system
+                        (system_pk, system_id, system_abbr, system_name, db_type, host_name,
+                         unload_interval_minutes, unload_start_time, unload_count)
+                    VALUES (1, 'replacement', 'NEW', 'New', 'PostgreSQL', 'new.demo.invalid', 5, '00:00', 288);
+                """)
+            return rows
+
+        with patch.object(self.upstream, "_fetch_rows_logged", side_effect=replace_after_read):
+            with self.assertRaises(UpstreamSystemNotFoundError):
+                self.upstream.get_system_detail("up_01")
+        self.assertEqual(5, self.upstream.get_system_detail("replacement")["unloadInterval"]["minutes"])
 
     def test_upstream_page_reads_count_filters_and_unload_times_once(self):
         for filters, expected in (({}, 7), ({"status": "enabled"}, 4), ({"keyword": "23:15"}, 7),
