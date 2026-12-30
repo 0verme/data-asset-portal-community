@@ -299,9 +299,9 @@ _CONNECTION_URI = re.compile(rf"""{_URI_START.pattern}[^\s'"<>]+""", re.IGNORECA
 _PAIR_END = re.compile(r"[&#]")
 
 _CREDENTIAL_TEXT = re.compile(
-    r"(?:authorization|authentication|cookie|password|passphrase|secret|token|"
-    r"credential|signature|api[-_]?key|access[-_]?key|private[-_]?key|"
-    r"account(?:name)?|user(?:name)?|database[-_]?user|db[-_]?user)"
+    r"(?:user(?:name)?|token|p(?:ass(?:word|phrase)|rivate[-_]?key)|"
+    r"a(?:uth(?:orization|entication)|pi[-_]?key|cc(?:ount(?:name)?|ess[-_]?key))|"
+    r"s(?:ecret|ignature)|c(?:ookie|redential)|d(?:atabase|b)[-_]?user)"
     r"\s*[:=]\s*[^\s,;]+",
     re.IGNORECASE,
 )
@@ -314,7 +314,7 @@ _PATH_TEXT = re.compile(
 )
 
 _CONNECTION_LOCATOR_TEXT = re.compile(
-    r"(?:schema|host|hostname|port|endpoint|dsn|url|uri|database|db)"
+    r"(?:d(?:b|sn|atabase)|host(?:name)?|port|endpoint|url|uri|schema)"
     r"\s*[:=]\s*[^\s,;]+",
     re.IGNORECASE,
 )
@@ -494,20 +494,27 @@ def _prefix_guard(*groups: list[str]) -> str:
     return "(?=" + "|".join(classes(words) for words in groups) + ")"
 
 
+_ICU_SCHEME = _prefix_guard(["jdbc:", *(name + "://" for name in _URI_NAMES)])
+_ICU_CREDENTIAL = _prefix_guard(
+    ["authorization", "authentication", "secret", "signature", "api-key", "api_key", "apikey",
+     "access", "account", "user", "token"],
+    ["cookie", "password", "passphrase", "credential", "private", "database", "db-user", "db_user", "dbuser"],
+)
+_ICU_PATH = _prefix_guard(["path", "directory", "dir", "file", "source", "target", "config", "log", "work"])
+# The short keys "db" and "dsn" must be followed by whitespace or
+# a separator. Check that before trying each occurrence in long SQL.
+_ICU_LOCATOR = r"(?=d[bas](?:[nt][a\s:=]|[\s:=])|" + _prefix_guard(
+    ["schema", "host", "port", "endpoint", "url", "uri"]
+) + ")"
+
+
 def mysql_catalog_masks() -> tuple[str, str, str, str]:
     """ICU patterns corresponding to reference_text_masks, including strict locators."""
-    scheme = _prefix_guard(["jdbc", *(name + ":" for name in _URI_NAMES)])
-    credentials = _prefix_guard(
-        ["aut", "sec", "sig", "api", "acc", "use"],
-        ["coo", "pas", "tok", "cre", "pri", "dat", "db-", "db_", "dbu"],
-    )
-    paths = _prefix_guard(["path", "directory", "dir", "file", "source", "target", "config", "log", "work"])
-    locators = _prefix_guard(["dsn", "dat", "db"], ["sch", "hos", "por", "end", "url", "uri"])
     return (
-        scheme + _CONNECTION_URI.pattern,
-        credentials + _CREDENTIAL_TEXT.pattern,
-        paths + "(?:" + _PATH_TEXT.pattern + ")",
-        locators + _CONNECTION_LOCATOR_TEXT.pattern,
+        _ICU_SCHEME + _CONNECTION_URI.pattern,
+        _ICU_CREDENTIAL + _CREDENTIAL_TEXT.pattern,
+        _ICU_PATH + "(?:" + _PATH_TEXT.pattern + ")",
+        _ICU_LOCATOR + _CONNECTION_LOCATOR_TEXT.pattern,
     )
 
 
@@ -518,7 +525,7 @@ def mysql_catalog_uri_patterns() -> tuple[str, str, str, str]:
     run, \G resumes at its trailing '&'. A nested URL starts its own query.
     Possessive quantifiers avoid backtracking across long paths and lists.
     """
-    guard = _prefix_guard(["jdbc", *(name + ":" for name in _URI_NAMES)])
+    guard = _ICU_SCHEME
     scheme = guard + rf"(?:jdbc:{_URI_DRIVER}++:|{_URI_SCHEMES}://)"
     authority = guard + _URI_AUTHORITY.replace("*@", "*+@")
     base = rf"""{scheme}[^\s?'"<>]*+"""
@@ -529,7 +536,10 @@ def mysql_catalog_uri_patterns() -> tuple[str, str, str, str]:
     empty_fragment = rf"""({query})#(?=[\s'"<>]|\z)"""
     followed = rf"({start}(?:{plain})*+)(?:{pair}&)++"
     last = rf"""({base})(?:\?|(\?[^\s#'"<>]+)&){pair}(?=[\s#'"<>]|\z)"""
-    return authority, empty_fragment, followed, last
+    # If a pass has nothing to remove, consume the unchanged path as
+    # well. Otherwise many scheme prefixes in one token can make ICU
+    # retry the entire remaining path from each prefix.
+    return authority, f"{empty_fragment}|({base})", f"{followed}|({base})", f"{last}|({base})"
 
 
 def reference_text_masks(profile: PublicCatalogProfile | None) -> tuple[str, tuple[str, ...]]:

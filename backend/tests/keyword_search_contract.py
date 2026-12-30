@@ -3,13 +3,15 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
-from sqlalchemy import BigInteger, insert, literal, update
+from sqlalchemy import BigInteger, insert, literal, select, update
 
-from backend.app.db.core import execute_statements_core, next_pk
+from backend.app.db.catalog_labels import public_catalog_label
+from backend.app.db.core import execute_statements_core, fetch_all_core, next_pk
 from backend.app.db.facade import database_transaction
 from backend.app.db.tables import (
     asset_field, data_source, indicator_item, indicator_source, mapping_field, report_asset,
 )
+from backend.app.security.public_field_policy import redact_public_text
 from backend.app.services.search_provider import KeywordSearchProvider, SearchDataSourceError
 from backend.app.services.search_synonyms import SearchExpansion
 
@@ -406,3 +408,37 @@ class KeywordSearchContract:
         self.assertEqual((result["total"], reads), (10, [0, 2]))
         self.assertEqual(result["expandedTerms"], [child, parent])
         self.assertIn(child, result["groups"][0]["items"][0]["subtitle"])
+
+        # A provider copied from the built-in may add a stricter scope.
+        # Its total must apply that restriction before grouping by table.
+        field = next(e for e in KeywordSearchProvider().ENTITY_CONFIGS if e["type"] == "field")
+        narrower = dict(field, base_where=field["base_where"] + " AND f.field_order = 1")
+        with patch("backend.app.services.search_provider.list_search_entities", return_value=[narrower]):
+            result, reads = self._keyword(parent, "field", 2, profile="strict")
+            self.assertEqual((result["total"], reads), (5, [2]))
+
+    def test_keyword_search_projected_sql_matches_display_for_each_policy_family(self):
+        names = (
+            "authorization authentication cookie password passphrase secret token credential signature "
+            "apiKey api-key api_key accessKey privateKey account accountName user username database_user "
+            "db-user db_user dbUser path directory dir filePath source_dir target-directory configPath "
+            "logDir workDirectory schema host hostname port endpoint dsn url uri database db"
+        )
+        protocols = "http https ftp postgres postgresql mysql mariadb oracle sqlserver mongodb mongodb+srv redis amqp kafka"
+        samples = [
+            *(f"before {key}\u3000: private after" for key in names.split()),
+            *(f"{scheme}://owner:private@demo.invalid/?pwd=private&keep=visible" for scheme in protocols.split()),
+            "jdbc:postgresql://demo.invalid/db?auth=private&mode=visible",
+            "poſtgreſ://demo:private@demo.invalid/db",
+            "https://a/p?next=https://b/p?token=https://inner.invalid/private&mode=visible",
+            "Notes? 100%_! A & B # C? https://a/p?mode=visible#section&auth=visible",
+        ]
+        if self.provider == "mysql":
+            samples.extend(word * (65000 // len(word)) + "=?" for word in ("password", "host", "db", "https://"))
+        for raw in samples:
+            source = select(literal(raw).label("description")).subquery()
+            for profile in ("strict", "internal"):
+                with self.subTest(provider=self.provider, profile=profile, prefix=raw[:26]):
+                    label = public_catalog_label(source.c.description, profile)
+                    _, rows = fetch_all_core(self.profile, select(label.label("visible")))
+                    self.assertEqual(rows, [(redact_public_text(raw, profile),)])

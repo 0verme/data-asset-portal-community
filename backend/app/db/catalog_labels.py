@@ -197,7 +197,7 @@ def _mysql_label(element, compiler, **kw):
 
     masked = value
     if isinstance(element, _InternalLabel):
-        for pattern, keep in zip(mysql_catalog_uri_patterns(), ("$1", "$1", "$1", "$1$2")):
+        for pattern, keep in zip(mysql_catalog_uri_patterns(), ("$1", "$1$2", "$1$2", "$1$2$3")):
             masked = replace(masked, pattern, keep)
         masked = case((func.regexp_like(value, bind(uri), "i"), masked), else_=value)
         replacement, _ = reference_text_masks("internal")
