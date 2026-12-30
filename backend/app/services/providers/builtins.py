@@ -23,6 +23,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from ...db.catalog_labels import asset_match_text
 from ..asset_field_match import (
     ASSET_FIELD_ACTIVE_VALUE,
     ASSET_FIELD_MATCH_COLUMNS,
@@ -155,6 +156,7 @@ def _build_code_table(row: dict[str, Any], matched_fields: list[dict[str, str]])
 
 register_search_entity({
     "type": "asset",
+    "project_match_text": asset_match_text,
     "label": "资产",
     "module": "dwm",
     "from": (

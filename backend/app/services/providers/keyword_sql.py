@@ -8,6 +8,9 @@ from __future__ import annotations
 
 import json
 
+from sqlalchemy import literal_column
+from sqlalchemy.dialects import mysql, postgresql, sqlite
+
 from ...db.catalog_labels import TrimCatalogLabel
 from ...security.public_field_policy import public_field_class_visible
 
@@ -23,6 +26,8 @@ class KeywordSQL:
     def __init__(self, entity, profile, escape, dialect):
         self.dialect = dialect
         self.entity = entity
+        self.profile = profile
+        self.projections = {}
         self.columns = _visible_matchers(entity, profile)
         self.child = entity.get("field_match")
         self.fields = _visible_matchers(self.child, profile) if self.child else []
@@ -34,6 +39,23 @@ class KeywordSQL:
         self.escape = escape
         self.params = []
 
+    def _match_text(self, column):
+        project = self.entity.get("project_match_text")
+        if not project:
+            return self._text(column)
+        # Compile each registered expression once. Reuse the same profile
+        # projection as the warehouse list in hits, totals and evidence.
+        expr = column["expr"]
+        if expr not in self.projections:
+            provider = {"mysql": mysql, "sqlite": sqlite}.get(self.dialect, postgresql)
+            projection = project(literal_column(expr), self.profile)
+            compiled = projection.compile(dialect=provider.dialect(paramstyle="qmark"))
+            values = compiled.params
+            self.projections[expr] = (compiled.string, tuple(values[k] for k in compiled.positiontup))
+        sql, params = self.projections[expr]
+        self.params.extend(params)
+        return self._text({"expr": sql})
+
     def _text(self, column):
         # A registered expression can be numeric. MySQL supports CHAR here,
         # while the other providers use TEXT.
@@ -41,7 +63,7 @@ class KeywordSQL:
         return f"CAST({column['expr']} AS {target})"
 
     def _match(self, column, pattern):
-        value = f"LOWER(COALESCE({self._text(column)}, ''))"
+        value = f"LOWER(COALESCE({self._match_text(column)}, ''))"
         if pattern is None:
             # The page's (key, pattern) pairs are bound in VALUES.
             self.params.append(self.escape)

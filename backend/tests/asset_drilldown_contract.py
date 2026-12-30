@@ -152,3 +152,46 @@ class AssetDrilldownContract:
                                     self.asset_ids if strict else self.asset_ids[::-1],
                                     rows(orderBy=alias.upper() + " asc"),
                                 )
+
+    def test_asset_drilldown_uses_visible_text_for_counts_and_evidence(self):
+        self._drilldown_catalog()
+        visible, host, path = (self.drill_layer + word for word in ("public", "host", "path"))
+        with database_transaction():
+            execute_statements_core(self.profile, [
+                update(asset_table).where(asset_table.c.asset_id.in_(self.asset_ids)).values(
+                    table_cn_name="catalog", table_desc=f"{visible} host={host}",
+                ),
+                update(asset_field).where(asset_field.c.field_id.in_(self.field_ids)).values(
+                    field_cn_name="", field_desc=f"path={path} host=member",
+                ),
+                update(asset_field).where(asset_field.c.field_id == self.field_ids[1]).values(
+                    field_desc=f"{visible} path={path} host=member",
+                ),
+            ])
+        service = AssetsService()
+        for profile in ("strict", "internal"):
+            for word, count in ((host, 0 if profile == "strict" else 2), (path, 0), (visible, 2)):
+                with self.subTest(profile=profile, word=word, route="search"):
+                    result, _ = self._keyword(word, "asset", profile=profile)
+                    self.assertEqual(count, result["total"])
+                    if word == visible:
+                        item = result["groups"][0]["items"][0]
+                        fields = [x for x in item["matchedFields"] if x["label"] == "字段"]
+                        self.assertEqual(1, len(fields))
+                        self.assertIn(visible, fields[0]["value"])
+                        self.assertNotIn(path, str(item))
+                with self.subTest(profile=profile, word=word, route="warehouse"):
+                    page = service.get_asset_table_page(layer=self.drill_layer, keyword=word, profile=profile)
+                    self.assertEqual(count, page["total"])
+            expected = int(profile == "internal")
+            with self.subTest(profile=profile, expanded="search"):
+                result, _ = self._keyword(
+                    self.drill_layer + "unused", "asset", terms=(path, host), profile=profile,
+                )
+                self.assertEqual(expected * 2, result["total"])
+                self.assertNotIn(path, result.get("expandedTerms", []))
+            with self.subTest(profile=profile, expanded="warehouse"):
+                page = service.get_asset_table_page(
+                    layer=self.drill_layer, keyword="客户", keyword_mode="expanded", profile=profile,
+                )
+                self.assertEqual(expected, page["total"])

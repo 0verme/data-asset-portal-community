@@ -2,7 +2,7 @@
 
 import re
 
-from sqlalchemy import String, and_, case, func, or_
+from sqlalchemy import String, and_, case, func, or_, type_coerce
 from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.sql.functions import FunctionElement
 
@@ -107,10 +107,21 @@ class ReferenceLabel(FunctionElement):
         super().__init__(column, profile, replacement, *map(_sql_reference_mask, masks))
 
 
+def _needs_mask(value):
+    # Bind complete patterns so a qmark driver and a format driver consume
+    # the same fragment. SQLite LIKE stops at NUL, so use instr there.
+    return or_(value.like("%:%"), value.like("%=%"))
+
+
+def _sqlite_mask(value, masked):
+    markers = or_(func.instr(value, ":"), func.instr(value, "="))
+    return case((markers, masked), else_=value)
+
+
 @compiles(ReferenceLabel, "sqlite")
 def _sqlite_reference_label(element, compiler, **kw):
     value, profile, *_ = element.clauses
-    return compiler.process(func.dap_reference_label(value, profile), **kw)
+    return compiler.process(_sqlite_mask(value, func.dap_reference_label(value, profile)), **kw)
 
 
 @compiles(ReferenceLabel)
@@ -124,8 +135,7 @@ def _reference_label(element, compiler, **kw):
             masked = func.regexp_replace(masked, pattern, replacement, "gi")
     # Most labels cannot contain a URI, credential, path or locator. Avoid
     # running regexes for them, including when scanning for an exact total.
-    may_need_mask = or_(value.contains(":"), value.contains("="))
-    return compiler.process(case((may_need_mask, masked), else_=value), **kw)
+    return compiler.process(case((_needs_mask(value), masked), else_=value), **kw)
 
 
 def public_catalog_label(column, profile):
@@ -144,7 +154,7 @@ class _InternalLabel(FunctionElement):
 @compiles(_InternalLabel, "sqlite")
 def _sqlite_internal_label(element, compiler, **kw):
     (value,) = element.clauses
-    return compiler.process(func.dap_internal_label(value), **kw)
+    return compiler.process(_sqlite_mask(value, func.dap_internal_label(value)), **kw)
 
 
 @compiles(_InternalLabel)
@@ -171,8 +181,14 @@ def _internal_label(element, compiler, **kw):
     replacement, (_, *patterns) = reference_text_masks("internal")
     for pattern in patterns:
         masked = replace(masked, pattern, replacement)
-    maybe_sensitive = or_(value.contains(":"), value.contains("="))
-    return compiler.process(case((maybe_sensitive, masked), else_=value), **kw)
+    return compiler.process(case((_needs_mask(value), masked), else_=value), **kw)
+
+
+def asset_match_text(column, profile):
+    # MySQL asset labels are at most VARCHAR(2000), including field_desc
+    # (Text in the common model). Give ICU a finite bound without casting
+    # or shortening the source value on any database.
+    return public_catalog_label(type_coerce(column, String(2000)), profile)
 
 
 def catalog_label_probe(db_profile, statement, name, title, rules, *, profile):

@@ -450,7 +450,7 @@ class AssetsService(AuditActorMixin):
             asset_table.c.table_desc,
         ]
         if match:
-            columns.append(field_preview(match))
+            columns.append(field_preview(match, profile))
         order = self._normalize_asset_order(order_by, profile)
         ordered_by_domain = order[0].element is asset_domain.c.domain_name
         with_domain = asset_table.outerjoin(
