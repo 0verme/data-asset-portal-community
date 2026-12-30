@@ -27,10 +27,9 @@ class ReportLineageResolverTests(unittest.TestCase):
             20: {"assetId": 20, "tableName": "events", "schemaName": "archive", "qualifiedName": "archive.events"},
             30: {"assetId": 30, "tableName": "events", "schemaName": "warehouse", "qualifiedName": "warehouse.events"},
         }
-        self.service._asset_lookup = MagicMock(side_effect=lambda ids=None: (
-            {asset_id: assets[asset_id] for asset_id in (ids or ()) if asset_id in assets},
-            {},
-        ))
+        self.service._asset_lookup = MagicMock(side_effect=lambda ids: {
+            asset_id: assets[asset_id] for asset_id in ids if asset_id in assets
+        })
 
     def _report_item(self):
         return {

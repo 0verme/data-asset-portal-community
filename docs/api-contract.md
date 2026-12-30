@@ -955,8 +955,9 @@ Base Path: `/api/reports`
 - `name`、`type`、`status`、`ownerDept`、`ownerName` 必填
 - `effectiveDate`、`expireDate` 如传入必须为 `yyyy-mm-dd`
 - `expireDate` 不得早于 `effectiveDate`
-- `relatedTables`、`relatedIndicators` 必须为数组，且引用对象必须在现有资产表 / 指标台账中存在
-- `relatedTables[]` 优先使用 canonical `assetId`；仅传 `tableName` 时，0 个匹配或多个同名匹配都会返回确定失败，不会 first match
+- 新增时必须提供 `relatedTables` 和 `relatedIndicators` 数组。编辑时省略某一项会沿用原引用，传空数组会清空。新选的表和指标必须存在且未删除。已保存在这份报表中的失效引用可继续保留，返回 `availability: "unknown"`。
+- 关联表优先按 `assetId` 验证。只有未提供编号或编号为空时才按 `tableName` 精确匹配。跨 schema 同名时返回 422，需选择稳定编号。无效编号不会改按表名匹配。按引用分批验证和回显，保留原有顺序和完整集合。
+- 新增或改码时，已有编码（包括软删除报表）返回 409（`REPORT_ALREADY_EXISTS`）。保留自己的编码可正常编辑。目标已删除或已改码时，用旧编码修改、删除会返回 404。并发争用内部编号时可能返回 409（`CONCURRENT_WRITE_CONFLICT`），请重新读取目标并核对内容后提交。
 - 写操作需要 `report:write`。
 
 ## 6. 词根管理模块 `roots`

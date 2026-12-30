@@ -19,13 +19,14 @@ from json import JSONDecodeError
 import os
 import re
 from copy import deepcopy
-from typing import Any, cast
 
 from sqlalchemy import and_, case, func, insert, or_, select, update
 
 from ..application import AuditActorMixin, actor_aware
+from .catalog_keys import bigint_keys, rows_by_key
 from .readiness import incomplete
 from .reference_options import report_values
+from .write_conflicts import key_write, resolve_write_conflicts
 
 # pyright: reportMissingImports=false
 
@@ -211,13 +212,30 @@ class ReportService(AuditActorMixin):
             raise ValueError("Unknown report option")
         return report_values(self._fetch_rows, history=value, **query)
 
-    def _domain_names(self):
-        rows = self._fetch_rows(
-            select(asset_domain.c.domain_name)
-            .where(and_(asset_domain.c.is_active == "Y", asset_domain.c.is_deleted == "N"))
-            .order_by(asset_domain.c.display_order, asset_domain.c.domain_name)
-        )
-        return {str(row.get("domain_name") or "").strip() for row in rows if row.get("domain_name")}
+    @staticmethod
+    def _label_matches(column, value):
+        # Trim only plausible matches. The final comparison is exact even on
+        # MySQL. Very long inputs cannot safely be used as SQLite LIKE patterns.
+        exact = ExactCatalogLabel(TrimCatalogLabel(column)) == value
+        if len(value) > 256:
+            return exact
+        literal = "%" + escape_like_keyword(value) + "%"
+        return and_(column.like(literal, escape=LIKE_ESCAPE_CHAR), exact)
+
+    def _domain_exists(self, value):
+        if "\0" in value:
+            return False
+        d = asset_domain.c
+        return bool(self._fetch_rows(select(d.domain_code).where(
+            d.is_active == "Y", d.is_deleted == "N", self._label_matches(d.domain_name, value),
+        ).limit(1))) or self._legacy_exists("domain_name", value)
+
+    def _legacy_exists(self, column, value):
+        if "\0" in value:
+            return False
+        return bool(self._fetch_rows(select(report_asset.c.report_pk).where(
+            report_asset.c.is_deleted == "N", self._label_matches(LEGACY_COLUMNS[column], value),
+        ).limit(1)))
 
     def _legacy_values(self, column):
         mapped_column = LEGACY_COLUMNS[column]
@@ -227,7 +245,7 @@ class ReportService(AuditActorMixin):
         return {str(row.get("value") or "").strip() for row in rows if row.get("value")}
 
     def _legacy_period_exists(self, value):
-        if not value:
+        if not value or "\0" in value:
             return False
         return bool(self._fetch_rows(
             select(report_asset.c.report_pk).where(
@@ -260,72 +278,54 @@ class ReportService(AuditActorMixin):
                 return payload
         raise ReportDataSourceError("报表关联数据格式无效，请联系管理员核查。")
 
-    def _asset_lookup(self, asset_ids=None):
-        """Return ``(by_asset_id, by_table_name)`` indexes for related tables.
+    @staticmethod
+    def _asset_columns():
+        t = asset_table.c
+        return t.asset_id, t.table_cn_name, t.schema_name, t.qualified_name, t.layer_code, t.domain_code
 
-        ``table_name`` is intentionally kept as a list per name: reviews of
-        stored report payloads must see ambiguity instead of silently keeping
-        the latest row.
-        """
-        statement = (
-            select(
-                asset_table.c.asset_id,
-                asset_table.c.table_name,
-                asset_table.c.table_cn_name,
-                asset_table.c.schema_name,
-                asset_table.c.qualified_name,
-                asset_table.c.layer_code,
-                asset_table.c.domain_code,
-            )
-            .where(asset_table.c.is_deleted == "N")
-            .order_by(asset_table.c.table_name, asset_table.c.asset_id)
-        )
-        if asset_ids is not None:
-            ids = sorted({int(value) for value in asset_ids if value is not None})
-            if not ids:
-                return {}, {}
-            statement = statement.where(asset_table.c.asset_id.in_(ids))
-        rows = self._fetch_rows(statement)
-        by_asset_id = {}
-        by_table_name = {}
-        for row in rows:
-            table_name = str(row.get("table_name") or "")
-            if not table_name:
-                continue
-            try:
-                asset_id = int(row["asset_id"])
-            except (KeyError, TypeError, ValueError):
-                continue
-            entry = {
-                "assetId": asset_id,
-                "tableName": table_name,
-                "tableCn": row.get("table_cn_name") or table_name,
-                "schemaName": row.get("schema_name") or "",
-                "qualifiedName": row.get("qualified_name") or "",
-                "layer": row.get("layer_code") or "",
-                "domain": row.get("domain_code") or "",
-            }
-            by_asset_id[asset_id] = entry
-            by_table_name.setdefault(table_name, []).append(entry)
-        return by_asset_id, by_table_name
+    @staticmethod
+    def _asset_entry(row):
+        return {
+            "assetId": int(row["asset_id"]),
+            "tableName": row["table_name"],
+            "tableCn": row.get("table_cn_name") or row["table_name"],
+            "schemaName": row.get("schema_name") or "",
+            "qualifiedName": row.get("qualified_name") or "",
+            "layer": row.get("layer_code") or "",
+            "domain": row.get("domain_code") or "",
+        }
 
-    def _indicator_lookup(self, indicator_ids=None):
-        statement = (
-            select(
-                indicator_item.c.indicator_id,
-                indicator_item.c.indicator_name,
-                indicator_item.c.dimension_code,
-                indicator_item.c.path_desc,
-            )
-            .where(indicator_item.c.is_deleted == "N")
-            .order_by(indicator_item.c.indicator_id)
-        )
-        if indicator_ids is not None:
-            ids = sorted({str(value).strip().upper() for value in indicator_ids if value})
-            if not ids:
-                return {}
-            statement = statement.where(indicator_item.c.indicator_id.in_(ids))
-        rows = self._fetch_rows(statement)
+    def _asset_lookup(self, asset_ids):
+        t = asset_table.c
+        statement = select(t.table_name, *self._asset_columns()).where(t.is_deleted == "N")
+        rows = rows_by_key(self._fetch_rows, statement, t.asset_id, bigint_keys(asset_ids))
+        return {int(row["asset_id"]): self._asset_entry(row) for row in rows if row["table_name"]}
+
+    def _legacy_asset_lookup(self, names):
+        # A missing name may retain an old snapshot. A present, ambiguous
+        # name must fail. Read the count and the unique row in one snapshot.
+        t = asset_table.c
+        name = ExactCatalogLabel(t.table_name)
+        statement = select(
+            name.label("table_name"), func.count().label("matches"),
+            *(func.min(column).label(column.name) for column in self._asset_columns()),
+        ).where(
+            t.is_deleted == "N",
+            # MySQL utf8mb4_bin pads with spaces. Request names are stripped.
+            func.length(t.table_name) == func.length(func.rtrim(t.table_name)),
+        ).group_by(name)
+        keys = (value for value in names if value and "\0" not in value)
+        rows = rows_by_key(self._fetch_rows, statement, name, keys)
+        return {
+            row["table_name"]: self._asset_entry(row) if int(row["matches"]) == 1 else None
+            for row in rows
+        }
+
+    def _indicator_lookup(self, indicator_ids):
+        i = indicator_item.c
+        statement = select(i.indicator_id, i.indicator_name, i.dimension_code, i.path_desc).where(i.is_deleted == "N")
+        keys = {value for value in indicator_ids if value and "\0" not in value}
+        rows = rows_by_key(self._fetch_rows, statement, i.indicator_id, keys)
         return {
             str(row["indicator_id"]): {
                 "indicatorId": str(row["indicator_id"]),
@@ -334,15 +334,12 @@ class ReportService(AuditActorMixin):
                 "path": row.get("path_desc") or "",
             }
             for row in rows
-            if row.get("indicator_id")
+            if row["indicator_id"] in keys
         }
 
     def _indicator_source_rows(self, indicator_ids):
         """Read active source relations and legacy stable IDs for linked metrics."""
-        ids = sorted({str(value).strip().upper() for value in indicator_ids if value})
-        if not ids:
-            return {}
-        source_rows = self._fetch_rows(
+        statement = (
             select(
                 indicator_item.c.indicator_id,
                 indicator_item.c.source_asset_id.label("legacy_asset_id"),
@@ -361,16 +358,14 @@ class ReportService(AuditActorMixin):
                     indicator_source.c.is_deleted == "N",
                 ),
             ))
-            .where(
-                indicator_item.c.indicator_id.in_(ids),
-                indicator_item.c.is_deleted == "N",
-            )
+            .where(indicator_item.c.is_deleted == "N")
             .order_by(
                 indicator_item.c.indicator_id,
                 indicator_source.c.source_order,
                 indicator_source.c.source_pk,
             )
         )
+        source_rows = rows_by_key(self._fetch_rows, statement, indicator_item.c.indicator_id, indicator_ids)
         grouped = {}
         for row in source_rows:
             indicator_id = str(row.get("indicator_id") or "").upper()
@@ -392,21 +387,10 @@ class ReportService(AuditActorMixin):
         return grouped
 
     def _field_lookup(self, field_ids):
-        ids = sorted({int(value) for value in field_ids if value is not None})
-        if not ids:
-            return {}
-        rows = self._fetch_rows(select(
-            asset_field.c.field_id,
-            asset_field.c.asset_id,
-            asset_field.c.field_name,
-            asset_field.c.field_cn_name,
-            asset_field.c.is_deleted,
-        ).where(asset_field.c.field_id.in_(ids)))
-        return {
-            int(row["field_id"]): row
-            for row in rows
-            if row.get("field_id") is not None
-        }
+        f = asset_field.c
+        statement = select(f.field_id, f.asset_id, f.field_name, f.field_cn_name, f.is_deleted)
+        rows = rows_by_key(self._fetch_rows, statement, f.field_id, bigint_keys(field_ids))
+        return {int(row["field_id"]): row for row in rows}
 
     def _normalize_payload(self, payload, *, defaults=None):
         if not isinstance(payload, dict):
@@ -439,9 +423,10 @@ class ReportService(AuditActorMixin):
             details.append({"field": "name", "message": "name is required"})
         if not report_type:
             details.append({"field": "type", "message": "type is required"})
-        elif report_type not in self._allowed_code_values(REPORT_TYPE_CATEGORY, set()) | self._legacy_values("report_type"):
+        elif (report_type not in self._allowed_code_values(REPORT_TYPE_CATEGORY, set())
+              and not self._legacy_exists("report_type", report_type)):
             details.append({"field": "type", "message": f"type is not allowed: {report_type}"})
-        if domain and domain not in self._domain_names() | self._legacy_values("domain_name"):
+        if domain and not self._domain_exists(domain):
             details.append({"field": "domain", "message": f"domain does not exist: {domain}"})
         if not is_visible_editor_option(stat_period) or (
             stat_period not in self._allowed_code_values(REPORT_PERIOD_CATEGORY, set())
@@ -458,7 +443,8 @@ class ReportService(AuditActorMixin):
             details.append({"field": "status", "message": f"status is not allowed: {status}"})
         if not owner_dept:
             details.append({"field": "ownerDept", "message": "ownerDept is required"})
-        elif owner_dept not in self._allowed_code_values(DEPARTMENT_CATEGORY, set()) | self._legacy_values("owner_dept_name"):
+        elif (owner_dept not in self._allowed_code_values(DEPARTMENT_CATEGORY, set())
+              and not self._legacy_exists("owner_dept_name", owner_dept)):
             details.append({"field": "ownerDept", "message": f"ownerDept is not allowed: {owner_dept}"})
         if not owner_name:
             details.append({"field": "ownerName", "message": "ownerName is required"})
@@ -475,96 +461,9 @@ class ReportService(AuditActorMixin):
         if details:
             raise ReportValidationError(details)
 
-        related_tables = cast(list[dict[str, Any]], related_tables)
-        related_indicators = cast(list[dict[str, Any]], related_indicators)
-        asset_by_id, asset_by_name = self._asset_lookup()
-        indicator_lookup = self._indicator_lookup()
-        old_tables = {
-            str(item.get("assetId")): item for item in defaults.get("relatedTables", [])
-            if isinstance(item, dict) and item.get("assetId") is not None
-        }
-        old_legacy_tables = {
-            str(item.get("tableName") or "").strip(): item
-            for item in defaults.get("relatedTables", [])
-            if isinstance(item, dict) and item.get("assetId") is None and item.get("tableName")
-        }
-        old_indicators = {
-            str(item.get("indicatorId") or "").upper(): item
-            for item in defaults.get("relatedIndicators", []) if isinstance(item, dict)
-        }
-        normalized_tables = []
-        normalized_indicators = []
-        seen_table_keys = set()
-        seen_indicator_ids = set()
-
-        for index, item in enumerate(related_tables):
-            raw = item if isinstance(item, dict) else {}
-            raw_asset_id = raw.get("assetId")
-            if raw_asset_id is not None and str(raw_asset_id).strip():
-                try:
-                    asset_id = int(raw_asset_id)
-                except (TypeError, ValueError):
-                    details.append({"field": f"relatedTables[{index}].assetId", "message": f"assetId is invalid: {raw_asset_id}"})
-                    continue
-                match = asset_by_id.get(asset_id)
-                if not match:
-                    prior = old_tables.get(str(asset_id))
-                    if prior is None:
-                        details.append({"field": f"relatedTables[{index}].assetId", "message": f"related asset does not exist: {asset_id}"})
-                        continue
-                    match = {**prior, "assetId": asset_id, "availability": "unknown"}
-                dedupe_key = f"asset:{asset_id}"
-            else:
-                table_name = str(raw.get("tableName") or "").strip()
-                if not table_name:
-                    details.append({"field": f"relatedTables[{index}].tableName", "message": "tableName is required"})
-                    continue
-                matches = asset_by_name.get(table_name, [])
-                if not matches:
-                    prior = old_legacy_tables.get(table_name)
-                    if prior is None:
-                        details.append({"field": f"relatedTables[{index}].tableName", "message": f"related table does not exist: {table_name}"})
-                        continue
-                    match = {**prior, "availability": "unknown"}
-                    dedupe_key = f"legacy:{table_name}"
-                    if dedupe_key in seen_table_keys:
-                        continue
-                    seen_table_keys.add(dedupe_key)
-                    normalized_tables.append(match)
-                    continue
-                if len(matches) > 1:
-                    details.append({
-                        "field": f"relatedTables[{index}].tableName",
-                        "message": f"related table is ambiguous, use assetId: {table_name}",
-                    })
-                    continue
-                match = matches[0]
-                dedupe_key = f"table:{table_name}"
-            if dedupe_key in seen_table_keys:
-                continue
-            seen_table_keys.add(dedupe_key)
-            normalized_tables.append(match)
-
-        for index, item in enumerate(related_indicators):
-            indicator_id = str((item or {}).get("indicatorId") or "").strip().upper()
-            if not indicator_id:
-                details.append({"field": f"relatedIndicators[{index}].indicatorId", "message": "indicatorId is required"})
-                continue
-            if indicator_id in seen_indicator_ids:
-                continue
-            match = indicator_lookup.get(indicator_id)
-            if not match:
-                prior = old_indicators.get(indicator_id)
-                if prior is None:
-                    details.append({"field": f"relatedIndicators[{index}].indicatorId", "message": f"related indicator does not exist: {indicator_id}"})
-                    continue
-                match = {**prior, "indicatorId": indicator_id, "availability": "unknown"}
-            seen_indicator_ids.add(indicator_id)
-            normalized_indicators.append(match)
-
-        if details:
-            raise ReportValidationError(details)
-
+        normalized_tables, normalized_indicators = self._normalize_relations(
+            related_tables, related_indicators, defaults,
+        )
         return {
             "code": report_code,
             "name": report_name,
@@ -590,6 +489,105 @@ class ReportService(AuditActorMixin):
             "relatedIndicators": normalized_indicators,
             "remark": str(payload.get("remark") or "").strip(),
         }
+
+    @staticmethod
+    def _table_key(item):
+        raw = item if isinstance(item, dict) else {}
+        value = raw.get("assetId")
+        if value is None or not str(value).strip():
+            return None, str(raw.get("tableName") or "").strip()
+        try:
+            return int(value), None
+        except (TypeError, ValueError, OverflowError):
+            # A malformed explicit ID must never fall back to a different table by name.
+            return None, None
+
+    def _normalize_relations(self, related_tables, related_indicators, defaults):
+        details = []
+        table_keys = [self._table_key(item) for item in related_tables]
+        indicator_ids = [
+            str(item.get("indicatorId") or "").strip().upper() if isinstance(item, dict) else ""
+            for item in related_indicators
+        ]
+        asset_by_id = self._asset_lookup(asset_id for asset_id, _ in table_keys)
+        asset_by_name = self._legacy_asset_lookup(name for _, name in table_keys)
+        indicator_lookup = self._indicator_lookup(indicator_ids)
+        old_tables = {
+            str(item.get("assetId")): item for item in defaults.get("relatedTables", [])
+            if isinstance(item, dict) and item.get("assetId") is not None
+        }
+        old_legacy_tables = {
+            str(item.get("tableName") or "").strip(): item
+            for item in defaults.get("relatedTables", [])
+            if isinstance(item, dict) and item.get("assetId") is None and item.get("tableName")
+        }
+        old_indicators = {
+            str(item.get("indicatorId") or "").upper(): item
+            for item in defaults.get("relatedIndicators", []) if isinstance(item, dict)
+        }
+        normalized_tables = []
+        normalized_indicators = []
+        seen_table_keys = set()
+        seen_indicator_ids = set()
+
+        for index, (asset_id, table_name) in enumerate(table_keys):
+            if asset_id is not None:
+                match = asset_by_id.get(asset_id)
+                if match is None:
+                    prior = old_tables.get(str(asset_id))
+                    if prior is None:
+                        details.append({"field": f"relatedTables[{index}].assetId",
+                                        "message": f"related asset does not exist: {asset_id}"})
+                        continue
+                    match = {**prior, "assetId": asset_id, "availability": "unknown"}
+                dedupe_key = f"asset:{asset_id}"
+            elif table_name is None:
+                details.append({"field": f"relatedTables[{index}].assetId",
+                                "message": f"assetId is invalid: {related_tables[index]['assetId']}"})
+                continue
+            elif not table_name:
+                details.append({"field": f"relatedTables[{index}].tableName", "message": "tableName is required"})
+                continue
+            elif table_name not in asset_by_name:
+                prior = old_legacy_tables.get(table_name)
+                if prior is None:
+                    details.append({"field": f"relatedTables[{index}].tableName",
+                                    "message": f"related table does not exist: {table_name}"})
+                    continue
+                match = {**prior, "availability": "unknown"}
+                dedupe_key = f"legacy:{table_name}"
+            else:
+                match = asset_by_name[table_name]
+                if match is None:
+                    details.append({
+                        "field": f"relatedTables[{index}].tableName",
+                        "message": f"related table is ambiguous, use assetId: {table_name}",
+                    })
+                    continue
+                dedupe_key = f"table:{table_name}"
+            if dedupe_key not in seen_table_keys:
+                seen_table_keys.add(dedupe_key)
+                normalized_tables.append(match)
+
+        for index, indicator_id in enumerate(indicator_ids):
+            if not indicator_id:
+                details.append({"field": f"relatedIndicators[{index}].indicatorId", "message": "indicatorId is required"})
+                continue
+            if indicator_id in seen_indicator_ids:
+                continue
+            match = indicator_lookup.get(indicator_id)
+            if not match:
+                prior = old_indicators.get(indicator_id)
+                if prior is None:
+                    details.append({"field": f"relatedIndicators[{index}].indicatorId", "message": f"related indicator does not exist: {indicator_id}"})
+                    continue
+                match = {**prior, "indicatorId": indicator_id, "availability": "unknown"}
+            seen_indicator_ids.add(indicator_id)
+            normalized_indicators.append(match)
+
+        if details:
+            raise ReportValidationError(details)
+        return normalized_tables, normalized_indicators
 
     def _build_report_filters(self, keyword=None, report_type=None, domain=None, status=None, owner_dept=None,
                               *, paged=False, profile=None, readiness=None):
@@ -688,7 +686,7 @@ class ReportService(AuditActorMixin):
         return item
 
     def _resolve_item_relations(self, items):
-        """Resolve report snapshots against active stable identities in one batch."""
+        """Resolve snapshots in batches of distinct active keys, preserving reference order."""
         asset_ids = {
             int(ref["assetId"])
             for item in items for ref in item["relatedTables"]
@@ -719,7 +717,7 @@ class ReportService(AuditActorMixin):
                 source["assetId"] = asset_id
             if asset_id is not None and str(asset_id).isdigit():
                 all_asset_ids.add(int(asset_id))
-        assets, _ = self._asset_lookup(all_asset_ids)
+        assets = self._asset_lookup(all_asset_ids)
 
         def status(active, unknown, configured):
             if not configured:
@@ -909,9 +907,30 @@ class ReportService(AuditActorMixin):
             raise ReportNotFoundError(report_code)
         return deepcopy(self._resolve_item_relations([self._row_to_item(rows[0])])[0])
 
+    def _ensure_available(self, code, *, exclude=None):
+        # The unique constraint covers deleted reports as well. Use the
+        # database's own equality rules, including its code collation.
+        r = report_asset.c
+        statement = select(r.report_pk).where(r.report_code == code)
+        if exclude is not None:
+            statement = statement.where(r.report_pk != exclude)
+        if self._fetch_rows(statement):
+            raise ReportAlreadyExistsError(code)
+
+    def _lock_report(self, report_code):
+        r = report_asset.c
+        statement = self._report_statement().add_columns(r.report_pk).where(
+            r.report_code == str(report_code or "").strip().upper(), r.is_deleted == "N",
+        )
+        rows = self._fetch_rows(self._db.for_update(statement))
+        if not rows:
+            raise ReportNotFoundError(report_code)
+        current = self._resolve_item_relations([self._row_to_item(rows[0])])[0]
+        return self._row_int(rows, "report_pk"), current
+
     @actor_aware
     def create_report(self, payload):
-        with operation_log_service.audit(
+        with resolve_write_conflicts(), operation_log_service.audit(
             module_name="报表资产",
             operation_type=OPERATION_TYPE_CREATE,
             operation_object=str((payload or {}).get("code") or "") if isinstance(payload, dict) else "",
@@ -922,9 +941,8 @@ class ReportService(AuditActorMixin):
             audit.after = item
             return item
 
-    def _insert_report(self, item, report_pk):
-        return insert(report_asset).values(
-            report_pk=report_pk,
+    def _report_values(self, item):
+        return dict(
             report_code=item["code"],
             report_name=item["name"],
             report_alias=item["alias"],
@@ -951,22 +969,24 @@ class ReportService(AuditActorMixin):
             related_tables_json=json.dumps(item["relatedTables"], ensure_ascii=False),
             related_indicators_json=json.dumps(item["relatedIndicators"], ensure_ascii=False),
             remark_desc=item["remark"],
-            is_deleted="N",
-            created_by=self._default_operator,
             updated_by=self._default_operator,
         )
 
     def _create_report(self, payload):
         item = self._normalize_payload(payload)
-        if any(current["code"] == item["code"] for current in self.get_reports()):
-            raise ReportAlreadyExistsError(item["code"])
-        report_pk = self._next_id(report_asset, report_asset.c.report_pk)
-        self._execute([self._insert_report(item, report_pk)])
+        self._ensure_available(item["code"])
+        statement = insert(report_asset).values(
+            **self._report_values(item),
+            report_pk=self._next_id(report_asset, report_asset.c.report_pk),
+            is_deleted="N", created_by=self._default_operator,
+        )
+        with key_write(lambda: self._ensure_available(item["code"])):
+            self._execute([statement])
         return self.get_report_detail(item["code"])
 
     @actor_aware
     def update_report(self, report_code, payload):
-        with operation_log_service.audit(
+        with resolve_write_conflicts(), operation_log_service.audit(
             module_name="报表资产",
             operation_type=OPERATION_TYPE_UPDATE,
             operation_object=report_code,
@@ -979,51 +999,19 @@ class ReportService(AuditActorMixin):
             return item
 
     def _update_report(self, report_code, payload):
-        normalized_code = str(report_code or "").strip().upper()
-        current = self.get_report_detail(normalized_code)
+        report_pk, current = self._lock_report(report_code)
         item = self._normalize_payload(payload, defaults=current)
-        rows = self._fetch_rows(
-            select(report_asset.c.report_pk).where(
-                and_(report_asset.c.report_code == normalized_code, report_asset.c.is_deleted == "N")
-            )
+
+        def check_code():
+            if item["code"] != current["code"]:
+                self._ensure_available(item["code"], exclude=report_pk)
+
+        check_code()
+        statement = update(report_asset).where(report_asset.c.report_pk == report_pk).values(
+            **self._report_values(item), updated_at=func.current_timestamp(),
         )
-        if not rows:
-            raise ReportNotFoundError(report_code)
-        if item["code"] != normalized_code and any(current_item["code"] == item["code"] for current_item in self.get_reports()):
-            raise ReportAlreadyExistsError(item["code"])
-        report_pk = self._row_int(rows, "report_pk")
-        self._execute([
-            update(report_asset).where(report_asset.c.report_pk == report_pk).values(
-                report_code=item["code"],
-                report_name=item["name"],
-                report_alias=item["alias"],
-                report_type=item["type"],
-                domain_name=item["domain"],
-                freq_code=item["freq"],
-                stat_period_code=item["statPeriod"],
-                date_caliber_code=item["statCaliber"],
-                date_caliber_other_desc="",
-                data_timeliness_code=item["dataDelay"],
-                data_timeliness_custom_desc="",
-                status_code=item["status"],
-                effective_date=item["effectiveDate"],
-                expire_date=item["expireDate"],
-                purpose_desc=item["purpose"],
-                stat_object_desc=item["statObject"],
-                stat_scope_desc=item["businessScopeTags"],
-                time_caliber_desc="",
-                filter_condition_desc=item["filterCondition"],
-                special_rule_desc=item["specialRule"],
-                owner_dept_name=item["ownerDept"],
-                owner_name=item["ownerName"],
-                maintainer_name=item["maintainerName"],
-                related_tables_json=json.dumps(item["relatedTables"], ensure_ascii=False),
-                related_indicators_json=json.dumps(item["relatedIndicators"], ensure_ascii=False),
-                remark_desc=item["remark"],
-                updated_by=self._default_operator,
-                updated_at=func.current_timestamp(),
-            )
-        ])
+        with key_write(check_code):
+            self._execute([statement])
         return current, self.get_report_detail(item["code"])
 
     @actor_aware
@@ -1037,23 +1025,11 @@ class ReportService(AuditActorMixin):
             audit.before = self._delete_report(report_code)
 
     def _delete_report(self, report_code):
-        normalized_code = str(report_code or "").strip().upper()
-        rows = self._fetch_rows(
-            select(report_asset.c.report_pk).where(
-                and_(report_asset.c.report_code == normalized_code, report_asset.c.is_deleted == "N")
-            )
+        report_pk, current = self._lock_report(report_code)
+        statement = update(report_asset).where(report_asset.c.report_pk == report_pk).values(
+            is_deleted="Y", updated_by=self._default_operator, updated_at=func.current_timestamp(),
         )
-        if not rows:
-            raise ReportNotFoundError(report_code)
-        current = self.get_report_detail(normalized_code)
-        report_pk = self._row_int(rows, "report_pk")
-        self._execute([
-            update(report_asset).where(report_asset.c.report_pk == report_pk).values(
-                is_deleted="Y",
-                updated_by=self._default_operator,
-                updated_at=func.current_timestamp(),
-            )
-        ])
+        self._execute([statement])
         return current
 
 

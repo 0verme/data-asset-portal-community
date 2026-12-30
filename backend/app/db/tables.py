@@ -101,7 +101,7 @@ asset_layer = _table(
 
 asset_table = _table(
     "p_asset_table",
-    Column("asset_id", Integer, primary_key=True),
+    Column("asset_id", BigInteger().with_variant(Integer(), "sqlite"), primary_key=True),
     Column("table_name", String(256), nullable=False),
     Column("table_cn_name", String(256)),
     Column("schema_name", String(128), nullable=False),
@@ -127,8 +127,8 @@ asset_table = _table(
 
 asset_field = _table(
     "p_asset_field",
-    Column("field_id", Integer, primary_key=True),
-    Column("asset_id", Integer, nullable=False),
+    Column("field_id", BigInteger().with_variant(Integer(), "sqlite"), primary_key=True),
+    Column("asset_id", BigInteger().with_variant(Integer(), "sqlite"), nullable=False),
     Column("field_name", String(256), nullable=False),
     Column("field_cn_name", String(256)),
     Column("data_type", String(128)),
@@ -678,7 +678,7 @@ root_change_log = _table(
 
 report_asset = _table(
     "p_report_asset",
-    Column("report_pk", Integer, primary_key=True),
+    Column("report_pk", BigInteger().with_variant(Integer(), "sqlite"), primary_key=True),
     Column("report_code", String(64), nullable=False),
     Column("report_name", String(256), nullable=False),
     Column("report_alias", String(256)),
