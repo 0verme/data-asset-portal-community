@@ -4,6 +4,8 @@ import { RemoteDiagnosticError } from "../api/http.ts";
 import { i18n } from "../i18n/index.ts";
 import { remoteDiagnosticMessage } from "../utils/remoteDiagnosticMessage.ts";
 import { getErrorMessage } from "../utils/ui.ts";
+import type { IndicatorSource } from "../data/indicators.ts";
+import { positiveCatalogId } from "../utils/catalogId.ts";
 import type { FormFieldErrors } from "../ui/formErrors.ts";
 
 export interface IndicatorFormValidationValues {
@@ -12,6 +14,7 @@ export interface IndicatorFormValidationValues {
   registrar: string;
   registeredAt: string;
   path: string;
+  sources?: IndicatorSource[];
 }
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -23,6 +26,10 @@ export function validateIndicatorForm(form: IndicatorFormValidationValues, t = i
   if (!form.name.trim()) errors["name"] = t("validation.name");
   if (!form.registrar.trim()) errors["registrar"] = t("validation.registrar");
   if (!DATE_RE.test(form.registeredAt.trim())) errors["registeredAt"] = t("validation.registeredAt");
+  if (form.sources?.some(source => (source.assetId != null && !positiveCatalogId(source.assetId)) ||
+      (source.fieldId != null && !positiveCatalogId(source.fieldId)))) {
+    errors["sources"] = t("validation.sources");
+  }
   if (!form.path.trim()) errors["path"] = t("validation.path");
   return errors;
 }

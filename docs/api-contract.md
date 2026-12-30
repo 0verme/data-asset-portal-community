@@ -845,7 +845,7 @@ Base Path: `/api/indicators`
 - `dimension`：维度码，大小写不敏感。取值完全由数据决定 —— 系统不内置任何合法业务维度清单，任何符合存储格式的码（`^[A-Za-z][A-Za-z0-9_]{0,15}$`）都可直接筛选；格式非法的值不命中任何行（不会回退成「未标注」桶）
 - `status`：`enabled` / `disabled`
 
-`sourceAssetId` 与 `resultFieldId` 是稳定的机器引用；`resultTableName` / `resultFieldName` 保留为展示和兼容快照。两者同时存在时，服务会校验字段属于来源资产；只提交 `resultFieldId` 时会 deterministic 推导来源资产。历史指标无法唯一精确匹配时这些 ID 可以为 `null`，不会按名称猜测。`aggregation` 只接受 `SUM`、`COUNT`、`COUNT_DISTINCT`、`AVG`、`MIN`、`MAX`、`NONE` 或 `null`；`semanticState` 与 `status` 分离，取 `candidate`、`certified`、`deprecated`，而 `status` 继续只表示 `enabled` / `disabled`。
+`sourceAssetId` 与 `resultFieldId` 是稳定的机器引用；`resultTableName` / `resultFieldName` 保留为展示和兼容快照。两者同时存在时，服务会校验字段属于来源资产；只提交非空的 `resultFieldId` 时，服务会根据字段归属推导来源资产，编辑时也可以跨表替换。只提交新的 `sourceAssetId` 会改为表级引用，提交与原来相同的表编号则保留原字段。仅将 `resultFieldId` 设为 `null` 会保留表并清空字段。历史指标无法唯一精确匹配时这些 ID 可以为 `null`，不会按名称猜测。`aggregation` 只接受 `SUM`、`COUNT`、`COUNT_DISTINCT`、`AVG`、`MIN`、`MAX`、`NONE` 或 `null`；`semanticState` 与 `status` 分离，取 `candidate`、`certified`、`deprecated`，而 `status` 继续只表示 `enabled` / `disabled`。
 
 #### 指标保存与来源
 

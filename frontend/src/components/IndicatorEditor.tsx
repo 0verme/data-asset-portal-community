@@ -97,8 +97,8 @@ function createFormState(initial: MockIndicatorItem | null | undefined): Indicat
     ? initial.sources
     : initial?.sourceAssetId != null || initial?.resultFieldId != null
       ? [{
-        assetId: positiveCatalogId(initial.sourceAssetId),
-        fieldId: positiveCatalogId(initial.resultFieldId),
+        assetId: initial.sourceAssetId ?? null,
+        fieldId: initial.resultFieldId ?? null,
         tableName: String(initial.resultTableName || ""),
         schemaName: "",
         qualifiedName: String(initial.sourceAssetQualifiedName || ""),
@@ -183,6 +183,7 @@ export function IndicatorEditor({
     registrar: t("fields.registrar"),
     registeredAt: t("fields.registeredAt"),
     path: t("fields.path"),
+    sources: t("fields.sourceReferences"),
   };
   const [confirmDiscard, setConfirmDiscard] = React.useState(false);
   const isEdit = mode === "edit";
@@ -422,8 +423,9 @@ export function IndicatorEditor({
             <label>{t("fields.meaning")}</label>
             <Textarea aria-label={t("fields.meaning")} className="ta" value={form.meaning} onChange={(event) => setValue("meaning", event.target.value)} placeholder={t("placeholder.meaning")} />
           </div>
-          <div className="fl full">
+          <div className="fl full" id={formFieldElementId(INDICATOR_FORM_ID, "sources")} data-form-field="sources" tabIndex={-1}>
             <label>{t("fields.sourceReferences")}</label>
+            {errors["sources"] && <div className="match-hint" role="alert" style={{ color: "var(--danger)" }}>{errors["sources"]}</div>}
             {form.sources.length > 0 && <div className="match-hint">{t("source.searchHint")}</div>}
             {form.sources.map((source, index) => {
               const tableTitle = t("source.tableNumber", { number: index + 1 });
@@ -438,10 +440,10 @@ export function IndicatorEditor({
               const savedTableLabel = selectedTable ? assetLabel(selectedTable)
                 : !options.selectedTables.resolved?.has(source.assetId ?? 0) && source.availability === "available" ? tableSnapshot
                 : t("source.unresolved", { name: tableSnapshot });
-              const extraAsset = source.assetId && !tableItems.some(item => item.assetId === source.assetId)
+              const extraAsset = source.assetId != null && !tableItems.some(item => item.assetId === source.assetId)
                 ? [{ label: savedTableLabel, value: source.assetId }]
                 : [];
-              const extraField = source.fieldId && !fieldItems.some(item => item.fieldId === source.fieldId)
+              const extraField = source.fieldId != null && !fieldItems.some(item => item.fieldId === source.fieldId)
                 ? [{ label: selectedField ? fieldLabel(selectedField)
                   : source.availability === "available" && source.fieldName && !options.missingField(source)
                     ? [source.fieldCn, source.fieldName].filter(Boolean).join(" · ")
@@ -462,7 +464,7 @@ export function IndicatorEditor({
                         ...extraAsset,
                         ...tableItems.map(asset => ({ label: assetLabel(asset), value: asset.assetId })),
                       ]}
-                      value={source.assetId || ""}
+                      value={source.assetId ?? ""}
                       placeholder={t("source.selectTable")}
                       onValueChange={value => { if (value !== null) handleSourceAssetChange(index, String(value)); }}
                     />
@@ -476,14 +478,14 @@ export function IndicatorEditor({
                       id={`indicator-source-field-${index}`}
                       aria-label={fieldTitle}
                       className="inp"
-                      disabled={!source.assetId}
-                      onOpenChange={open => { if (open) options.showFields(index, source.assetId); }}
+                      disabled={!positiveCatalogId(source.assetId)}
+                      onOpenChange={open => { if (open) options.showFields(index, positiveCatalogId(source.assetId)); }}
                       items={[
                         { label: t("source.wholeTable"), value: "" },
                         ...extraField,
                         ...fieldItems.map(field => ({ label: fieldLabel(field), value: field.fieldId })),
                       ]}
-                      value={source.fieldId || ""}
+                      value={source.fieldId ?? ""}
                       placeholder={t("source.wholeTable")}
                       onValueChange={value => { if (value !== null) handleSourceFieldChange(index, String(value)); }}
                     />

@@ -14,7 +14,7 @@
 // limitations under the License.
 
 import { API_MODE } from "../config/apiMode.ts";
-import { positiveCatalogId } from '../utils/catalogId.ts';
+import { isWideId, positiveCatalogId } from '../utils/catalogId.ts';
 import { requestRemote } from './http.ts';
 import { parseCollectionResponse } from './collectionResponse.ts';
 import { mockReferencePage, parseReferencePage, referenceText, type ReferencePage, type ReferenceQuery } from './referenceOptions.ts';
@@ -80,6 +80,12 @@ function firstPresentNullable(
 function referenceId(...values: unknown[]) {
   const raw = values.find(value => value != null && (typeof value !== 'string' || value.trim() !== ''));
   if (raw == null) return null;
+  // SQLite imports and early schemas can expose signed placeholders. Keep
+  // their exact value for display and repair. They are never selectable IDs.
+  if (typeof raw === 'number' && Number.isSafeInteger(raw) && raw <= 0) return raw;
+  if (typeof raw === 'string' && /^(?:0|-[1-9]\d{0,18})$/.test(raw) && BigInt(raw) >= -(2n ** 63n)) {
+    return isWideId(raw) ? raw : Number(raw);
+  }
   const id = positiveCatalogId(raw);
   if (id == null) throw new Error('Invalid indicator item');
   return id;
@@ -111,19 +117,23 @@ function normalizeIndicator(item: unknown): MockIndicatorItem {
     ? record['sources'].flatMap((value) => {
       if (!value || typeof value !== 'object' || Array.isArray(value)) return [];
       const source = value as Record<string, unknown>;
+      const assetId = referenceId(source['assetId'], source['sourceAssetId'], source['asset_id'], source['source_asset_id']);
+      const fieldId = referenceId(
+        source['fieldId'], source['sourceFieldId'], source['resultFieldId'],
+        source['field_id'], source['source_field_id'], source['result_field_id'],
+      );
+      const resolved = source['availability'] === 'available' && positiveCatalogId(assetId) &&
+        (fieldId == null || positiveCatalogId(fieldId));
       return [{
-        relationId: referenceId(source['relationId'], source['relation_id']),
-        assetId: referenceId(source['assetId'], source['sourceAssetId'], source['asset_id'], source['source_asset_id']),
-        fieldId: referenceId(
-          source['fieldId'], source['sourceFieldId'], source['resultFieldId'],
-          source['field_id'], source['source_field_id'], source['result_field_id'],
-        ),
+        relationId: positiveCatalogId(source['relationId'] ?? source['relation_id']),
+        assetId,
+        fieldId,
         tableName: firstPresent(source, ['tableName', 'table_name'], ''),
         schemaName: firstPresent(source, ['schemaName', 'schema_name'], ''),
         qualifiedName: firstPresent(source, ['qualifiedName', 'qualified_name'], ''),
         fieldName: firstPresent(source, ['fieldName', 'field_name'], ''),
         fieldCn: firstPresent(source, ['fieldCn', 'field_cn_name'], ''),
-        availability: source['availability'] === 'available' ? 'available' as const : 'unknown' as const,
+        availability: resolved ? 'available' as const : 'unknown' as const,
       }];
     })
     : [];

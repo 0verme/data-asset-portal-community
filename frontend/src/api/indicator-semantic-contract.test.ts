@@ -42,3 +42,23 @@ test("indicator pages preserve legacy and nested IDs without stringifying an uns
     assert.throws(() => parse({ sources: [{ assetId: 1, sourceFieldId: bad }] }), /Invalid indicator/);
   }
 });
+
+test("signed historical source keys do not hide unrelated rows or become selectable references", () => {
+  const page = normalizeIndicatorPage({
+    items: [
+      { id: "valid", sources: [{ relationId: 0, assetId: 7, fieldId: 8, availability: "available" }] },
+      parseCatalogJson('{"id":"old","sourceAssetId":0,"result_field_id":-1,' +
+        '"sources":[{"relationId":-9007199254740995,"assetId":0,"fieldId":-9007199254740993,' +
+        '"tableName":"snapshot","availability":"available"}]}'),
+    ],
+    page: 1, pageSize: 20, total: 2, facets: { dimension: {}, status: {} }, stats: { indicatorCount: 2 },
+  });
+  assert.deepEqual(page.items.map(item => item.id), ["valid", "old"]);
+  assert.equal(page.items[0]!.sources![0]!.availability, "available");
+  assert.equal(page.items[0]!.sources![0]!.relationId, null);
+  const old = page.items[1]!;
+  assert.deepEqual([old.sourceAssetId, old.resultFieldId], [0, -1]);
+  const row = old.sources![0]!;
+  assert.deepEqual([row.availability, row.tableName, row.assetId, row.fieldId, row.relationId],
+    ["unknown", "snapshot", 0, "-9007199254740993", null]);
+});

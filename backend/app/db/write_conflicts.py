@@ -18,10 +18,12 @@ def is_unique_violation(error: Exception) -> bool:
             code = getattr(cause, "sqlite_errorcode", None)
             if code in (sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY, sqlite3.SQLITE_CONSTRAINT_UNIQUE):
                 return True
-            # business_identity_schema checks the very same PK/code collision
-            # before the native UNIQUE constraint. Other trigger failures (e.g.
-            # identity reassignment or catalog generation) must keep propagating.
-            if code == sqlite3.SQLITE_CONSTRAINT_TRIGGER and str(cause) == "identity replacement prohibited":
+            # Enrolled SQLite catalogs check PK/code collisions before UNIQUE.
+            # Unrelated triggers (e.g. reassignment or generation) must propagate.
+            if code == sqlite3.SQLITE_CONSTRAINT_TRIGGER and str(cause) in {
+                "identity replacement prohibited",
+                "metric import conflicts with an existing record",
+            }:
                 return True
         args = getattr(cause, "args", ())
         if type(cause).__name__ == "IntegrityError" and args and args[0] == 1062:

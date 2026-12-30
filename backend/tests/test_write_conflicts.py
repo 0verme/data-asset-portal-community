@@ -56,6 +56,29 @@ class WriteConflictTests(unittest.TestCase):
                 db.execute("INSERT INTO sample VALUES (?, ?)", args)
             self.assertEqual(unique, is_unique_violation(raised.exception))
 
+    def test_sqlite_enrolled_metric_conflict_is_distinct_from_identity_failures(self):
+        from backend.tests.test_open_metric import INSERT, enroll, fixture, writer
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = root / "main.db"
+            fixture(path)
+            enroll(path, root, "fixture")
+            with writer(path) as db:
+                db.execute(INSERT, (1, "FIRST"))
+                for args in ((1, "OTHER"), (2, "FIRST")):
+                    with self.assertRaises(sqlite3.IntegrityError) as collision:
+                        db.execute(INSERT, args)
+                    self.assertTrue(is_unique_violation(collision.exception))
+                with self.assertRaises(sqlite3.IntegrityError) as invalid:
+                    db.execute(INSERT, (0, "INVALID"))
+                self.assertFalse(is_unique_violation(invalid.exception))
+                with self.assertRaises(sqlite3.IntegrityError) as reassigned:
+                    db.execute("UPDATE dwp.p_indicator_item SET indicator_pk=3")
+                self.assertFalse(is_unique_violation(reassigned.exception))
+
     def test_recheck_runs_outside_failed_transaction_and_never_on_audit_or_commit(self):
         events = []
 

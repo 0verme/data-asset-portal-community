@@ -5,7 +5,7 @@ import {
 } from "../api/assets.ts";
 import { API_MODE } from "../config/apiMode.ts";
 import type { IndicatorSource } from "../data/indicators.ts";
-import type { CatalogId } from "../utils/catalogId.ts";
+import { type CatalogId, positiveCatalogId } from "../utils/catalogId.ts";
 import { useReferencePage } from "./useReferencePage.ts";
 
 type FieldKey = Pick<FieldOption<CatalogId>, "assetId" | "fieldId">;
@@ -66,10 +66,12 @@ function useSelection<K extends SelectionKey, T>(
 function savedFieldKeys(saved: IndicatorSource[]) {
   const pairs = new Map<IndicatorSource, FieldKey>();
   for (const row of saved) {
-    if (!row.assetId || !row.fieldId) continue;
+    const assetId = positiveCatalogId(row.assetId);
+    const fieldId = positiveCatalogId(row.fieldId);
+    if (!assetId || !fieldId) continue;
     // Remote detail joins active fields. Mock detail contains a saved snapshot only.
     if (API_MODE === "remote" && row.availability === "available" && row.fieldName && row.fieldCn) continue;
-    pairs.set(row, { assetId: row.assetId, fieldId: row.fieldId });
+    pairs.set(row, { assetId, fieldId });
   }
   return pairs;
 }
@@ -82,7 +84,10 @@ export function useIndicatorSources(saved: IndicatorSource[], sources: Indicator
   const fieldKeys = useMemo(() => savedFieldKeys(saved), [saved]);
   // Changing a table or field replaces that source object. A new choice already
   // carries its label, even when it has the same ID as an older snapshot.
-  const remainingTables = sources.flatMap((s, index) => s.assetId && !picked.has(index) ? [s.assetId] : []);
+  const remainingTables = sources.flatMap((s, index) => {
+    const id = positiveCatalogId(s.assetId);
+    return id && !picked.has(index) ? [id] : [];
+  });
   const remainingFields = sources.flatMap(s => fieldKeys.get(s) ?? []);
   const selectedTables = useSelection(saved, remainingTables, getSelectedTables);
   const selectedFields = useSelection(saved, remainingFields, getSelectedFields);

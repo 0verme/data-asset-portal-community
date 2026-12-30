@@ -15,6 +15,7 @@ from backend.app.services.indicator_service import (
 from backend.app.services.operation_log_service import AuditLogError, operation_log_service
 from backend.app.services.write_conflicts import ConcurrentWriteError
 from backend.tests.catalog_write_checks import assert_row_locked
+from backend.tests.test_system_list_pagination_integration import _RecordingCursor
 
 
 class _Rollback(Exception):
@@ -127,24 +128,31 @@ class IndicatorWriteContract:
             sources.extend([{"sourceAssetId": aid, "sourceFieldId": fid}, {"assetId": aid}])
             body = self._indicator_body(sources=sources)
             batches = []
-            persist = service._db.insert_rows
+            many = _RecordingCursor.executemany
 
-            def record(table, rows):
-                if table is indicator_source:
+            def record(cursor, sql, rows):
+                result = many(cursor, sql, rows)
+                if "p_indicator_source" in sql.lower():
                     batches.append(len(rows))
-                return persist(table, rows)
+                return result
 
-            with patch.object(service._db, "insert_rows", side_effect=record):
+            def check_budget(n, bound):
+                self.assertEqual(n, sum(batches))
+                self.assertLessEqual(max(batches), 400)
+                self.assertLessEqual(len(batches), 2)
+                single = sum("p_indicator_" in sql.lower() or "p_asset_" in sql.lower()
+                             for sql, _, _ in self.executed_sql)
+                self.assertLessEqual(single + len(batches), bound)
+                batches.clear()
+
+            with patch.object(_RecordingCursor, "executemany", record):
                 with self._indicator_reads(calls=5, rows=803) as counts:
                     item = service._create_indicator(body)
                 self.assertLessEqual(max(counts), 400)
-                self.assertEqual(402, sum(batches))
-                self.assertLessEqual(len(batches), 2)
-                self.assertLessEqual(max(batches), 400)
+                check_budget(402, 13)
                 with self._indicator_reads(calls=7, rows=1206):
                     before, saved = service._update_indicator(body["id"], dict(body, sources=sources[:-1]))
-                self.assertEqual(803, sum(batches))
-                self.assertLessEqual(len(batches), 4)
+                check_budget(401, 15)
 
             def pairs(metric):
                 return [(s["assetId"], s["fieldId"]) for s in metric["sources"]]
@@ -194,6 +202,22 @@ class IndicatorWriteContract:
             self.assertEqual([(self.asset_ids[0], self.field_ids[2])], [
                 (s["assetId"], s["fieldId"]) for s in replaced["sources"]
             ])
+            first, second = self.asset_ids
+            new_field = next_pk(self.profile, asset_field, asset_field.c.field_id)
+            service._db.execute(insert(asset_field).values(
+                field_id=new_field, asset_id=second, field_name=self.prefix + "OTHER", field_order=1,
+            ))
+            _, moved = service._update_indicator(code, dict(body, result_field_id=str(new_field)))
+            self.assertEqual((second, new_field), (moved["sourceAssetId"], moved["resultFieldId"]))
+            _, same = service._update_indicator(code, dict(body, sourceAssetId=f" +00{second} "))
+            self.assertEqual(new_field, same["resultFieldId"])
+            with self.assertRaises(IndicatorValidationError):
+                service._update_indicator(code, dict(body, sourceAssetId=first, resultFieldId=new_field))
+            _, table = service._update_indicator(code, dict(body, source_asset_id=first))
+            self.assertEqual((first, None), (table["sourceAssetId"], table["resultFieldId"]))
+            service._update_indicator(code, dict(body, resultFieldId=self.field_ids[0]))
+            _, cleared = service._update_indicator(code, dict(body, resultFieldId=None))
+            self.assertEqual((first, None), (cleared["sourceAssetId"], cleared["resultFieldId"]))
             service._update_indicator(code, dict(body, sources=[]))
             empty = service.get_indicator_detail(code)
             self.assertEqual([], empty["sources"])
@@ -255,6 +279,24 @@ class IndicatorWriteContract:
                         mutate()
                 self.assertEqual(original, service.get_indicator_detail(code))
                 self.assertEqual(previous, service._fetch_rows(history))
+
+    def test_indicator_write_rechecks_duplicate_code_after_rollback(self):
+        service = self.indicator
+        code = self.indicator_codes[0]
+        before = service.get_indicator_detail(code)
+        check = service._ensure_available
+        attempts = []
+
+        def stale_preflight(key):
+            attempts.append(key)
+            if len(attempts) > 1:
+                check(key)
+
+        with self._indicator_codes(), patch.object(service, "_ensure_available", side_effect=stale_preflight):
+            with self.assertRaises(IndicatorAlreadyExistsError):
+                service.create_indicator(self._indicator_body(id=code))
+        self.assertEqual([code, code], attempts)
+        self.assertEqual(before, service.get_indicator_detail(code))
 
     def test_indicator_write_proxy_key_collision_is_not_a_code_duplicate(self):
         service = self.indicator

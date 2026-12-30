@@ -80,6 +80,26 @@ def _payload_value(payload, defaults, *keys, default=None):
     return default
 
 
+def _source_values(payload, defaults):
+    """Honor a legacy single-source replacement without mixing two owners."""
+    asset_keys = ("sourceAssetId", "source_asset_id")
+    field_keys = ("resultFieldId", "result_field_id")
+    has_asset = any(key in payload for key in asset_keys)
+    has_field = any(key in payload for key in field_keys)
+    asset = _payload_value(payload, defaults, *asset_keys)
+    field = _payload_value(payload, defaults, *field_keys)
+    if not has_asset and not has_field:
+        return _payload_value(payload, defaults, "sources"), asset, field
+    if has_field and not has_asset and field is not None:
+        asset = None  # Infer the submitted field's actual owner, even on PUT.
+    elif has_asset and not has_field and asset is not None and defaults:
+        # An unchanged ID preserves its field. A new table alone is a
+        # table-level reference. Explicit pairs always undergo validation.
+        if normalize_reference_id(asset, "sourceAssetId")[0] != defaults.get("sourceAssetId"):
+            field = None
+    return payload.get("sources"), asset, field
+
+
 def _optional_int(value):
     try:
         return int(value) if value is not None else None
@@ -255,19 +275,7 @@ class IndicatorService(AuditActorMixin):
         status = str(payload.get("status") or "").strip()
         registrar = str(payload.get("registrar") or "").strip()
         registered_at = str(payload.get("registeredAt") or "").strip()
-        source_asset_id = _payload_value(payload, defaults, "sourceAssetId", "source_asset_id")
-        result_field_id = _payload_value(payload, defaults, "resultFieldId", "result_field_id")
-        if "sources" in payload:
-            raw_sources = payload["sources"]
-        elif any(
-            key in payload
-            for key in ("sourceAssetId", "source_asset_id", "resultFieldId", "result_field_id")
-        ):
-            # A legacy stable-ID update is authoritative. Do not let the
-            # current multi-source detail array mask those explicit fields.
-            raw_sources = None
-        else:
-            raw_sources = _payload_value(payload, defaults, "sources", default=None)
+        raw_sources, source_asset_id, result_field_id = _source_values(payload, defaults)
         aggregation = _payload_value(payload, defaults, "aggregation", "aggregationCode", "aggregation_code")
         semantic_state = _payload_value(payload, defaults, "semanticState", "semantic_state", "certificationStatus")
         allowed_status = self._allowed_status_values()
