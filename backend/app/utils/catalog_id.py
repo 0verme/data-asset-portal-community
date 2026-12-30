@@ -6,7 +6,9 @@ from decimal import Decimal
 
 def stored_catalog_id(value: object) -> int | None:
     """Preserve signed legacy keys. Never truncate a damaged SQLite reference."""
-    if isinstance(value, str) and re.fullmatch(r"[+-]?\d+", value.strip()):
+    # SQLite may retain Unicode digits or padding in an INTEGER column as
+    # TEXT. Its joins do not match those strings to the numeric primary key.
+    if isinstance(value, str) and re.fullmatch(r"[+-]?[0-9]+", value):
         try:
             value = int(value)
         except ValueError:
@@ -29,7 +31,7 @@ def stored_source_ids(asset: object, field: object) -> tuple[int | None, int | N
 
 def positive_catalog_id(value: object) -> int:
     """Parse stable IDs before any coercion can turn a different value into a key."""
-    key = stored_catalog_id(value)
+    key = stored_catalog_id(value.strip() if isinstance(value, str) else value)
     if key is None or key <= 0:
         raise ValueError("expected a positive BIGINT identifier")
     return key

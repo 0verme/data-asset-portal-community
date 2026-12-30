@@ -44,6 +44,14 @@ FIELD_ROW = {
 
 
 class SemanticValidatorTests(unittest.TestCase):
+    def test_stored_ids_must_match_integer_keys_without_text_normalization(self):
+        for owner in ("１０", "\u00a010", "10\u2007"):
+            result = validate_indicator_semantics(
+                source_asset_id=" 10 ", result_field_id=20, asset=ASSET_ROW, field={**FIELD_ROW, "asset_id": owner},
+            )
+            self.assertFalse(result.valid)
+            self.assertEqual(["resultFieldId"], [error["field"] for error in result.errors])
+
     def test_valid_contract_normalizes_values(self):
         result = validate_indicator_semantics(
             source_asset_id="10",

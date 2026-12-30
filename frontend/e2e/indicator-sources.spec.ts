@@ -380,6 +380,7 @@ test("Remote strict collection response historical placeholder keys require repa
     { relationId: -2, assetId: 1, fieldId: -2, tableName: "orders", fieldName: "stale", availability: "unknown" },
     { relationId: -1, assetId: 0, fieldId: -1, tableName: "old_table", fieldName: "old_field", availability: "unknown" },
     { relationId: 3, assetId: null, fieldId: null, tableName: "bad_key", fieldName: "snapshot", availability: "unknown" },
+    { relationId: 4, assetId: null, fieldId: null, tableName: "", fieldName: "", availability: "unknown" },
   ];
   const { saved, legacy } = await editor(page, sources, async (route, path, params) => {
     requests.push(params.getAll("ids"));
@@ -392,11 +393,11 @@ test("Remote strict collection response historical placeholder keys require repa
   await expect(page.getByRole("combobox", { name: "来源字段 1", exact: true })).toContainText("f1001");
   const save = page.getByRole("button", { name: "保存修改", exact: true });
   await expect(page.getByText(/bad_key · snapshot/)).toBeVisible();
-  for (const name of ["来源字段 2", "来源表 2", "来源表 2"]) {
+  for (const name of ["来源字段 2", "来源表 2", "来源表 2", "来源表 2"]) {
     await save.click();
     const invalid = page.getByRole("combobox", { name, exact: true });
     await expect(invalid).toBeFocused();
-    await page.getByRole("button", { name: /第 2 条历史来源编号无效/ }).click();
+    await page.getByRole("button", { name: /第 2 条来源编号无效/ }).click();
     await expect(invalid).toBeFocused();
     expect(saved).toEqual([]);
     await page.getByRole("button", { name: "移除来源" }).nth(1).click();

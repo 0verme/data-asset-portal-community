@@ -329,7 +329,9 @@ class IndicatorWriteContract:
             owners = [-aid]
             if self.provider == "sqlite":
                 # A non-STRICT INTEGER can contain a REAL or TEXT value.
-                owners.extend([aid + 0.5, "bad"])
+                owners.extend([aid + 0.5, "bad", f"\u00a0{aid}", str(aid).translate(
+                    str.maketrans("0123456789", "０１２３４５６７８９"),
+                )])
             for owner in owners:
                 service._db.execute(update(asset_field).where(
                     asset_field.c.field_id == fid,
@@ -346,6 +348,34 @@ class IndicatorWriteContract:
                 with self.assertRaises(IndicatorNotFoundError):
                     service.get_indicator_detail(body["id"])
                 self.assertEqual(prior, service.get_indicator_detail(code))
+
+    def test_indicator_write_other_sources_never_inherit_the_first_snapshot(self):
+        service = self.indicator
+        code, pk = self.indicator_codes[0], self.indicator_ids[0]
+        other = self.asset_ids[1]
+        with self._indicator_transaction():
+            start = next_pk(self.profile, indicator_source, indicator_source.c.source_pk)
+            cases = [(other, None, True), (other, self.field_ids[0], False), (other, 0, False)]
+            if self.provider == "sqlite":
+                cases.extend([(other, "bad", False), (1.5, None, False), (f"{other}\u2007", None, False)])
+            service._db.insert_rows(indicator_source, [
+                dict(source_pk=start + index, indicator_pk=pk, source_asset_id=asset, source_field_id=field,
+                     source_order=index + 1) for index, (asset, field, _) in enumerate(cases)
+            ])
+            with self._indicator_reads(calls=2, rows=2 + len(cases)):
+                detail = service.get_indicator_detail(code)
+            report = self.report.get_report_detail(self.report_codes[0])
+            metric = next(row for row in report["relatedIndicators"] if row["indicatorId"] == code)
+            for item in (detail, metric):
+                self.assertEqual(2, item["sourceCount"])
+                self.assertEqual(len(cases) - 1, item["sourceUnknownCount"])
+                self.assertEqual(len(cases) + 1, len(item["sources"]))
+                for source, (asset, field, valid) in zip(item["sources"][1:], cases, strict=True):
+                    self.assertEqual("available" if valid else "unknown", source["availability"])
+                    self.assertEqual(self.live_name if asset == other else "", source["tableName"])
+                    self.assertEqual("", source["fieldName"])
+                    expected = (asset, field) if isinstance(asset, int) and not isinstance(field, str) else (None, None)
+                    self.assertEqual(expected, (source["assetId"], source["fieldId"]))
 
     def test_indicator_write_never_locks_an_empty_source_range(self):
         service = self.indicator

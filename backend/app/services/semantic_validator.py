@@ -6,7 +6,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from ..utils.catalog_id import positive_catalog_id
+from ..utils.catalog_id import positive_catalog_id, stored_catalog_id
 
 ALLOWED_AGGREGATIONS = frozenset(
     {"SUM", "COUNT", "COUNT_DISTINCT", "AVG", "MIN", "MAX", "NONE"}
@@ -49,7 +49,8 @@ def _deleted(row: Mapping[str, Any] | None) -> bool:
 
 
 def _row_id(row: Mapping[str, Any] | None, key: str) -> int | None:
-    return normalize_reference_id(row.get(key), key)[0] if row else None
+    value = stored_catalog_id(row.get(key)) if row else None
+    return value if value is not None and value > 0 else None
 
 
 def validate_indicator_semantics(

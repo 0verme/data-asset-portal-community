@@ -586,6 +586,7 @@ class IndicatorService(AuditActorMixin):
             result_field_name = resolved_field_name
         return {
             "_indicatorPk": stored_catalog_id(row.get("indicator_pk")),
+            "_legacySource": (row.get("source_asset_id"), row.get("result_field_id")),
             "id": row["indicator_id"],
             "name": row["indicator_name"],
             "meaning": row.get("meaning_desc") or "",
@@ -699,20 +700,26 @@ class IndicatorService(AuditActorMixin):
             source_rows = []
         grouped = {}
         for row in source_rows:
-            grouped.setdefault(stored_catalog_id(row.get("indicator_pk")), []).append(row)
-        for indicator_pk, item in by_pk.items():
+            key = stored_catalog_id(row.get("indicator_pk"))
+            if key is not None:
+                grouped.setdefault(key, []).append(row)
+        for item in items:
+            indicator_pk = item.pop("_indicatorPk", None)
+            legacy = item.pop("_legacySource", (item.get("sourceAssetId"), item.get("resultFieldId")))
             sources = []
             unknown_count = 0
             for row in grouped.get(indicator_pk, []):
-                asset_id, field_id = stored_source_ids(row.get("source_asset_id"), row.get("source_field_id"))
+                raw = (row.get("source_asset_id"), row.get("source_field_id"))
+                asset_id, field_id = stored_source_ids(*raw)
                 table_name = row.get("source_table_name") or ""
                 field_name = row.get("source_field_name") or ""
                 available = _source_available(asset_id, field_id, table_name, field_name)
                 if not available:
                     unknown_count += 1
-                    if asset_id == item.get("sourceAssetId"):
+                    # Only the first matching pair owns the old single-source
+                    # snapshot. Different damaged IDs can both parse as None.
+                    if not sources and raw == legacy:
                         table_name = table_name or item.get("resultTableName") or ""
-                    if field_id == item.get("resultFieldId"):
                         field_name = field_name or item.get("resultFieldName") or ""
                 sources.append({
                     "relationId": stored_catalog_id(row.get("source_pk")),
@@ -755,7 +762,6 @@ class IndicatorService(AuditActorMixin):
                 item["sourceAssetQualifiedName"] = first.get("qualifiedName") or None
                 item["resultTableName"] = first.get("tableName") or ""
                 item["resultFieldName"] = first.get("fieldName") or ""
-            item.pop("_indicatorPk", None)
         return items
 
     def _db_items(self, keyword=None, dimension=None, status=None, dimension_unassigned=False, readiness=None):

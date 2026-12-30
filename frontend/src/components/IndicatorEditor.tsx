@@ -497,7 +497,7 @@ export function IndicatorEditor({
                     {showFields && <IndicatorSourceSearch title={fieldTitle} kind="fields" page={fields}
                       masked={fieldItems.length !== fields.items.length} />}
                   </div>
-                  {source.assetId == null && source.fieldId == null && (source.tableName || source.qualifiedName || source.fieldName) && (
+                  {source.assetId == null && source.fieldId == null && (source.relationId != null || source.tableName || source.qualifiedName || source.fieldName) && (
                     <div className="fl full match-hint">
                       {t("source.unresolved", { name: [tableSnapshot, source.fieldName].filter(Boolean).join(" · ") })}
                     </div>

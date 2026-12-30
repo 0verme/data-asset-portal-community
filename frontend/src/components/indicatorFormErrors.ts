@@ -22,8 +22,7 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 export function invalidIndicatorSource(sources: IndicatorSource[] = []) {
   for (const [index, source] of sources.entries()) {
     const asset = positiveCatalogId(source.assetId);
-    if (source.assetId != null && !asset) return { index, table: true };
-    if (!asset && source.fieldId == null && (source.tableName || source.qualifiedName || source.fieldName)) {
+    if (!asset && (source.assetId != null || source.fieldId == null)) {
       return { index, table: true };
     }
     if (source.fieldId != null && !positiveCatalogId(source.fieldId)) return { index, table: !asset };
