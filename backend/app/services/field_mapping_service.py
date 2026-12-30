@@ -47,7 +47,16 @@ from ..db.service import CoreAccess
 from ..db.tables import data_source, mapping_field, mapping_table, upstream_system
 from ..settings import get_page_size_limits
 from ..utils.service_perf import log_slow_service_call
-from .field_mapping_queries import MappingFilters, active_mappings, mapping_stats, table_page
+from .field_mapping_queries import (
+    MappingFilters,
+    active_mappings,
+    field_order,
+    field_page,
+    mapping_stats,
+    source_order,
+    table_page,
+    text_order,
+)
 from .readiness import present
 from .operation_log_service import (
     OPERATION_TYPE_IMPORT,
@@ -916,38 +925,12 @@ class FieldMappingService(AuditActorMixin):
         ).model_dump(by_alias=True, exclude_none=True)
 
     @staticmethod
-    def _null_last_text_order_terms(column, direction="ASC"):
-        normalized_direction = "DESC" if str(direction).upper() == "DESC" else "ASC"
-        empty = func.coalesce(func.length(func.trim(column)), 0) == 0
-        value = column.desc() if normalized_direction == "DESC" else column.asc()
-        return [case((empty, 1), else_=0).asc(), value]
-
-    @staticmethod
-    def _null_last_numeric_order_terms(column):
-        return [case((column.is_(None), 1), else_=0).asc(), column.asc()]
-
-    def _table_default_order_terms(self):
-        return (
-            self._null_last_text_order_terms(upstream_system.c.system_name)
-            + self._null_last_text_order_terms(upstream_system.c.system_abbr)
-            + [upstream_system.c.system_pk.asc()]
-            + self._null_last_text_order_terms(mapping_table.c.source_table_name)
-            + self._null_last_text_order_terms(mapping_table.c.target_table_name)
-            + [mapping_table.c.table_pk.asc()]
-        )
-
-    def _field_default_order_terms(self):
-        return (
-            self._null_last_text_order_terms(upstream_system.c.system_name)
-            + self._null_last_text_order_terms(upstream_system.c.system_abbr)
-            + [upstream_system.c.system_pk.asc()]
-            + self._null_last_text_order_terms(mapping_table.c.source_table_name)
-            + self._null_last_numeric_order_terms(mapping_field.c.field_order)
-            + self._null_last_text_order_terms(mapping_field.c.source_field_name)
-            + self._null_last_text_order_terms(mapping_table.c.target_table_name)
-            + self._null_last_text_order_terms(mapping_field.c.target_field_name)
-            + [mapping_table.c.table_pk.asc(), mapping_field.c.field_pk.asc()]
-        )
+    def _table_default_order_terms():
+        return [
+            *source_order(),
+            *text_order(mapping_table.c.target_table_name),
+            mapping_table.c.table_pk.asc(),
+        ]
 
     @staticmethod
     def _field_select():
@@ -1100,45 +1083,37 @@ class FieldMappingService(AuditActorMixin):
     def _get_field_mappings(self, params=None, *, include_total=True):
         page, page_size = self._resolve_paging(params)
         offset = (page - 1) * page_size
-        where = self._build_where(params)
-
+        if include_total:
+            statement = field_page(
+                MappingFilters.from_params(params),
+                self._field_select(),
+                self._custom_field_order(params),
+                page_size,
+                offset,
+            )
+        else:
+            statement = (
+                select(*self._field_select())
+                .select_from(active_mappings())
+                .where(*self._build_where(params))
+                .order_by(*self._resolve_field_order(params))
+                .limit(page_size)
+                .offset(offset)
+            )
+        rows = self._fetch_rows_logged(
+            statement,
+            purpose="mapping field page",
+            method="get_field_mappings",
+            page=page,
+            page_size=page_size,
+            keyword=(params or {}).get("keyword"),
+        )
         total = None
         if include_total:
-            total_statement = (
-                select(func.count().label("total"))
-                .select_from(active_mappings())
-                .where(*where)
-            )
-            total_rows = self._fetch_rows_logged(
-                total_statement,
-                purpose="mapping field total",
-                method="get_field_mappings",
-                page=page,
-                page_size=page_size,
-                keyword=(params or {}).get("keyword"),
-            )
-            total = self._safe_int(total_rows[0].get("total")) if total_rows else 0
-            if offset >= total:
-                return {"items": [], "total": total, "page": page, "pageSize": page_size}
-
-        statement = (
-            select(*self._field_select())
-            .select_from(active_mappings())
-            .where(*where)
-            .order_by(*self._resolve_field_order(params))
-            .limit(page_size)
-            .offset(offset)
-        )
+            total = self._safe_int(rows[0].get("total")) if rows else 0
         items = [
-            self._row_to_field_mapping(row)
-            for row in self._fetch_rows_logged(
-                statement,
-                purpose="mapping field page",
-                method="get_field_mappings",
-                page=page,
-                page_size=page_size,
-                keyword=(params or {}).get("keyword"),
-            )
+            self._row_to_field_mapping(row) for row in rows
+            if row["field_pk"] is not None
         ]
         return {"items": items, "total": total, "page": page, "pageSize": page_size}
 
@@ -1169,7 +1144,8 @@ class FieldMappingService(AuditActorMixin):
                     break
                 page += 1
 
-    def _resolve_field_order(self, params=None):
+    @staticmethod
+    def _custom_field_order(params=None):
         params = params or {}
         sort_key = str(params.get("sortKey") or "").strip()
         sort_direction = (
@@ -1178,12 +1154,10 @@ class FieldMappingService(AuditActorMixin):
             else "ASC"
         )
         sort_column = FIELD_SORT_COLUMNS.get(sort_key)
-        if sort_column is None:
-            return self._field_default_order_terms()
-        return (
-            self._null_last_text_order_terms(sort_column, sort_direction)
-            + self._field_default_order_terms()
-        )
+        return [] if sort_column is None else text_order(sort_column, sort_direction)
+
+    def _resolve_field_order(self, params=None):
+        return field_order(self._custom_field_order(params))
 
     def _resolve_table_export_order(self, params=None, sort_columns=None):
         params = params or {}

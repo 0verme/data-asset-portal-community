@@ -63,18 +63,22 @@ class FieldMappingCoreQueryTests(unittest.TestCase):
                 self.assertNotIn("dwp.", str(compiled))
 
     def test_field_page_uses_core_select_and_bound_filters(self):
-        self.service._db.fetch_rows = MagicMock(side_effect=[[{"total": 1}], [self.field_row]])
-
-        result = self.service._get_field_mappings(
-            {"keyword": "customer' OR 1=1", "page": 1, "pageSize": 10}
-        )
-
-        statements = [call.args[0] for call in self.service._db.fetch_rows.call_args_list]
-        for statement in statements:
-            self._assert_portable(statement)
-        self.assertNotIn("customer' OR 1=1", str(statements[1].compile(dialect=sqlite.dialect())))
-        self.assertEqual(result["items"][0]["srcField"], "customer_id")
-        self.assertEqual(result["items"][0]["tablePk"], 301)
+        for sort in ("", "srcComment"):
+            with self.subTest(sort=sort):
+                # Zero is a real field key. Only a NULL key represents the empty page.
+                row = dict(self.field_row, field_pk=0, total=1)
+                self.service._db.fetch_rows = MagicMock(return_value=[row])
+                result = self.service.get_field_mappings(
+                    {"keyword": "customer' OR 1=1", "page": 1, "pageSize": 10, "sortKey": sort}
+                )
+                self.service._db.fetch_rows.assert_called_once()
+                statement = self.service._db.fetch_rows.call_args.args[0]
+                self._assert_portable(statement)
+                self.assertNotIn("customer' OR 1=1", str(statement.compile(dialect=sqlite.dialect())))
+                self.assertEqual(1, result["total"])
+                self.assertEqual(result["items"][0]["srcField"], "customer_id")
+                self.assertEqual(result["items"][0]["tablePk"], 301)
+                self.assertEqual(result["items"][0]["fieldPk"], 0)
 
     def test_source_system_filter_uses_upstream_primary_key(self):
         self.service._db.fetch_rows = MagicMock(return_value=[{
