@@ -375,6 +375,8 @@ python -m unittest backend.tests.test_hybrid_cross_repo
 
 升级到 `0032_account_activity` 前，先用原包核验现有库和可恢复备份。未登记的旧库先按原包的基线核对并登记。停写后按[账号活动与会话版本](backend/schema/README.md#账号活动与会话版本)用新版工具执行 `apply`、`verify`，确认 `p_account_activity` 和 `p_admin_user.session_version` 已就绪。切换所有后端实例后再恢复访问。旧实例不会检查会话版本，升级期间避免新旧实例同时处理请求。在隔离副本验证账号间收藏和通知互不可见、修改密码后旧会话失效、再次迁移后保留账号活动。
 
+批量重置密码前须完成 `0032_account_activity` 升级。默认运行 `backend/scripts/reset_all_user_passwords.py` 仅预览账号数量，密码和会话保持不变。使用 `--apply` 确认重置后，所有受影响账号的旧会话都会失效。该脚本会将密码设为各自的用户名，仅适用于隔离测试环境。
+
 从 `0032` 回退时保留个人记录与会话版本。回退到不识别会话版本的旧应用前，须在所有实例统一轮换 `APP_SECRET_KEY`，使旧签名会话失效，并要求重新登录。整库恢复时核对备份后发生的密码变更，避免重新启用已失效的密码。仅支持到 `0031` 的旧镜像无法识别 `0032` 账本，不可直接换回。若跨越 `0031` 回退，同时遵守上述机器待办与体检报告恢复要求。
 
 ### 5.1 Fresh database

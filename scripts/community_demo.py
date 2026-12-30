@@ -349,7 +349,9 @@ def ensure_backend_python(paths: DemoPaths) -> Path:
         [
             str(python),
             "-c",
-            "import fastapi, itsdangerous, psycopg, uvicorn, yaml, werkzeug",
+            "import fastapi, itsdangerous, psycopg, uvicorn, yaml, werkzeug\n"
+            "from cryptography.hazmat.primitives.ciphers.aead import AESGCM\n"
+            "from cryptography.hazmat.primitives.kdf.hkdf import HKDF",
         ],
         cwd=paths.root,
     )

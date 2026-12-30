@@ -881,6 +881,14 @@ test.describe("Encrypted AI connections", () => {
     expect(calls.at(-1)?.fields).toEqual(["baseUrl", "credential", "model"]);
     await expect(toggle).toBeEnabled();
     await expect(toggle).not.toBeChecked();
+    const modelField = llm.getByRole("textbox", { name: /模型名称/ });
+    const savedCalls = calls.length;
+    await modelField.fill("catalog-model ");
+    await save.click();
+    await expect(modelField).toHaveValue("catalog-model");
+    await expect(save).toBeDisabled();
+    await expect(toggle).toBeEnabled();
+    expect(calls).toHaveLength(savedCalls);
     await toggle.click();
     await expect(toggle).toBeChecked();
     expect(calls.at(-1)?.fields).toEqual(["enabled"]);

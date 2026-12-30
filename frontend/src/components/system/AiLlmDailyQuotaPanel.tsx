@@ -168,7 +168,13 @@ export function AiLlmDailyQuotaPanel({ canEdit }: { canEdit: boolean }) {
     if (!Number.isSafeInteger(timeoutMs) || timeoutMs < MIN_TIMEOUT_MS || timeoutMs > MAX_TIMEOUT_MS) return reject("timeoutMs");
     if (!Number.isSafeInteger(maxTokens) || maxTokens < MIN_MAX_TOKENS || maxTokens > MAX_MAX_TOKENS) return reject("maxTokens");
     if (!split && (!settingsChanged || dailyLimit !== quota.dailyLimit)) changes.dailyLimit = dailyLimit;
-    if (Object.keys(changes).length) await send(changes);
+    if (Object.keys(changes).length) {
+      await send(changes);
+    } else if (split) {
+      // Normalizing whitespace or numeric input can leave nothing to write.
+      // Clear the draft so the separate activation switch is available again.
+      setDraft(current);
+    }
   };
 
   const summary = loading ? t("aiManagement.quota.loading")

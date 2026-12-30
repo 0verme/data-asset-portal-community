@@ -149,6 +149,48 @@ class AiLlmDailyQuotaApiTests(unittest.TestCase):
             for invalid in ("false", None, 1):
                 self.assertEqual(client.put(url, json={"indicatorDevelopmentEnabled": invalid}).status_code, 422)
 
+    def test_migration_backfills_only_the_missing_child_without_a_bound_key(self):
+        from backend.scripts.migrate_ai_llm_env import MigrationError, migrate
+
+        client = self._client({"system:param:read", "system:param:write"})
+        for enabled, child_enabled in ((True, True), (True, False), (False, True)):
+            saved = {
+                "enabled": enabled, "baseUrl": "https://example.invalid", "model": "fixture",
+                "maxTokens": 1000, "timeoutMs": 5000, "disableThinking": False,
+            }
+            child = "AI_INDICATOR_DEVELOPMENT_ENABLED"
+            with self.subTest(enabled=enabled, child=child_enabled), patch.dict(os.environ, {
+                "AI_ASK_ENABLED": str(not enabled), child: str(child_enabled),
+                "AI_LLM_MODEL": "other", "AI_LLM_DISABLE_THINKING": "true",
+                "AI_LLM_API_KEY": "ignored-legacy-test-value",
+            }):
+                self.connection.execute(
+                    "UPDATE dwp.p_code_item SET ext_json = ? WHERE item_code = 'AI_LLM_DAILY_LIMIT'",
+                    (json.dumps(saved),),
+                )
+                self.connection.commit()
+                if enabled:
+                    # The public endpoint cannot opt into the CLI-only backfill.
+                    for extra in ({}, {"backfill_missing_child": True}):
+                        response = client.put("/api/system/ai-llm-daily-quota", json={
+                            "indicatorDevelopmentEnabled": True, **extra,
+                        })
+                        self.assertEqual(422, response.status_code, response.text)
+                self.assertEqual(["indicatorDevelopmentEnabled"], migrate())
+                with self.assertRaises(MigrationError):
+                    migrate(verify=True)
+                self.assertEqual(["indicatorDevelopmentEnabled"], migrate(apply=True))
+                os.environ[child] = str(not child_enabled)
+                self.assertEqual([], migrate(apply=True))
+                self.assertEqual([], migrate(verify=True))
+                raw = self.connection.execute(
+                    "SELECT ext_json FROM dwp.p_code_item WHERE item_code = 'AI_LLM_DAILY_LIMIT'"
+                ).fetchone()[0]
+                self.assertEqual(saved | {"indicatorDevelopmentEnabled": child_enabled}, json.loads(raw))
+                self.assertIsNone(get_effective_ai_llm_config())
+                self.assertEqual({"enabled": False}, client.get("/api/ai/status").json())
+                self.assertEqual(4, self.service.get_ai_llm_daily_quota()["used"])
+
     def test_legacy_environment_is_an_explicit_idempotent_migration(self):
         from backend.scripts.migrate_ai_llm_env import MigrationError, migrate
 
@@ -165,6 +207,7 @@ class AiLlmDailyQuotaApiTests(unittest.TestCase):
                 migrate(verify=True)
             self.assertEqual(7, len(migrate(apply=True)))
             self.assertEqual([], migrate(verify=True))
+            self.assertFalse(self.service.get_ai_llm_daily_quota()["enabled"])
             with patch.dict(os.environ, {"AI_ASK_ENABLED": "false", "AI_LLM_MODEL": "different"}):
                 self.assertEqual([], migrate(apply=True))
             for name in legacy:

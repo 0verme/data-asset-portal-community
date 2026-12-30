@@ -1182,7 +1182,7 @@ class SystemManagementService(AuditActorMixin):
         }
 
     @actor_aware
-    def update_ai_llm_daily_quota(self, payload, *, transaction=None):
+    def update_ai_llm_daily_quota(self, payload, *, transaction=None, backfill_missing_child=False):
         if not isinstance(payload, dict):
             raise SystemValidationError(
                 "AI Ask configuration validation failed",
@@ -1243,7 +1243,15 @@ class SystemManagementService(AuditActorMixin):
                 )
                 if ai_credentials.exposed_in(available, validated_settings.base_url, validated_settings.model):
                     raise SystemValidationError("请勿将密钥填入地址或模型名称。")
-                if validated_settings.enabled and not available:
+                # Only the migration CLI can fill a missing child before key
+                # rotation. Recheck the locked row and never change credentials.
+                child_backfill = (
+                    backfill_missing_child
+                    and supplied_fields == {"indicator_development_enabled"}
+                    and "indicatorDevelopmentEnabled" not in before_settings
+                    and credential is ai_credentials.UNCHANGED
+                )
+                if validated_settings.enabled and not available and not child_backfill:
                     raise SystemValidationError(
                         "请先保存 API Key 再启用 AI 问答。移除密钥前请关闭 AI 问答。",
                         [{"field": "enabled", "message": "A saved API key is required for AI Q&A"}],

@@ -5,6 +5,7 @@ import importlib
 import json
 import os
 import sqlite3
+import sys
 import tempfile
 import unittest
 from contextlib import closing, redirect_stdout
@@ -401,6 +402,27 @@ class CommunityDemoBootstrapTests(unittest.TestCase):
         self.assertIn("Demo administrator:", output.getvalue())
         self.assertIn("Username: admin", output.getvalue())
         self.assertIn("Password: 123456", output.getvalue())
+
+    def test_demo_upgrades_backend_without_cryptography_and_reuses_complete_env(self):
+        # Run the real dependency probe in a child process, hiding only the
+        # dependency absent from an older checkout. Never actually invoke pip.
+        python = Path(sys.executable)
+        missing = self.root / "cryptography.py"
+        missing.write_text("raise ModuleNotFoundError('cryptography')\n", encoding="utf-8")
+        with (
+            patch.object(DemoPaths, "backend_python", python),
+            patch.dict(os.environ, {"PYTHONPATH": str(self.root)}),
+            patch.object(_demo, "_run") as run,
+        ):
+            self.assertEqual(_demo.ensure_backend_python(self.paths), python)
+            run.assert_called_once()
+            self.assertEqual(
+                run.call_args.args[0],
+                [str(python), "-m", "pip", "install", "-r", str(self.root / "backend" / "requirements.txt")],
+            )
+            missing.unlink()
+            self.assertEqual(_demo.ensure_backend_python(self.paths), python)
+            run.assert_called_once()
 
     def test_demo_installs_locked_viewer_after_upgrading_a_checkout(self):
         frontend = self.root / "frontend"

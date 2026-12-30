@@ -89,11 +89,12 @@ def migrate(*, apply=False, verify=False):
         quota.snapshot(transaction=transaction)
         patch, desired = migration_patch(stored)
         if patch and desired.enabled:
-            # Only non-sensitive preferences migrate. Preserve them without
-            # dispatch until an administrator binds a credential on the page.
-            if not lookup("llm", desired.base_url):
+            # A new import starts off without a key. Backfilling a child never
+            # changes a saved parent switch; dispatch still needs a bound key.
+            has_key = bool(lookup("llm", desired.base_url))
+            if not has_key and "enabled" in patch:
                 patch["enabled"] = False
-            elif get_ai_llm_max_concurrency() is None:
+            elif has_key and get_ai_llm_max_concurrency() is None:
                 raise MigrationError("enabled AI requires a valid model concurrency")
         if verify and patch:
             raise MigrationError("migration still required; rerun with --apply before removing legacy inputs")
@@ -101,11 +102,13 @@ def migrate(*, apply=False, verify=False):
             return sorted(patch)
         if source == "absent":
             quota.seed_missing_configuration()
-        system.update_ai_llm_daily_quota(patch, system_actor="legacy-ai-env-migration", transaction=transaction)
+        system.update_ai_llm_daily_quota(
+            patch, system_actor="legacy-ai-env-migration", transaction=transaction,
+            backfill_missing_child=source == "legacy",
+        )
         _, persisted = quota.read_stored_llm_config()
-        if persisted is None or any(
-            persisted.model_dump(by_alias=True, exclude_unset=True).get(key) != value for key, value in patch.items()
-        ):
+        previous = stored.model_dump(by_alias=True, exclude_unset=True) if stored is not None else {}
+        if persisted is None or persisted.model_dump(by_alias=True, exclude_unset=True) != (previous | patch):
             raise MigrationError("persisted AI settings did not match the migration plan")
         return sorted(patch)
 

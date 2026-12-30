@@ -327,8 +327,10 @@ CLI. Their production runtime consumers have been retired.
 3. Remove the seven old assignments from the process environment, dotenv
    layers and launchers. Remove `AI_LLM_API_KEY` and `RAG_SEARCH_SERVICE_TOKEN`
    as well. They are not read or imported. Enter credentials in AI management.
-   A migrated configuration without a saved key stays off. Keep the emergency
-   stop and runtime capacity controls as required. Start the candidate release
+   A fresh import without a saved key starts with AI disabled. Backfilling
+   only the missing child switch preserves the saved parent switch. No model
+   request can be sent until a key is bound to the saved URL. Keep the
+   emergency stop and runtime capacity controls as required. Start the candidate release
    and verify the expected settings and availability through AI management
    and `GET /api/ai/status`. Release the emergency override after acceptance.
 4. **New deployment.** Apply schema migrations and keep the default AI
