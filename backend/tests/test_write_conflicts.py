@@ -5,7 +5,7 @@ import unittest
 from contextlib import contextmanager
 from unittest.mock import Mock
 
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, OperationalError
 
 from backend.app.db.write_conflicts import is_unique_violation
 from backend.app.services.write_conflicts import ConcurrentWriteError, key_write, resolve_write_conflicts
@@ -43,6 +43,23 @@ class WriteConflictTests(unittest.TestCase):
             with self.assertRaises(type(error)) as raised, resolve_write_conflicts(), key_write():
                 raise error
             self.assertIs(error, raised.exception)
+
+    def test_deadlock_aborts_are_concurrent_writes_not_duplicate_keys(self):
+        mysql = type("OperationalError", (Exception,), {"__module__": "pymysql.err"})
+        pg = Exception()
+        pg.sqlstate = "40P01"
+        check = Mock()
+        for cause in (pg, mysql(1213, "abort"), _SQLException("HY000", _SQLException("40P01"))):
+            error = OperationalError("business write", {}, cause)
+            self.assertFalse(is_unique_violation(error))
+            with self.assertRaises(ConcurrentWriteError), resolve_write_conflicts(), key_write(check):
+                raise error
+            with self.assertRaises(OperationalError), resolve_write_conflicts():
+                raise error
+        check.assert_not_called()
+        for cause in (mysql(1205, "wait"), Exception(1213), sqlite3.OperationalError(1213), RuntimeError("40P01")):
+            with self.assertRaises(type(cause)), resolve_write_conflicts(), key_write():
+                raise cause
 
     def test_sqlite_extended_codes_ignore_unrelated_constraints_and_triggers(self):
         db = sqlite3.connect(":memory:")

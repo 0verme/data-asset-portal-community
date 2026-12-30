@@ -96,7 +96,7 @@ Accept: application/json
 - `401 Unauthorized`：未登录或登录失效
 - `403 Forbidden`：已登录但无权限
 - `404 Not Found`：资源不存在
-- `409 Conflict`：唯一键冲突
+- `409 Conflict`：唯一键冲突。词根、报表和指标的业务写入若被数据库明确判定为死锁并中止，返回 `CONCURRENT_WRITE_CONFLICT`。请刷新并核对内容后重试。普通锁等待超时、审计失败和提交失败不按重码处理。
 - `422 Unprocessable Entity`：业务校验失败
 - `500 Internal Server Error`：未预期的服务端异常
 - `503 Service Unavailable`：依赖的数据源或认证配置暂不可用。公网 Demo 部署停写期间，已到达停写门控的请求除 GET/HEAD 版本与能力探针外，返回 `error.code=DEMO_DEPLOYMENT_IN_PROGRESS` 和 `Cache-Control: no-store`。更外层的 CORS 预检与请求体长度限制继续按原契约响应。
