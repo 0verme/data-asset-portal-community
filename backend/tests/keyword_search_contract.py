@@ -276,6 +276,27 @@ class KeywordSearchContract:
                 ])
             self.assertEqual(reads, [limit, limit])
 
+            # Legacy source extensions have neither a fast-path key nor a
+            # blank-filter hint. A later readable source must still surface.
+            original = next(x for x in KeywordSearchProvider().ENTITY_CONFIGS if x["type"] == "indicator")
+            spec = dict(original["field_match"])
+            for name in ("parent_key", "postgres_evidence", "require_display", "field_id"):
+                spec.pop(name, None)
+            spec["display"] = ("f.field_name AS field_name", "f.field_cn_name", "f.field_desc")
+            with patch("backend.app.services.search_provider.list_search_entities", return_value=[
+                {**original, "field_match": spec},
+            ]):
+                legacy, calls = self._keyword(self.live_name, "metric", limit)
+                expanded, extra = self._keyword(
+                    self.prefix + "absent", "metric", limit, terms=(self.live_name,),
+                )
+            with self.subTest(limit=limit):
+                self.assertEqual(legacy, result)
+                self.assertEqual(calls, reads)
+                self.assertEqual(extra, [0, *reads])
+                for item in expanded["groups"][0]["items"]:
+                    self.assertEqual(item["matchedFields"][1:], items[0]["matchedFields"])
+
     def test_keyword_search_expansion_failure_is_partial_and_cannot_authorize_source_reads(self):
         query = self.prefix + "absent"
         terms = (self.live_name, self.indicator_codes[0])

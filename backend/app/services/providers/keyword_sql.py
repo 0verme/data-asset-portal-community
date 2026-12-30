@@ -171,10 +171,10 @@ class KeywordSQL:
         self.params.append(limit)
         return sql, self.params
 
-    def _displayable(self):
+    def _displayable(self, expressions=None):
         # A source table may match without any displayable field. Discard
         # blank labels before ranking so they cannot consume an evidence slot.
-        values = [f"COALESCE({expr}, '')" for expr in self.child["display"]]
+        values = [f"COALESCE({expr}, '')" for expr in (expressions or self.child["display"])]
         if self.dialect == "mysql":
             self.params.append(f"[^{TrimCatalogLabel.spaces}]")
             return f"REGEXP_LIKE(CONCAT({', '.join(values)}), ?)"
@@ -221,13 +221,16 @@ class KeywordSQL:
         columns = list(spec["display"])
         if include_field_ids and spec.get("field_id"):
             columns.append(spec["field_id"])
-        names = ", ".join(f"value_{i}" for i in range(len(columns)))
+        aliases = [f"value_{i}" for i in range(len(columns))]
+        names = ", ".join(aliases)
+        displayable = self._displayable(aliases[:len(spec["display"])])
         # Only the authorized, ordered top N rows enter the aggregate.
         # Give the derived columns names even for aliased display expressions.
         packed = (
-            f"WITH page({names}, pos) AS (SELECT {', '.join(columns)}, "
+            f"WITH candidates({names}, pos) AS (SELECT {', '.join(columns)}, "
             f"ROW_NUMBER() OVER (ORDER BY {spec['order']}) "
-            f"{source} AND ({spec['asset_ref']}) ORDER BY {spec['order']} LIMIT ?) "
+            f"{source} AND ({spec['asset_ref']})), "
+            f"page AS (SELECT * FROM candidates WHERE {displayable} ORDER BY pos LIMIT ?) "
             f"SELECT {aggregate}({array}(pos, {names})) FROM page"
         )
         if self.dialect not in ("sqlite", "mysql"):
@@ -282,10 +285,10 @@ class KeywordSQL:
         source = (
             f"FROM {spec['table']} WHERE {spec['active_where']} AND ({' OR '.join(parts)})"
         )
-        if spec.get("require_display"):
-            source += f" AND {self._displayable()}"
         if not self.parent_key:
             return self._custom_evidence(keys_by_pattern, source, limit, include_field_ids)
+        if spec.get("require_display"):
+            source += f" AND {self._displayable()}"
         self.params.append(limit)
         projection = ", ".join(select)
         if key_count == 1:
