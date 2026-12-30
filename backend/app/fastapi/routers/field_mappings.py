@@ -7,11 +7,11 @@ from __future__ import annotations
 
 import csv
 import tempfile
+from contextlib import ExitStack
 from typing import Any
 
 from fastapi import APIRouter, Body, Depends, FastAPI, Query
 from fastapi.responses import JSONResponse, Response, StreamingResponse
-from starlette.background import BackgroundTask
 
 from ...application import RequestContext
 from ...contracts import (
@@ -26,6 +26,8 @@ from ...contracts import (
 )
 from ...services.field_mapping_service import FieldMappingDataSourceError
 from ..dependencies import (
+    catalog_export_profile,
+    check_catalog_export,
     get_authorization_service,
     get_request_context,
     require_catalog_export,
@@ -36,6 +38,7 @@ from ..public_catalog import profile_for_request, project_public_catalog_value
 from ..errors import _service_error_response
 
 
+CSV_EXPORT_PERMISSION = "field_mapping:read"
 CSV_EXPORT_SPOOL_MAX_MEMORY = 1024 * 1024
 CSV_EXPORT_CHUNK_SIZE = 64 * 1024
 LOAD_MODE_LABELS = {
@@ -47,21 +50,55 @@ LOAD_MODE_LABELS = {
 
 
 def _load_mode_export_label(value: Any) -> str:
-    raw_value = str(value or "").strip()
-    if not raw_value:
+    raw_value = str(value or "")
+    if not raw_value.strip():
         return "未设置"
     return LOAD_MODE_LABELS.get(raw_value, f"未知（{raw_value}）")
 
 
-def _iter_spooled_csv(spool):
-    try:
-        while True:
-            chunk = spool.read(CSV_EXPORT_CHUNK_SIZE)
-            if not chunk:
-                break
-            yield chunk
-    finally:
-        spool.close()
+def _write_export(spool, columns, batches, contract, profile):
+    spool.write("\ufeff")
+    writer = csv.writer(spool, lineterminator="\r\n")
+    writer.writerow([label for label, _key in columns])
+    for batch in batches:
+        data = project_public_catalog_value({"items": batch}, profile=profile)
+        validate_contract(data, contract)
+        for item in data.get("items", []):
+            name = str(item.get("systemName") or item.get("srcSystem") or "").strip()
+            code = str(item.get("systemCode") or item.get("systemAbbr") or "").strip()
+            item_values = {
+                **item,
+                "srcSystem": f"{name} · {code}" if name and code else name or code,
+            }
+            item_values["loadMode"] = _load_mode_export_label(
+                item_values.get("loadMode")
+            )
+            cells = []
+            for _label, key in columns:
+                value = item_values.get(key, "")
+                text = "" if value is None else str(value)
+                if text.lstrip(" \t\r\n").startswith(("=", "+", "-", "@")):
+                    text = "'" + text
+                cells.append(text)
+            writer.writerow(cells)
+
+
+class _CsvDownload(StreamingResponse):
+    """Own the file even if the client disconnects before the first read."""
+
+    def __init__(self, spool, view: str):
+        self._spool = spool
+        super().__init__(
+            iter(lambda: spool.read(CSV_EXPORT_CHUNK_SIZE), ""),
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="field-mappings-{view}.csv"'},
+        )
+
+    async def __call__(self, scope, receive, send):
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            self._spool.close()
 
 
 def _register_field_mapping_routes(app: FastAPI, service: Any) -> None:
@@ -219,11 +256,8 @@ def _register_field_mapping_routes(app: FastAPI, service: Any) -> None:
         view: str = Query(default="field"),
         params: dict[str, str | None] = Depends(mapping_query_parameters),
         current_service: Any = Depends(get_service),
-        context: RequestContext = Depends(get_request_context),
         authorization: Any = Depends(get_authorization_service),
-        _export_access: RequestContext = Depends(
-            require_catalog_export("field_mapping:read")
-        ),
+        context: RequestContext = Depends(require_catalog_export(CSV_EXPORT_PERMISSION)),
     ):
         if view not in {"field", "table"}:
             return JSONResponse(
@@ -235,10 +269,10 @@ def _register_field_mapping_routes(app: FastAPI, service: Any) -> None:
             for key, value in params.items()
             if key not in {"page", "pageSize", "limit"}
         }
-        batch_iterator = (
-            current_service.iter_field_mapping_export_batches(export_params)
+        export = (
+            current_service.iter_field_mapping_export_batches
             if view == "field"
-            else current_service.iter_table_mapping_export_batches(export_params)
+            else current_service.iter_table_mapping_export_batches
         )
         contract = FieldMappingListResponse if view == "field" else FieldMappingTableListResponse
 
@@ -265,57 +299,34 @@ def _register_field_mapping_routes(app: FastAPI, service: Any) -> None:
             ("空注释率", "emptyCommentRate"),
         )
         columns = field_columns if view == "field" else table_columns
-        spool = tempfile.SpooledTemporaryFile(
-            max_size=CSV_EXPORT_SPOOL_MAX_MEMORY,
-            mode="w+",
-            encoding="utf-8",
-            newline="",
-        )
+        profile = catalog_export_profile(context)
         try:
-            spool.write("\ufeff")
-            writer = csv.writer(spool, lineterminator="\r\n")
-            writer.writerow([label for label, _key in columns])
-            for batch in batch_iterator:
-                data = project_for_request({"items": batch}, context, authorization)
-                validate_contract(data, contract)
-                for item in data.get("items", []):
-                    name = str(item.get("systemName") or item.get("srcSystem") or "").strip()
-                    code = str(item.get("systemCode") or item.get("systemAbbr") or "").strip()
-                    item_values = {
-                        **item,
-                        "srcSystem": f"{name} · {code}" if name and code else name or code,
-                    }
-                    item_values["loadMode"] = _load_mode_export_label(
-                        item_values.get("loadMode")
-                    )
-                    cells = []
-                    for _label, key in columns:
-                        value = item_values.get(key, "")
-                        text = "" if value is None else str(value)
-                        if text.lstrip(" \t\r\n").startswith(("=", "+", "-", "@")):
-                            text = "'" + text
-                        cells.append(text)
-                    writer.writerow(cells)
-            spool.flush()
-            spool.seek(0)
-        except FieldMappingDataSourceError as error:
-            spool.close()
-            return _service_error_response(error, 500)
-        except Exception:
-            spool.close()
-            raise
-        finally:
-            close_iterator = getattr(batch_iterator, "close", None)
-            if callable(close_iterator):
-                close_iterator()
+            with ExitStack() as pending:
+                spool = pending.enter_context(tempfile.SpooledTemporaryFile(
+                    max_size=CSV_EXPORT_SPOOL_MAX_MEMORY,
+                    mode="w+",
+                    encoding="utf-8",
+                    newline="",
+                ))
+                batches = export(export_params)
+                try:
+                    _write_export(spool, columns, batches, contract, profile)
+                finally:
+                    close = getattr(batches, "close", None)
+                    if callable(close):
+                        close()
 
-        file_name = f"field-mappings-{view}.csv"
-        return StreamingResponse(
-            _iter_spooled_csv(spool),
-            media_type="text/csv; charset=utf-8",
-            headers={"Content-Disposition": f'attachment; filename="{file_name}"'},
-            background=BackgroundTask(spool.close),
-        )
+                # No interleaved reads on an unbuffered cursor. Recheck after
+                # release, before even the CSV header can leave the server.
+                spool.seek(0)
+                check_catalog_export(
+                    context, authorization, CSV_EXPORT_PERMISSION, expected_profile=profile
+                )
+                response = _CsvDownload(spool, view)
+                pending.pop_all()  # The response now owns the file.
+                return response
+        except FieldMappingDataSourceError as error:
+            return _service_error_response(error, 500)
 
     @router.get("/fields", response_model=None)
     def get_field_mappings(

@@ -25,6 +25,7 @@ from ..application.errors import (
 )
 from ..authorization.core import AuthorizationService
 from ..settings import (
+    PublicCatalogProfile,
     get_public_catalog_export_enabled,
     get_public_catalog_profile,
     get_trust_proxy_headers,
@@ -199,6 +200,35 @@ def require_public_catalog_access(
     return context
 
 
+def catalog_export_profile(context: RequestContext) -> PublicCatalogProfile:
+    """Projection for a context that has already passed the export gate."""
+    return "internal" if context.identity is not None else get_public_catalog_profile()
+
+
+def check_catalog_export(
+    context: RequestContext,
+    service: AuthorizationService,
+    permission: str,
+    *,
+    request: Request | None = None,
+    expected_profile: PublicCatalogProfile | None = None,
+) -> None:
+    """Omit request to revalidate the current identity before handing off a file."""
+    authentication = _authentication_decision(request, context, service)
+    profile = catalog_export_profile(context)
+    if not authentication.authenticated and (
+        context.identity is not None or profile == "disabled" or not get_public_catalog_export_enabled()
+    ):
+        raise AuthenticationRequiredError("匿名批量导出未启用，请先登录。")
+    decision = service.authorize(context.identity, permission, authentication=authentication)
+    if not decision.allowed:
+        if not authentication.authenticated:
+            raise AuthenticationRequiredError("匿名批量导出未启用，请先登录。")
+        raise PermissionDeniedError("无权限执行此导出操作。")
+    if expected_profile is not None and profile != expected_profile:
+        raise PermissionDeniedError("目录访问范围已变更，请重新导出。")
+
+
 def require_catalog_export(permission: str) -> Callable[..., RequestContext]:
     """Allow configured guest export or authenticated access under existing RBAC."""
     normalized = str(permission or "").strip()
@@ -210,29 +240,7 @@ def require_catalog_export(permission: str) -> Callable[..., RequestContext]:
         context: RequestContext = Depends(_account_context),
         service: AuthorizationService = Depends(get_authorization_service),
     ) -> RequestContext:
-        authentication = _authentication_decision(request, context, service)
-        if authentication.authenticated:
-            decision = service.authorize(
-                context.identity,
-                normalized,
-                authentication=authentication,
-            )
-            if not decision.allowed:
-                raise PermissionDeniedError("无权限执行此导出操作。")
-            return context
-
-        if (
-            get_public_catalog_profile() == "disabled"
-            or not get_public_catalog_export_enabled()
-        ):
-            raise AuthenticationRequiredError("匿名批量导出未启用，请先登录。")
-        decision = service.authorize(
-            context.identity,
-            normalized,
-            authentication=authentication,
-        )
-        if not decision.allowed:
-            raise AuthenticationRequiredError("匿名批量导出未启用，请先登录。")
+        check_catalog_export(context, service, normalized, request=request)
         return context
 
     dependency.__name__ = f"require_catalog_export_{normalized.replace(':', '_')}"

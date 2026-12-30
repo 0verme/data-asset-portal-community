@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 import re
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from uuid import uuid4
 
 from sqlalchemy import create_engine
 from sqlalchemy.pool import NullPool, StaticPool
@@ -162,6 +163,9 @@ class SQLiteProvider:
     def connect(self, config: dict):
         return self.create_engine(config).raw_connection()
 
+    def streaming_cursor(self, connection, batch_size: int):
+        return connection.cursor()
+
     def physical_schema(self, config: dict):
         return "dwp"
 
@@ -220,6 +224,9 @@ class PostgreSQLProvider:
     def connect(self, config: dict):
         return self.create_engine(config).raw_connection()
 
+    def streaming_cursor(self, connection, batch_size: int):
+        return connection.cursor(name="dap_" + uuid4().hex)
+
     def physical_schema(self, config: dict):
         return _postgres_schema(config)
 
@@ -268,6 +275,11 @@ class MySQLProvider:
 
     def connect(self, config: dict):
         return self.create_engine(config).raw_connection()
+
+    def streaming_cursor(self, connection, batch_size: int):
+        from .mysql_adapter import streaming_cursor
+
+        return streaming_cursor(connection, batch_size)
 
     def physical_schema(self, config: dict):
         # MySQL maps the logical application schema to the selected database.
@@ -332,6 +344,11 @@ class GaussDBProvider:
         from .gaussdb_adapter import connect
 
         return connect(config)
+
+    def streaming_cursor(self, connection, batch_size: int):
+        from .gaussdb_adapter import streaming_cursor
+
+        return streaming_cursor(connection, batch_size)
 
     def physical_schema(self, config: dict):
         return _gaussdb_schema(config)

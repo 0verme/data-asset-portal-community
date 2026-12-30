@@ -209,6 +209,13 @@ CSV endpoints both enforce the setting server-side and apply the public
 projection before producing output. These UI controls are UX layers, not
 substitutes for backend profile and RBAC enforcement.
 
+The field-mapping export uses one projection for the entire file. It closes
+the data cursor before checking access again, independently of the initial
+request authentication. A changed guest profile, a disabled guest export,
+or a revoked account, session or permission prevents delivery, including
+the CSV header. An invalidated signed identity cannot switch to guest access
+during the export.
+
 ## Regression coverage
 
 Tests cover anonymous public reads and detail redaction, anonymous protected

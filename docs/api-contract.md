@@ -668,6 +668,7 @@ Base Path: `/api/field-mappings`
 - `GET /api/field-mappings/stats`
 - `GET /api/field-mappings/fields`
 - `GET /api/field-mappings/tables`
+- `GET /api/field-mappings/export`
 - `POST /api/field-mappings/import`（需要 `field_mapping:write`）
 
 ### 3.3 查询参数
@@ -712,6 +713,14 @@ Base Path: `/api/field-mappings`
   "pageSize": 20
 }
 ```
+
+#### 导出完整筛选结果
+
+`GET /api/field-mappings/export` 默认使用 `view=field` 导出字段，`view=table` 导出表。其他视图返回 `400`。导出沿用上述筛选，忽略 `page`、`pageSize` 和 `limit`。字段视图沿用字段排序。表视图支持按 `srcSystem`、`srcTable`、`srcTableCn`、`targetLayer`、`targetTable`、`loadMode`、`mappedCount` 或 `emptyCommentRate` 升降序排列，同值时沿用表列表顺序。聚合值基于全部匹配字段。
+
+每份文件用一条映射查询按顺序分批读取，每批最多 200 行。并发提交不会改变已打开查询的后续批次。导出需要处理全部命中项，排序和生成大文件仍有时间与临时磁盘成本。服务端生成完成后再发送带 BOM 的 UTF-8 CSV，空结果保留表头。入仓方式按原码值精确识别，缺失或空白显示“未设置”，其他非标准值显示“未知（原值）”，保留原有大小写和尾空格。
+
+登录用户需要 `field_mapping:read`。匿名导出默认关闭，须同时满足[公开目录和导出策略](rbac/authenticated-read-model.md)。所有批次使用同一字段投影。发送文件前重新核对账号、角色、权限或匿名访问策略。校验失败时丢弃文件，返回 `401` 或 `403`。
 
 ### 3.5 批量导入
 

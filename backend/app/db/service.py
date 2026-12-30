@@ -11,6 +11,7 @@ from .core import (
     execute_many_core,
     execute_statements_core,
     fetch_all_core,
+    iter_row_batches_core,
     next_pk,
     update_rows_core,
 )
@@ -67,6 +68,13 @@ class CoreAccess:
         except Exception as error:
             self._raise("数据库查询失败", error)
         return rows_from_result(columns, rows)
+
+    def iter_row_batches(self, statement, batch_size: int):
+        """Stream one read. Close the iterator when abandoning the result."""
+        try:
+            yield from iter_row_batches_core(self.profile(), statement, batch_size)
+        except Exception as error:
+            self._raise("数据库查询失败", error)
 
     def execute(self, statement) -> int:
         try:

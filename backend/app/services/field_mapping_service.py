@@ -17,6 +17,7 @@ from __future__ import annotations
 import logging
 import os
 import time
+from contextlib import closing
 from datetime import date, datetime
 from typing import Any
 
@@ -1080,26 +1081,15 @@ class FieldMappingService(AuditActorMixin):
         with database_transaction():
             return self._get_field_mappings(params)
 
-    def _get_field_mappings(self, params=None, *, include_total=True):
+    def _get_field_mappings(self, params=None):
         page, page_size = self._resolve_paging(params)
-        offset = (page - 1) * page_size
-        if include_total:
-            statement = field_page(
-                MappingFilters.from_params(params),
-                self._field_select(),
-                self._custom_field_order(params),
-                page_size,
-                offset,
-            )
-        else:
-            statement = (
-                select(*self._field_select())
-                .select_from(active_mappings())
-                .where(*self._build_where(params))
-                .order_by(*self._resolve_field_order(params))
-                .limit(page_size)
-                .offset(offset)
-            )
+        statement = field_page(
+            MappingFilters.from_params(params),
+            self._field_select(),
+            self._custom_field_order(params),
+            page_size,
+            (page - 1) * page_size,
+        )
         rows = self._fetch_rows_logged(
             statement,
             purpose="mapping field page",
@@ -1108,41 +1098,26 @@ class FieldMappingService(AuditActorMixin):
             page_size=page_size,
             keyword=(params or {}).get("keyword"),
         )
-        total = None
-        if include_total:
-            total = self._safe_int(rows[0].get("total")) if rows else 0
+        total = self._safe_int(rows[0].get("total")) if rows else 0
         items = [
             self._row_to_field_mapping(row) for row in rows
             if row["field_pk"] is not None
         ]
         return {"items": items, "total": total, "page": page, "pageSize": page_size}
 
+    def _export_batches(self, statement, project):
+        with closing(self._db.iter_row_batches(statement, FIELD_MAPPING_EXPORT_BATCH_SIZE)) as batches:
+            for rows in batches:
+                yield [project(row) for row in rows]
+
     def iter_field_mapping_export_batches(self, params=None):
-        export_params = {
-            key: value
-            for key, value in (params or {}).items()
-            if key not in {"page", "pageSize", "limit"}
-        }
-        page_size = self._resolve_paging(
-            {"pageSize": FIELD_MAPPING_EXPORT_BATCH_SIZE}
-        )[1]
-        page = 1
-        with database_transaction():
-            while True:
-                page_params = {
-                    **export_params,
-                    "page": page,
-                    "pageSize": page_size,
-                }
-                batch = self._get_field_mappings(
-                    page_params, include_total=False
-                )["items"]
-                if not batch:
-                    break
-                yield batch
-                if len(batch) < page_size:
-                    break
-                page += 1
+        statement = (
+            select(*self._field_select())
+            .select_from(active_mappings())
+            .where(*self._build_where(params))
+            .order_by(*self._resolve_field_order(params))
+        )
+        yield from self._export_batches(statement, self._row_to_field_mapping)
 
     @staticmethod
     def _custom_field_order(params=None):
@@ -1174,12 +1149,7 @@ class FieldMappingService(AuditActorMixin):
         with database_transaction():
             return self._get_table_mappings(params)
 
-    def _get_table_mappings(
-        self, params=None, *, include_total=True, export_sort=False
-    ):
-        page, page_size = self._resolve_paging(params)
-        offset = (page - 1) * page_size
-        filters = MappingFilters.from_params(params)
+    def _table_projection(self, *, export_params=None):
         source_table_cn = func.coalesce(
             mapping_table.c.source_table_cn, mapping_table.c.source_table_name
         ).label("source_table_cn")
@@ -1220,8 +1190,8 @@ class FieldMappingService(AuditActorMixin):
             "emptyCommentRate": empty_comment_rate_expression,
         }
         order_terms = (
-            self._resolve_table_export_order(params, table_sort_columns)
-            if export_sort
+            self._resolve_table_export_order(export_params, table_sort_columns)
+            if export_params is not None
             else self._table_default_order_terms()
         )
         statement = (
@@ -1268,15 +1238,14 @@ class FieldMappingService(AuditActorMixin):
             )
             .order_by(*order_terms)
         )
-        if include_total:
-            tree, count = table_page(filters, order_terms, page_size, offset)
-            statement = statement.add_columns(count).select_from(tree)
-        else:
-            # CSV ordering can depend on aggregate values across the full match.
-            statement = (
-                statement.select_from(active_mappings()).where(*filters.joined())
-                .limit(page_size).offset(offset)
-            )
+        return statement, order_terms
+
+    def _get_table_mappings(self, params=None):
+        page, page_size = self._resolve_paging(params)
+        offset = (page - 1) * page_size
+        statement, order_terms = self._table_projection()
+        tree, count = table_page(MappingFilters.from_params(params), order_terms, page_size, offset)
+        statement = statement.add_columns(count).select_from(tree)
         rows = self._fetch_rows_logged(
             statement,
             purpose="mapping table page",
@@ -1285,73 +1254,47 @@ class FieldMappingService(AuditActorMixin):
             page_size=page_size,
             keyword=(params or {}).get("keyword"),
         )
-        total = None
-        if include_total:
-            total = self._safe_int(rows[0]["total"]) if rows else 0
-            if offset >= total:
-                return {"items": [], "total": total, "page": page, "pageSize": page_size}
-        items = []
-        for row in rows:
-            source_system_id = row.get(
-                "source_system_id", row.get("upstream_system_id")
-            )
-            data_source_id = row.get("data_source_id", source_system_id)
-            system_name = row.get("system_name", row.get("src_system"))
-            system_code = row.get("system_code", row.get("system_abbr"))
-            field_count = self._safe_int(row.get("field_count"))
-            empty_comment_count = self._safe_int(row.get("empty_comment_count"))
-            items.append(
-                {
-                    "tablePk": row["table_pk"],
-                    "dataSourceId": data_source_id,
-                    "sourceSystemId": source_system_id,
-                    "upstreamSystemId": source_system_id,
-                    "systemName": system_name,
-                    "systemCode": system_code,
-                    "srcSystem": system_name,
-                    "systemAbbr": row.get("system_abbr", system_code),
-                    "srcTable": row["source_table_name"],
-                    "srcTableCn": row["source_table_cn"],
-                    "targetLayer": row["target_layer_code"],
-                    "targetTable": row["target_table_name"],
-                    "loadMode": row["load_mode"],
-                    "fieldCount": field_count,
-                    "mappedCount": self._safe_int(row.get("mapped_count")),
-                    "emptyCommentCount": empty_comment_count,
-                    "emptyCommentRate": round(empty_comment_count * 100 / field_count)
-                    if field_count
-                    else 0,
-                    "updatedAt": self._format_date(row["updated_at"]),
-                }
-            )
+        total = self._safe_int(rows[0]["total"]) if rows else 0
+        items = [self._row_to_table_mapping(row) for row in rows] if offset < total else []
         return {"items": items, "total": total, "page": page, "pageSize": page_size}
 
-    def iter_table_mapping_export_batches(self, params=None):
-        export_params = {
-            key: value
-            for key, value in (params or {}).items()
-            if key not in {"page", "pageSize", "limit"}
+    def _row_to_table_mapping(self, row):
+        source_system_id = row.get(
+            "source_system_id", row.get("upstream_system_id")
+        )
+        data_source_id = row.get("data_source_id", source_system_id)
+        system_name = row.get("system_name", row.get("src_system"))
+        system_code = row.get("system_code", row.get("system_abbr"))
+        field_count = self._safe_int(row.get("field_count"))
+        empty_comment_count = self._safe_int(row.get("empty_comment_count"))
+        return {
+            "tablePk": row["table_pk"],
+            "dataSourceId": data_source_id,
+            "sourceSystemId": source_system_id,
+            "upstreamSystemId": source_system_id,
+            "systemName": system_name,
+            "systemCode": system_code,
+            "srcSystem": system_name,
+            "systemAbbr": row.get("system_abbr", system_code),
+            "srcTable": row["source_table_name"],
+            "srcTableCn": row["source_table_cn"],
+            "targetLayer": row["target_layer_code"],
+            "targetTable": row["target_table_name"],
+            "loadMode": row["load_mode"],
+            "fieldCount": field_count,
+            "mappedCount": self._safe_int(row.get("mapped_count")),
+            "emptyCommentCount": empty_comment_count,
+            "emptyCommentRate": round(empty_comment_count * 100 / field_count)
+            if field_count
+            else 0,
+            "updatedAt": self._format_date(row["updated_at"]),
         }
-        page_size = self._resolve_paging(
-            {"pageSize": FIELD_MAPPING_EXPORT_BATCH_SIZE}
-        )[1]
-        page = 1
-        with database_transaction():
-            while True:
-                page_params = {
-                    **export_params,
-                    "page": page,
-                    "pageSize": page_size,
-                }
-                batch = self._get_table_mappings(
-                    page_params, include_total=False, export_sort=True
-                )["items"]
-                if not batch:
-                    break
-                yield batch
-                if len(batch) < page_size:
-                    break
-                page += 1
+
+    def iter_table_mapping_export_batches(self, params=None):
+        # Aggregate and sort across the full match once, even for a sort by rate.
+        statement, _ = self._table_projection(export_params=params or {})
+        statement = statement.select_from(active_mappings()).where(*self._build_where(params))
+        yield from self._export_batches(statement, self._row_to_table_mapping)
 
 
 field_mapping_service = FieldMappingService()

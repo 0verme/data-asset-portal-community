@@ -559,6 +559,9 @@ class FieldMappingSortingTests(unittest.TestCase):
         for source_id, system_id, table_pk, source_table, target_table, load_mode in (
             (5, 105, 205, "missing_mode", "TARGET_MISSING_MODE", None),
             (6, 106, 206, "unknown_mode", "TARGET_UNKNOWN_MODE", "future_mode"),
+            (7, 107, 207, "legacy_mode", "TARGET_LEGACY_MODE", "full "),
+            (8, 108, 208, "upper_mode", "TARGET_UPPER_MODE", "FULL"),
+            (9, 109, 209, "blank_mode", "TARGET_BLANK_MODE", "  "),
         ):
             self._insert_extra_mapping(
                 source_id=source_id,
@@ -594,6 +597,9 @@ class FieldMappingSortingTests(unittest.TestCase):
                 exported = {row[1]: row[mode_column] for row in rows[1:]}
                 self.assertEqual("未设置", exported["missing_mode"])
                 self.assertEqual("未知（future_mode）", exported["unknown_mode"])
+                self.assertEqual("未知（full ）", exported["legacy_mode"])
+                self.assertEqual("未知（FULL）", exported["upper_mode"])
+                self.assertEqual("未设置", exported["blank_mode"])
 
     def test_table_export_streams_all_filtered_tables_in_stable_order_across_batches(self):
         self._seed_export_mapping()
