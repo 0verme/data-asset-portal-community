@@ -9,11 +9,13 @@ from uuid import UUID
 from pydantic import ValidationError
 from sqlalchemy import select, update
 
+from backend.app.application import Identity, RequestContext, request_context_scope
 from backend.app.authorization.core import AuthorizationSubject
-from backend.app.contracts.manual_governance import Binding
+from backend.app.contracts.manual_governance import Binding, Unbind
 from backend.app.contracts.mapping_reference import MappingReferenceInput
 from backend.app.db.core import execute_core, fetch_all_core
 from backend.app.db.tables import asset_table, asset_field, lineage_edge, manual_code_table, operation_log
+from backend.app.services.manual_governance import GovernanceError, ManualGovernanceService
 from backend.app.services.metadata_ingestion_service import MetadataIngestionService
 from backend.tests import test_parameter_dictionary_boundary as p2
 from backend.tests.test_metadata_ingestion import asset_request, lineage_request
@@ -81,6 +83,35 @@ def publish(profile, name, columns, source="fixture-a", external=None):
 
 
 class ManualGovernanceTests(unittest.TestCase):
+    def test_unbind_retry_preserves_full_session_key_and_legacy_audit_width(self):
+        fixture = p2.ParameterDictionaryBoundaryTests()
+        self.addCleanup(fixture.doCleanups)
+        fixture.setUp()
+        table = publish(fixture.profile, "test_area", GROUPS["area_three"])
+        created = fixture.request("POST", ROOT, 201, json={**DATA, "assetId": table})["data"]
+        body = Unbind(reason="核对原回执")
+        service = ManualGovernanceService()
+        previous = "à" * 33 + "\u0300" * 33
+        current = Identity("admin", "à" * 33)
+
+        def unbind(context, payload=body):
+            with request_context_scope(context):
+                return service.change("unbind", payload, created["tableId"], 1, request_key="retry")
+
+        original = unbind(RequestContext(identity=Identity("admin", previous)))
+        rows = fetch_all_core(fixture.profile, select(operation_log.c.user_id).order_by(operation_log.c.id.desc()).limit(1))
+        self.assertEqual(previous[:64], rows[1][0][0])
+        verified = RequestContext(identity=current, previous_session_user=previous)
+        self.assertEqual(original, unbind(verified))
+        with self.assertRaises(GovernanceError) as conflict:
+            unbind(verified, Unbind(reason="变更理由"))
+        self.assertEqual("IDEMPOTENCY_CONFLICT", conflict.exception.code)
+        # A shared stored prefix is insufficient to replay a different key.
+        for other in (previous[:-1], None):
+            with self.assertRaises(GovernanceError) as conflict:
+                unbind(RequestContext(identity=current, previous_session_user=other))
+            self.assertEqual("VERSION_CONFLICT", conflict.exception.code)
+
     def test_verified_session_retries_preserve_registration_receipts(self):
         fixture = p2.ParameterDictionaryBoundaryTests()
         self.addCleanup(fixture.doCleanups)

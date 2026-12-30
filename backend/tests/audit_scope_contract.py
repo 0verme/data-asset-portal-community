@@ -237,7 +237,9 @@ class AuditScopeContract:
             signed[SESSION_PAYLOAD_KEY]["user"] = alias
             client.cookies.clear()
             client.cookies.set(SESSION_COOKIE_NAME, get_session_codec().encode(signed))
-            with patch.object(repository, "get_subject", wraps=repository.get_subject) as subjects:
+            with patch.object(repository, "get_subject", wraps=repository.get_subject) as subjects, patch(
+                "backend.app.services.root_service.operation_log_service", service,
+            ):
                 created = client.post("/api/roots", json=dict(abbr=abbr, cn="测试", cat="业务"))
                 self.assertEqual(201, created.status_code, created.text)
                 self.assertEqual(1, subjects.call_count)

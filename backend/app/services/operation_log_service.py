@@ -38,7 +38,7 @@ from ..db.tables import operation_log
 from ..utils.catalog_id import decimal_catalog_id
 from ..utils.like_utils import LIKE_ESCAPE_CHAR, escape_like_keyword
 from ..settings import get_page_size_limits
-from .audit_scope import audit_actor_matches
+from .audit_scope import audit_actor_matches, log_actor_id
 
 logger = logging.getLogger(__name__)
 
@@ -304,7 +304,7 @@ class OperationLogService:
             ctx["ipAddress"] = (context.client_address or "")[:64]
             ctx["userAgent"] = (context.user_agent or "")[:512]
         resolved = resolve_actor(explicit_actor=actor, system_actor=system_actor)
-        ctx["userId"] = (resolved.id or "")[:64]
+        ctx["userId"] = log_actor_id(resolved.id)
         ctx["userName"] = resolved.operation_name[:128]
         return ctx
 
@@ -318,7 +318,7 @@ class OperationLogService:
         request_is_authenticated = request_context is not None and request_context.identity is not None
         actor_is_declared = actor is not None or system_actor is not None or current_operation_actor() is not None
         if not request_is_authenticated and not actor_is_declared and user_id is not None:
-            ctx["userId"] = (user_id or "")[:64]
+            ctx["userId"] = log_actor_id(user_id)
         if not request_is_authenticated and not actor_is_declared and user_name is not None:
             ctx["userName"] = (user_name or "")[:128]
         if request_params is None:

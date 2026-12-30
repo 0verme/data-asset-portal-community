@@ -145,8 +145,9 @@ def detail(key, page, size):
 def change(key, body, idempotency_key):
     actor_id = resolve_actor().id
     request_key, replay_query = audit_replay(
-        select(*_EVENT_COLUMNS, decision.c.request_hash), decision.c.request_key, decision.c.actor_id,
-        actor_id, lambda user: digest([user, idempotency_key]),
+        select(*_EVENT_COLUMNS, decision.c.request_hash), decision.c.request_key, actor_id,
+        lambda user: digest([user, idempotency_key]),
+        lambda user: audit_actor_matches(decision.c.actor_id, user),
     )
     request_hash = digest(body.model_dump())
     with database_transaction() as transaction:

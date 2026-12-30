@@ -13,7 +13,7 @@ from ..db.mapping_reference import reference
 from ..db.manual_governance import registration as reg, standard
 from ..db.tables import asset_table as asset, manual_code_table as header, operation_log as log
 from ..utils.like_utils import LIKE_ESCAPE_CHAR, escape_like_keyword
-from .audit_scope import audit_replay
+from .audit_scope import audit_actor_matches, audit_replay, log_actor_id
 from .manual_code_table_service import (
     ManualCodeTableAlreadyExistsError, ManualCodeTableDataSourceError,
     ManualCodeTableService, ManualCodeTableValidationError,
@@ -378,7 +378,8 @@ class ManualGovernanceService(ManualCodeTableService):
                         )
                     remark, replay = audit_replay(
                         select(log.c.request_params).where(log.c.module_name == MODULE),
-                        log.c.remark, log.c.user_id, resolve_actor().id, receipt,
+                        log.c.remark, resolve_actor().id, receipt,
+                        lambda user: audit_actor_matches(log.c.user_id, log_actor_id(user)),
                     )
                     previous = self._fetch_rows(replay.order_by(log.c.id.desc()).limit(1).with_for_update())
                     if previous:

@@ -14,18 +14,25 @@ def audit_actor_matches(column, user):
     return and_(column == user, ExactCode(column) == user)
 
 
-def audit_replay(query, key_column, actor_column, actor_id, make_key):
+def log_actor_id(user):
+    """The operation log stores a 64-character snapshot of the actor ID."""
+    return (user or "")[:64]
+
+
+def audit_replay(query, key_column, actor_id, make_key, matches_owner):
     """Write under the current account, retry an old signed request in place."""
     key = make_key(actor_id)
     match = key_column == key
     if actor_id:
-        match = and_(match, audit_actor_matches(actor_column, actor_id))
+        match = and_(match, matches_owner(actor_id))
     context = current_request_context()
     previous = (context.previous_session_user or "").strip() if context else ""
     if previous and previous != actor_id:
         # This is the original spelling of this very session, never a search
         # for account aliases. Its original receipt wins on a reused key.
-        prior = and_(key_column == make_key(previous), audit_actor_matches(actor_column, previous))
+        # Always derive keys from the full spelling, even when the receiving
+        # table stored a shorter audit snapshot.
+        prior = and_(key_column == make_key(previous), matches_owner(previous))
         match = or_(prior, match)
         query = query.order_by(case((prior, 0), else_=1))
     return key, query.where(match)
