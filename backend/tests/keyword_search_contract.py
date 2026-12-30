@@ -72,6 +72,20 @@ class KeywordSearchContract:
             blocked, _ = self._keyword(self.prefix + "absent", "custom", terms=(term,))
             self.assertEqual(blocked["total"], 0)
 
+    def test_keyword_search_field_evidence_enforces_custom_correlation(self):
+        original = next(item for item in KeywordSearchProvider().ENTITY_CONFIGS if item["type"] == "asset")
+        term = self.prefix + "live_field"
+        spec = {**original["field_match"], "asset_ref": "f.asset_id = t.asset_id AND f.field_order = 2"}
+        custom = {**original, "type": "custom", "field_match": spec}
+        with patch("backend.app.services.search_provider.list_search_entities", return_value=[custom]):
+            for query in (term, self.prefix + "absent"):
+                with self.subTest(query=query):
+                    result, reads = self._keyword(query, "custom", terms=(term,), include_field_ids=True)
+                    self.assertEqual(result["total"], 1)
+                    fields = result["groups"][0]["items"][0]["matchedFields"]
+                    self.assertEqual([f["fieldId"] for f in fields if "fieldId" in f], [self.field_ids[1]])
+                    self.assertEqual(reads, [1, 1] if query == term else [0, 1, 1])
+
     def test_keyword_search_one_page_per_visible_group_even_for_six_empty_terms(self):
         query = self.prefix + "absent"
         terms = tuple(f"{query}_{i}" for i in range(6))

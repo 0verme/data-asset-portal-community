@@ -213,7 +213,10 @@ class KeywordSQL:
         if include_field_ids and spec.get("field_id"):
             select.append(f"{spec['field_id']} AS matched_field_id")
         key_count = sum(map(len, keys_by_pattern.values()))
-        if self.dialect == "postgres" and key_count > 1 and spec.get("postgres_evidence"):
+        if (
+            self.dialect == "postgres" and self.parent_key
+            and key_count > 1 and spec.get("postgres_evidence")
+        ):
             return self._postgres_evidence(keys_by_pattern, select, limit)
         parts = []
         for pattern, keys in keys_by_pattern.items():
@@ -225,6 +228,14 @@ class KeywordSQL:
         source = (
             f"FROM {spec['table']} WHERE {spec['active_where']} AND ({' OR '.join(parts)})"
         )
+        if not self.parent_key:
+            # The parent's match alone does not authorize every child
+            # with this key. Keep the registered correlation on evidence.
+            scope = self.entity.get("base_where") or "1 = 1"
+            source += (
+                f" AND EXISTS (SELECT 1 FROM {self.entity['from']} "
+                f"WHERE ({scope}) AND ({spec['asset_ref']}))"
+            )
         if spec.get("require_display"):
             source += f" AND {self._displayable()}"
         self.params.append(limit)
