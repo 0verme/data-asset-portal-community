@@ -5,6 +5,7 @@ from functools import partial
 from unittest.mock import patch
 
 from sqlalchemy import delete, func, insert, select
+from sqlalchemy.sql import operators, visitors
 
 from backend.app.contracts.parameter_dictionary import PORTAL_PARAM_CATEGORIES
 from backend.app.db.core import next_pk
@@ -234,7 +235,18 @@ class ParameterWriteContract:
                 _ensure_group(service, code)
                 missing = [self.prefix + "M" + str(i) for i in range(size - 1)]
                 self.executed_sql.clear()
-                batch = CommonCodeService().get_items_batch([code, *missing])
+                options = CommonCodeService()
+                with patch.object(options, "_fetch_rows", wraps=options._fetch_rows) as fetch:
+                    batch = options.get_items_batch([code, *missing])
+                fetch.assert_called_once()
+                (join,) = fetch.call_args.args[0].get_final_froms()
+                self.assertTrue(join.isouter)
+                self.assertIs(join.right, code_item)
+                self.assertEqual([[code, *missing]], [
+                    node.right.value for node in visitors.iterate(join.onclause)
+                    if getattr(node, "operator", None) is operators.in_op
+                    and node.left is code_category.c.category_code
+                ])
                 self.assertEqual([code], batch["categoryCodes"])
                 self.assertEqual(missing, batch["missingCodes"])
                 self.assertEqual([], batch["items"])

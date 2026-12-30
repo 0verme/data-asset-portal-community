@@ -228,19 +228,15 @@ class CommonCodeService:
 
         if uncached:
             # The database may equate multiple requested spellings. Join the
-            # bounded list of keys, not a separate catalog query for each key.
+            # bounded input list so the whole batch shares one catalog read.
             category = code_category.c.category_code
-            source = code_category
-            requested = literal(uncached[0])
-            if len(uncached) > 1:
-                keys = union_all(*(
-                    select(literal(code).label("requested")) for code in uncached
-                )).subquery()
-                requested = keys.c.requested
-                source = source.join(keys, category == requested)
+            keys = union_all(*(
+                select(literal(code).label("requested")) for code in uncached
+            )).subquery()
+            source = code_category.join(keys, category == keys.c.requested)
             statement = (
                 select(
-                    requested.label("category_code"),
+                    keys.c.requested.label("category_code"),
                     code_item.c.item_code,
                     code_item.c.item_name,
                     code_item.c.item_value,
@@ -252,10 +248,18 @@ class CommonCodeService:
                 .select_from(
                     source.outerjoin(
                         code_item,
-                        and_(category == code_item.c.category_code, code_item.c.is_active == "Y"),
+                        # Keep the requested range on the outer join. With
+                        # stale statistics MySQL can otherwise scan every
+                        # item. Compare keys to the header, since a historical
+                        # item column can have a stricter collation.
+                        and_(
+                            category == code_item.c.category_code,
+                            code_item.c.is_active == "Y",
+                            category.in_(uncached),
+                        ),
                     )
                 )
-                .where(category.in_(uncached), code_category.c.is_active == "Y")
+                .where(code_category.c.is_active == "Y")
                 .order_by(
                     code_category.c.display_order,
                     category,
