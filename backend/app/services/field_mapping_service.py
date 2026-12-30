@@ -272,35 +272,53 @@ class FieldMappingService(AuditActorMixin):
                 "DATA_SOURCE_NOT_AVAILABLE", "数据源不存在或未启用"
             )
 
+    @staticmethod
+    def _eligible_systems(data_source_id: int):
+        c = upstream_system.c
+        # Two eligible rows prove ambiguity. Apply the same spelling and
+        # whitespace rules as the explicit-ID path before limiting.
+        return (
+            select(c.system_pk, c.data_source_id, c.is_deleted, c.status_code)
+            .where(
+                c.data_source_id == data_source_id,
+                ExactCode(HeaderCode(c.is_deleted)) == "N",
+                ExactCode(HeaderCode(c.status_code)).in_(sorted(_ENABLED_DATA_SOURCE_STATUSES)),
+            )
+            .order_by(c.system_pk)
+            .limit(2)
+        )
+
+    def _mysql_owner_hint(self, item: FieldMappingImportItemRequest) -> int | None:
+        if item.source_system_id is not None or item.data_source_id is None or self._db.provider() != "mysql":
+            return None
+        # InnoDB locks the secondary index before the row when looking up an
+        # alias FOR UPDATE. A concurrent hard delete takes the reverse order.
+        # Discover only the possible lock key outside the write transaction:
+        # even a subquery in the locking SELECT can pin an old RR snapshot.
+        statement = self._eligible_systems(item.data_source_id).with_only_columns(
+            upstream_system.c.system_pk
+        ).limit(1)
+        rows = self._fetch_rows(statement)
+        if not rows:
+            self._load_import_data_source(item.data_source_id, for_update=False)
+            raise FieldMappingImportItemError(
+                "UPSTREAM_SYSTEM_NOT_AVAILABLE", "上游系统不存在或未启用"
+            )
+        return int(rows[0]["system_pk"])
+
     def _load_import_source_system(
-        self, item: FieldMappingImportItemRequest, *, for_update: bool
+        self, item: FieldMappingImportItemRequest, *, for_update: bool, owner_hint: int | None
     ) -> tuple[int, int | None]:
         requested_source_system_id = item.source_system_id
         requested_data_source_id = item.data_source_id
-        statement = select(
-            upstream_system.c.system_pk,
-            upstream_system.c.data_source_id,
-            upstream_system.c.is_deleted,
-            upstream_system.c.status_code,
-        )
-        if requested_source_system_id is not None:
-            statement = statement.where(
-                upstream_system.c.system_pk == requested_source_system_id
+        lock_id = requested_source_system_id if owner_hint is None else owner_hint
+        if lock_id is not None:
+            c = upstream_system.c
+            statement = select(c.system_pk, c.data_source_id, c.is_deleted, c.status_code).where(
+                c.system_pk == lock_id
             )
         elif requested_data_source_id is not None:
-            # Two eligible systems prove ambiguity. Disabled or deleted rows
-            # must not fill either slot, even on accent-insensitive databases.
-            statement = (
-                statement.where(
-                    upstream_system.c.data_source_id == requested_data_source_id,
-                    ExactCode(HeaderCode(upstream_system.c.is_deleted)) == "N",
-                    ExactCode(HeaderCode(upstream_system.c.status_code)).in_(
-                        sorted(_ENABLED_DATA_SOURCE_STATUSES)
-                    ),
-                )
-                .order_by(upstream_system.c.system_pk)
-                .limit(2)
-            )
+            statement = self._eligible_systems(requested_data_source_id)
         else:
             raise FieldMappingImportItemError(
                 "UPSTREAM_SYSTEM_NOT_FOUND", "必须提供有效的上游系统标识"
@@ -311,6 +329,13 @@ class FieldMappingService(AuditActorMixin):
         rows = self._fetch_rows(self._db.for_update(statement) if for_update else statement)
         if requested_data_source_id is not None:
             self._load_import_data_source(requested_data_source_id, for_update=for_update)
+            if owner_hint is not None:
+                # Recheck ambiguity after both locks. Never redirect a write to
+                # a newly linked, unlocked system if the alias moved meanwhile.
+                locked = bool(rows)
+                rows = self._fetch_rows(self._eligible_systems(requested_data_source_id))
+                if len(rows) == 1 and (not locked or rows[0]["system_pk"] != owner_hint):
+                    rows = []
         if requested_source_system_id is not None and not rows:
             raise FieldMappingImportItemError(
                 "UPSTREAM_SYSTEM_NOT_FOUND", "上游系统不存在或已删除"
@@ -552,10 +577,11 @@ class FieldMappingService(AuditActorMixin):
         )
 
     def _prepare_import_item(
-        self, index: int, item: FieldMappingImportItemRequest, *, for_update: bool = False
+        self, index: int, item: FieldMappingImportItemRequest, *,
+        for_update: bool = False, owner_hint: int | None = None,
     ) -> dict[str, Any]:
         source_system_id, data_source_id = self._load_import_source_system(
-            item, for_update=for_update
+            item, for_update=for_update, owner_hint=owner_hint
         )
         source_table = item.source_table.strip()
         provided = getattr(item, "model_fields_set", set())
@@ -799,8 +825,9 @@ class FieldMappingService(AuditActorMixin):
     def _import_one_item(
         self, index: int, item: FieldMappingImportItemRequest
     ) -> dict[str, Any]:
+        hint = self._mysql_owner_hint(item)
         with database_transaction():
-            prepared = self._prepare_import_item(index, item, for_update=True)
+            prepared = self._prepare_import_item(index, item, for_update=True, owner_hint=hint)
             result = self._import_item_result(prepared)
             if prepared["action"] == "unchanged":
                 return result

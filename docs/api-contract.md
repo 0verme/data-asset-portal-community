@@ -754,7 +754,7 @@ Base Path: `/api/field-mappings`
 }
 ```
 
-表映射业务身份为 `sourceSystemId + sourceTable + targetLayer + targetTable + loadMode`。其中 `sourceSystemId` 对应 `p_upstream_system.system_pk`。同一上游系统和源表可以合法映射到多个目标表。`dataSourceId` 仅作为兼容输入，单独传入时必须能唯一解析到一个有效上游系统。同时提供两种编号时，两者必须指向同一归属。历史关联即使编号为零也要校验其可用性，响应中的可选 `dataSourceId` 只返回正数。
+表映射业务身份为 `sourceSystemId + sourceTable + targetLayer + targetTable + loadMode`。其中 `sourceSystemId` 对应 `p_upstream_system.system_pk`。同一上游系统和源表可以合法映射到多个目标表。`dataSourceId` 仅作为兼容输入，单独传入时必须能唯一解析到一个有效上游系统。同时提供两种编号时，两者必须指向同一归属。MySQL 按数据源导入时先定位待锁定的上游主键，在事务中锁定并复核唯一归属。期间关联若已转到另一上游，则拒绝该项，请核对最新关系后重试。历史关联即使编号为零也要校验其可用性，响应中的可选 `dataSourceId` 只返回正数。
 
 - 更新已有映射优先传 `tablePk`。服务检查它所属的上游系统和源表，按已存值补足省略的目标和入仓方式，再排除自身检查冲突。省略 `loadMode` 会保留历史原文。显式传入时去除首尾空白并规范大小写，例如显式传入 `full` 可纠正历史值 `FULL` 或带尾空格的 `full`。
 - 不传 `tablePk` 时按完整五元组定位。比较名称和入仓方式时去除首尾空白并按 Unicode 大小写折叠，保留内部空格和重音差异。空目标层按 `DWF` 匹配。`targetTable` 和 `loadMode` 可空，省略或空值按 NULL 参与业务身份。若要更新已有目标值，须提供完整身份或 `tablePk`。

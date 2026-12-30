@@ -190,14 +190,53 @@ class MappingImportContract:
                 )
                 if self.provider != "sqlite":
                     business = [s for s, _, _ in self.executed_sql if "p_" in s and " FROM " in " ".join(s.split())]
+                    if self.provider == "mysql" and "sourceSystemId" not in option:
+                        probe = business.pop(0)
+                        self.assertIn(upstream_system.name, probe)
+                        self.assertNotIn("FOR UPDATE", probe)
+                        self.assertIn("system_pk =", business[0])
+                        self.assertIn(upstream_system.name, business[2])
+                        self.assertNotIn("FOR UPDATE", business[2])
                     self.assertIn(upstream_system.name, business[0])
                     self.assertIn(data_source.name, business[1])
                     self.assertTrue(all("FOR UPDATE" in s for s in business[:2]))
+            if self.provider == "mysql":
+                self._check_alias_revalidated_after_probe(service, owner)
             upstream = UpstreamService()
             with patch.object(upstream._db, "for_update", wraps=upstream._db.for_update) as reserve:
                 with self.assertRaises(UpstreamSystemReferencedError):
                     upstream._delete_system(self.prefix + "0")
                 self.assertEqual(upstream_system.name, reserve.call_args.args[0].get_final_froms()[0].name)
+
+    def _check_alias_revalidated_after_probe(self, service, owner):
+        db = service._db
+        fetch = db.fetch_rows
+        db.insert_rows(upstream_system, [self._import_owner(owner, 1, "disabled")])
+
+        def change_after_probe(statement):
+            rows = fetch(statement)
+            if list(statement.selected_columns.keys()) == ["system_pk"]:
+                db.execute(upstream_system.update().where(
+                    upstream_system.c.system_pk == owner + 1
+                ).values(status_code="enabled"))
+            return rows
+
+        with patch.object(db, "fetch_rows", side_effect=change_after_probe):
+            reply = service.import_mappings(dict(items=[_item("conflict", dataSourceId=owner)]))
+        self.assertEqual("UPSTREAM_SYSTEM_AMBIGUOUS", reply["items"][0]["error"]["code"])
+
+        # Simulate an alias that moved to another valid owner before locking.
+        def move_after_probe(statement):
+            rows = fetch(statement)
+            if list(statement.selected_columns.keys()) == ["system_pk"]:
+                db.execute(upstream_system.update().where(
+                    upstream_system.c.system_pk == owner
+                ).values(status_code="disabled"))
+            return rows
+
+        with patch.object(db, "fetch_rows", side_effect=move_after_probe):
+            reply = service.import_mappings(dict(items=[_item("moved", dataSourceId=owner)]))
+        self.assertEqual("UPSTREAM_SYSTEM_NOT_AVAILABLE", reply["items"][0]["error"]["code"])
 
     def test_mapping_import_unicode_identity_uses_exact_spelling_and_all_conflict_ids(self):
         with self._import_fixture() as (service, owner):
