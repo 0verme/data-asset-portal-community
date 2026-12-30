@@ -413,8 +413,10 @@ export function PortalRecommendationsPage({
   };
 
   if (loading || groupLoading) {
+    // Mount a fresh header after loading. WebKit can retain the spinner's
+    // animation when React reuses its div for the page actions.
     return (
-      <div className="state-card" role="status" aria-live="polite">
+      <div key="recommendations-loading" className="state-card" role="status" aria-live="polite">
         <div className="state-spinner" aria-hidden="true"></div>
         <h4>{t("loading")}</h4>
         <p>{t("loadingHint")}</p>

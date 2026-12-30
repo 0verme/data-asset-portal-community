@@ -65,9 +65,13 @@ export function WorkspaceRail({ page, portalView, module, menus, label, onSelect
     if (page !== "portal" || !catalogReady) return;
     function focusOnShortcut(event: KeyboardEvent) {
       if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey
-        || !(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "k") return;
+        || !(event.metaKey || event.ctrlKey)) return;
+      // Some platforms report a control character instead of "k" for Ctrl+K.
+      // Keep printable keys layout-aware, and respect open menus and dialogs.
+      const controlK = event.code === "KeyK" && (event.key === "Unidentified" || event.key.charCodeAt(0) < 32);
+      if (event.key.toLowerCase() !== "k" && !controlK) return;
       if ((event.target instanceof Element && event.target.closest("input, textarea, [contenteditable=true]"))
-        || document.querySelector('[aria-modal="true"], [role="menu"], dialog[open]')) return;
+        || document.querySelector('[aria-modal="true"], [role="menu"]:not([data-closed]), dialog[open]')) return;
       if (!document.getElementById("portal-search-query")) return;
       event.preventDefault();
       focusQuery();

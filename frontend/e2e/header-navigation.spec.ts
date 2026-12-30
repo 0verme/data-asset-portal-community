@@ -482,12 +482,20 @@ for (const administrator of [false, true]) {
     await expect(rail).toHaveCSS("width", "68px");
     await expect(rail.getByRole("button", { name: "数据仓库" })).toBeInViewport();
     await header.getByRole("button", { name: "展开侧栏" }).click();
-    await header.getByRole("button", { name: "全部功能" }).click();
+    const allActions = header.getByRole("button", { name: "全部功能" });
+    await allActions.click();
     await expect(page.getByRole("menuitem", { name: "数据仓库" })).toBeVisible();
+    const query = page.locator("#portal-search-query");
+    const homeButton = rail.getByRole("button", { name: "首页" });
     await page.keyboard.press("Escape");
-    await rail.getByRole("button", { name: "首页" }).focus();
+    await expect(page.getByRole("menu")).toBeHidden();
+    await expect(allActions).toBeFocused();
+    await homeButton.focus();
     await page.keyboard.press("Control+k");
-    await expect(page.locator("#portal-search-query")).toBeFocused();
+    await expect(query).toBeFocused();
+    await homeButton.focus();
+    await homeButton.dispatchEvent("keydown", { ctrlKey: true, code: "KeyK", key: "\u000b" });
+    await expect(query).toBeFocused();
 
     for (const width of [2560, 1920, 1440, 1200, 1199, 1024, 861, 860]) {
       await page.setViewportSize({ width, height: 1024 });

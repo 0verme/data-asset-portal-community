@@ -227,6 +227,7 @@ test("search result rows expand to their content without overlapping across view
 
   for (const width of [1440, 1280, 1024, 768, 375]) {
     await page.setViewportSize({ width, height: 900 });
+    await expect(page.locator("#workspace-rail")).toHaveCount(width >= 1200 ? 1 : 0);
     await expect(page.locator(".sp-hit").first()).toBeVisible();
 
     const metrics = await page.evaluate(() => {
