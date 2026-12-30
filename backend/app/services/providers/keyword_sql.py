@@ -205,6 +205,39 @@ class KeywordSQL:
         self.params.append(limit)
         return sql, self.params
 
+    def _custom_condition(self):
+        # Bind the candidate outside the parent -> child correlation. Reversing
+        # that nesting can rebind unqualified columns such as created_by to the
+        # parent. A joined source can have its own identity, distinct from field_id.
+        spec = self.child
+        key = spec["field_key"]
+        identity = spec.get("evidence_key") or spec.get("field_id")
+        projection = [f"{key} AS source_parent"]
+        conditions = [f"{key} = candidate.source_parent"]
+        if identity:
+            projection.append(f"{identity} AS source_id")
+            conditions.append(f"{identity} = candidate.source_id")
+        else:
+            # Legacy providers without a field identity can only distinguish
+            # evidence by its display and visible matching values.
+            values = [*spec["display"], *(field["expr"] for field in self.fields)]
+            for index, expression in enumerate(dict.fromkeys(values)):
+                alias = f"source_value_{index}"
+                projection.append(f"{expression} AS {alias}")
+                conditions.append(
+                    f"({expression} = candidate.{alias} OR "
+                    f"({expression} IS NULL AND candidate.{alias} IS NULL))"
+                )
+        scope = self.entity.get("base_where") or "1 = 1"
+        return (
+            f"EXISTS (SELECT 1 FROM (SELECT {', '.join(projection)}) candidate "
+            f"WHERE EXISTS (SELECT 1 FROM (SELECT {self.entity['select']} "
+            f"FROM {self.entity['from']} WHERE ({scope}) AND EXISTS ("
+            f"SELECT 1 FROM {spec['table']} WHERE ({spec['asset_ref']}) "
+            f"AND ({spec['active_where']}) AND {' AND '.join(conditions)})) owner_page "
+            f"WHERE owner_page.{spec['row_key']} = candidate.source_parent))"
+        )
+
     def evidence(self, keys_by_pattern, *, include_field_ids):
         spec = self.child
         key = spec["field_key"]
@@ -229,13 +262,7 @@ class KeywordSQL:
             f"FROM {spec['table']} WHERE {spec['active_where']} AND ({' OR '.join(parts)})"
         )
         if not self.parent_key:
-            # The parent's match alone does not authorize every child
-            # with this key. Keep the registered correlation on evidence.
-            scope = self.entity.get("base_where") or "1 = 1"
-            source += (
-                f" AND EXISTS (SELECT 1 FROM {self.entity['from']} "
-                f"WHERE ({scope}) AND ({spec['asset_ref']}))"
-            )
+            source += f" AND {self._custom_condition()}"
         if spec.get("require_display"):
             source += f" AND {self._displayable()}"
         self.params.append(limit)

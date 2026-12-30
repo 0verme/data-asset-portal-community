@@ -86,6 +86,35 @@ class KeywordSearchContract:
                     self.assertEqual([f["fieldId"] for f in fields if "fieldId" in f], [self.field_ids[1]])
                     self.assertEqual(reads, [1, 1] if query == term else [0, 1, 1])
 
+    def test_keyword_search_unqualified_columns_keep_child_scope(self):
+        original = next(item for item in KeywordSearchProvider().ENTITY_CONFIGS if item["type"] == "asset")
+        # Both parent and child have created_by. During recall the
+        # unqualified column binds to the child, even with a joined parent.
+        with database_transaction():
+            execute_statements_core(self.profile, [
+                update(asset_field).where(asset_field.c.field_id == self.field_ids[1])
+                .values(created_by="allowed"),
+            ])
+        term = self.prefix + "live_field"
+        spec = dict(original["field_match"])
+        spec["asset_ref"] = "f.asset_id = t.asset_id AND created_by = 'allowed' AND is_deleted = 'N'"
+        custom = {**original, "type": "custom", "field_match": spec}
+        with patch("backend.app.services.search_provider.list_search_entities", return_value=[custom]):
+            for with_id in (True, False):
+                if not with_id:
+                    for name in ("field_id", "parent_key", "evidence_key"):
+                        spec.pop(name, None)
+                for query in (term, self.prefix + "absent"):
+                    with self.subTest(query=query, with_id=with_id):
+                        result, reads = self._keyword(query, "custom", terms=(term,), include_field_ids=True)
+                        self.assertEqual(result["total"], 1)
+                        fields = result["groups"][0]["items"][0]["matchedFields"]
+                        expected = {"label": "字段", "value": term + "_1"}
+                        if with_id:
+                            expected["fieldId"] = self.field_ids[1]
+                        labels = [] if query == term else [{"label": "同义词扩展", "value": f"{query} → {term}"}]
+                        self.assertEqual(fields, [*labels, expected])
+                        self.assertEqual(reads, [1, 1] if query == term else [0, 1, 1])
     def test_keyword_search_one_page_per_visible_group_even_for_six_empty_terms(self):
         query = self.prefix + "absent"
         terms = tuple(f"{query}_{i}" for i in range(6))

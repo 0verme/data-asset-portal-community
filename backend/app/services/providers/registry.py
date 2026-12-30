@@ -36,7 +36,10 @@ def register_search_entity(config: dict[str, Any]) -> dict[str, Any]:
     field_match.asset_ref is the full correlated predicate. When it is
     exactly field_key = parent_key, declaring the optional parent_key lets
     keyword expansion group all matching fields in one pass. Omit that
-    hint for more complex correlations.
+    hint for more complex correlations. In that case evidence_key names a
+    stable, non-null child identity (defaults to field_id). Supply it for
+    joined sources where several rows may refer to the same field. Without
+    either key only distinct display and matching values identify a field.
     """
     entity_type = str(config.get("type") or "").strip()
     module = str(config.get("module") or "").strip()

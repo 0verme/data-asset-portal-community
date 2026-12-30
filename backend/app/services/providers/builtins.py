@@ -309,6 +309,7 @@ register_search_entity({
         "row_key": "indicator_pk",
         "require_display": True,
         "field_key": "s.indicator_pk",
+        "evidence_key": "s.source_pk",
         "field_id": "f.field_id",
         "label": "来源表/字段",
         "matchers": [
