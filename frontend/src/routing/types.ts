@@ -1,3 +1,5 @@
+import type { CatalogId } from "../utils/catalogId.ts";
+
 export type ModuleId =
   | "notFound"
   | "portal"
@@ -50,9 +52,9 @@ export interface AssetRoute extends ReadinessRoute {
   page: string;
   table: string | null;
   /** Canonical asset identity carried in the URL as ``?assetId=``. */
-  assetId?: number | null;
+  assetId?: CatalogId | null;
   /** Stable field identity used to focus a lineage target within the table. */
-  fieldId?: number | null;
+  fieldId?: CatalogId | null;
 }
 
 export interface PushRoute extends Route {

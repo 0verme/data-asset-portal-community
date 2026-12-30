@@ -134,3 +134,27 @@ test('requestRemote sends FormData without overriding the multipart boundary', a
     globalThis.fetch = originalFetch;
   }
 });
+
+test("exact catalog reads share only identical decoding and retain integer wire tokens", async () => {
+  const originalFetch = globalThis.fetch;
+  const wire = '{"items":[{"assetId":9007199254740992},{"assetId":9007199254740993,' +
+    '"fieldId":9223372036854775807,"name":"assetId:9007199254740993","relationId":11}],"total":2}';
+  let count = 0;
+  globalThis.fetch = async () => {
+    count += 1;
+    return new Response(wire, { headers: { "Content-Type": "application/json" } });
+  };
+  try {
+    const exact = () => requestRemote("/reports", { exactCatalogIds: true });
+    const [ordinary, first, second] = await Promise.all([requestRemote("/reports"), exact(), exact()]);
+    assert.equal(count, 2);
+    assert.deepEqual(ordinary, JSON.parse(wire));
+    assert.deepEqual(first, second);
+    assert.deepEqual(first, { items: [
+      { assetId: "9007199254740992" },
+      { assetId: "9007199254740993", fieldId: "9223372036854775807", name: "assetId:9007199254740993", relationId: 11 },
+    ], total: 2 });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

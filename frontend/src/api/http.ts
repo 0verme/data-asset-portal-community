@@ -18,6 +18,7 @@ import {
   resolveRequestTimeout,
   summarizeRequestPayload,
 } from '../config/request.ts';
+import { parseCatalogJson } from '../utils/catalogId.ts';
 import { createInFlightGetRequestGroup } from './inFlightRequests.ts';
 
 const API_BASE_URL = (
@@ -41,6 +42,8 @@ export interface RemoteRequestOptions {
   signal?: AbortSignal | null | undefined;
   headers?: Record<string, string> | undefined;
   cache?: RequestCache | undefined;
+  /** Keep the original decimal token for catalog keys outside the JS safe integer range. */
+  exactCatalogIds?: boolean | undefined;
 }
 
 export interface ApiHttpError extends Error {
@@ -92,6 +95,12 @@ function resolveNow(): number {
 export interface RemoteServerSentEvent {
   event: string;
   data: string;
+}
+
+async function readPayload(response: Response, exactCatalogIds = false): Promise<unknown> {
+  if (!response.headers.get('content-type')?.includes('application/json')) return response.text();
+  if (exactCatalogIds) return parseCatalogJson(await response.text());
+  return response.json();
 }
 
 export async function requestRemoteEventStream(
@@ -221,6 +230,7 @@ export async function requestRemote<T = unknown>(path: string, options: RemoteRe
       suppressUnauthorizedEvent: options.suppressUnauthorizedEvent,
       signal: options.signal,
       hasBody: options.body !== undefined,
+      exactCatalogIds: options.exactCatalogIds,
     },
     async () => {
       const controller = new AbortController();
@@ -252,15 +262,12 @@ export async function requestRemote<T = unknown>(path: string, options: RemoteRe
         }
         const response = await fetch(requestUrl, fetchInit);
 
-        const contentType = response.headers.get('content-type') || '';
-        const payload: unknown = contentType.includes('application/json')
-          ? await response.json()
-          : await response.text();
+        const payload = await readPayload(response, options.exactCatalogIds);
 
         if (typeof payload === 'string') {
           const trimmed = payload.trim();
           const looksLikeHtml =
-            contentType.includes('text/html') ||
+            response.headers.get('content-type')?.includes('text/html') ||
             /^<!doctype html/i.test(trimmed) ||
             /^<html[\s>]/i.test(trimmed);
 

@@ -484,3 +484,16 @@ test("governance keywords stay out of URLs and unknown nested paths are rejected
   assert.equal(parseLocation("/governance-todos?q=external").query, "");
   assert.equal(parseLocation("/governance-todos/edit").module, "notFound");
 });
+
+test("warehouse links preserve adjacent large IDs and reject an out-of-range field", () => {
+  for (const id of ["9007199254740992", "9007199254740993"]) {
+    const path = "/data-warehouse/orders?assetId=" + id + "&fieldId=9223372036854775807";
+    const parsed = parseLocation(path);
+    assert.equal(parsed.assetRoute?.assetId, id);
+    assert.equal(parsed.assetRoute?.fieldId, "9223372036854775807");
+    assert.equal(buildNavigationLocation({
+      module: "dwm", routes: { ...emptyRoutes, asset: parsed.assetRoute },
+    }).url, path);
+  }
+  assert.equal(parseLocation("/data-warehouse/orders?assetId=7&fieldId=9223372036854775808").module, "notFound");
+});
