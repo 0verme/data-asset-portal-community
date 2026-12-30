@@ -100,14 +100,17 @@ class RuntimeSettingsTestCase(unittest.TestCase):
         service = SystemManagementService()
         statements = []
         service._core_execute = lambda items: statements.extend(items)
-        service._ensure_portal_category = lambda _: 1
-        service.get_param_dict_categories = lambda: [{"code": "SYSTEM_STATUS"}]
+        row = {"category_id": 1, "category_code": "SYSTEM_STATUS", "category_name": "系统状态"}
+        service._core.for_update = lambda statement: statement.with_for_update()
+        reads = iter([[row], [{"conflict": None}], [{"n": 2}], [{**row, "is_active": "Y"}]])
+        service._core_fetch = lambda _: next(reads)
 
         with patch("backend.app.services.system_management_service.operation_log_service.audit"), \
                 patch.object(common_code_service, "invalidate") as invalidate:
             with actor_scope(configured_system_actor()):
-                service.update_param_category_status("SYSTEM_STATUS", "enabled")
+                result = service.update_param_category_status("SYSTEM_STATUS", "enabled")
 
+        self.assertEqual(("enabled", 2), (result["status"], result["count"]))
         compiled = statements[0].compile()
         self.assertIn("updated_by", str(compiled))
         self.assertEqual("system", compiled.params["updated_by"])

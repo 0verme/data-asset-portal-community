@@ -5,16 +5,19 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import DEFAULT, MagicMock, patch
 
 from fastapi.testclient import TestClient
 
 from backend.app.application import Identity
 from backend.app.authorization.core import AuthorizationService, AuthorizationSubject
+from backend.app.contracts.recommendation_groups import RECOMMENDATION_GROUP_CATEGORY, default_recommendation_groups
+from backend.app.db.service import CoreAccess
 from backend.app.db.sqlite_adapter import connect
 from backend.app.fastapi_app import create_fastapi_app
 from backend.app.migrations.schema import initialize
 from backend.app.services.branding_service import (
+    BRANDING_CATEGORY_CODE,
     BRANDING_ITEM_CODE,
     DEFAULT_BRANDING_CONFIG,
     BrandingDataSourceError,
@@ -69,6 +72,50 @@ class BrandingRoutesSqliteTests(unittest.TestCase):
             authorization_service_instance=authorization,
             branding_service_instance=self.branding,
         ))
+
+    def test_shared_dictionary_key_conflict_rolls_back_reserved_first_writes(self):
+        self.connection.execute(
+            "INSERT INTO dwp.p_code_item (item_id, category_code, item_code, item_name) "
+            "VALUES (800009, 'UPSTREAM_DB_TYPE', 'EXISTING', 'Existing')"
+        )
+        self.connection.commit()
+        allocate = CoreAccess.next_pk
+
+        def concurrent_key(access, table, column):
+            return 800009 if table.name == "p_code_item" else allocate(access, table, column)
+
+        groups = default_recommendation_groups()
+        groups[1]["visible"] = False
+        for method, endpoint, payload, category in (
+            ("POST", "/api/system/branding-config/reset", None, BRANDING_CATEGORY_CODE),
+            ("PUT", "/api/system/search-hot-keywords/groups", {"groups": groups}, RECOMMENDATION_GROUP_CATEGORY),
+        ):
+            with self.subTest(category=category), patch.object(CoreAccess, "next_pk", concurrent_key):
+                response = self.admin.request(method, endpoint, json=payload)
+                self.assertEqual(409, response.status_code, response.text)
+                self.assertEqual("CONCURRENT_WRITE_CONFLICT", response.json()["error"]["code"])
+                self.assertIsNone(self.connection.execute(
+                    "SELECT category_id FROM dwp.p_code_category WHERE category_code = ?", (category,),
+                ).fetchone())
+                self.assertEqual(0, self.connection.execute("SELECT COUNT(*) FROM dwp.p_operation_log").fetchone()[0])
+
+    def test_stale_branding_snapshot_cannot_replace_a_concurrent_save(self):
+        # Interleave a save after the losing writer read the reserved item.
+        # Exercise a first insert as well as a patch of an existing record.
+        url = "/api/system/branding-config"
+        for title in ("First", "Second"):
+            original = self.branding._reserved_rows
+            stale = original()
+            winner = self.admin.put(url, json={"site": {"title": {"en-US": title}}})
+            self.assertEqual(200, winner.status_code, winner.text)
+            current = original()
+            count = self.connection.execute("SELECT COUNT(*) FROM dwp.p_operation_log").fetchone()[0]
+            with patch.object(self.branding, "_reserved_rows", wraps=original, side_effect=[stale, DEFAULT]):
+                loser = self.admin.post(url + "/reset")
+            self.assertEqual(409, loser.status_code, loser.text)
+            self.assertEqual("CONCURRENT_WRITE_CONFLICT", loser.json()["error"]["code"])
+            self.assertEqual(current, original())
+            self.assertEqual(count, self.connection.execute("SELECT COUNT(*) FROM dwp.p_operation_log").fetchone()[0])
 
     def test_public_config_is_anonymous_localized_and_strictly_allowlisted(self):
         response = self.anonymous.get("/api/system/public-config", params={"lang": "en-US"})

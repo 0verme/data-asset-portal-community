@@ -20,7 +20,7 @@ import re
 import threading
 import time
 
-from sqlalchemy import and_, case, func, select
+from sqlalchemy import and_, case, func, literal, select, union_all
 
 from ..db.facade import resolve_db_profile_name
 from ..db.service import CoreAccess
@@ -117,7 +117,7 @@ class CommonCodeService:
 
     def invalidate(self, category_codes=None):
         target_codes = {
-            str(code or "").strip()
+            str(code or "").strip().upper()
             for code in (category_codes or [])
             if str(code or "").strip()
         }
@@ -127,7 +127,7 @@ class CommonCodeService:
                 self._item_cache = {
                     key: value
                     for key, value in self._item_cache.items()
-                    if key[-1] not in target_codes
+                    if key[-1].upper() not in target_codes and CATEGORY_CODE_RE.fullmatch(key[-1])
                 }
             else:
                 self._item_cache.clear()
@@ -227,9 +227,19 @@ class CommonCodeService:
                 cached[category_code] = entry
 
         if uncached:
+            # The database may equate multiple requested spellings. Join the
+            # bounded input list so the whole batch shares one catalog read.
+            category = code_category.c.category_code
+            # Restrict the headers before PostgreSQL can reorder the joins
+            # and probe items for every active group on a newly loaded table.
+            requested_groups = category.in_(uncached)
+            keys = union_all(*(
+                select(literal(code).label("requested")) for code in uncached
+            )).subquery()
+            source = code_category.join(keys, category == keys.c.requested)
             statement = (
                 select(
-                    code_category.c.category_code,
+                    keys.c.requested.label("category_code"),
                     code_item.c.item_code,
                     code_item.c.item_name,
                     code_item.c.item_value,
@@ -239,21 +249,23 @@ class CommonCodeService:
                     code_item.c.is_active,
                 )
                 .select_from(
-                    code_category.outerjoin(
+                    source.outerjoin(
                         code_item,
+                        # Keep the requested range on the outer join. With
+                        # stale statistics MySQL can otherwise scan every
+                        # item. Compare keys to the header, since a historical
+                        # item column can have a stricter collation.
                         and_(
-                            code_category.c.category_code == code_item.c.category_code,
+                            category == code_item.c.category_code,
                             code_item.c.is_active == "Y",
+                            requested_groups,
                         ),
                     )
                 )
-                .where(
-                    code_category.c.category_code.in_(uncached),
-                    code_category.c.is_active == "Y",
-                )
+                .where(requested_groups, code_category.c.is_active == "Y")
                 .order_by(
                     code_category.c.display_order,
-                    code_category.c.category_code,
+                    category,
                     code_item.c.display_order,
                     code_item.c.item_code,
                 )
