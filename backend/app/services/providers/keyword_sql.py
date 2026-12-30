@@ -38,6 +38,7 @@ class KeywordSQL:
                 self.parent_key = key
         self.escape = escape
         self.params = []
+        self.mask_patterns = None
 
     def _projected_match(self, column, patterns):
         # Compile the same predicate as the list, once per registered
@@ -58,7 +59,10 @@ class KeywordSQL:
             predicate = self.entity["match_predicate"](
                 literal_column(expr), self.profile, terms, self.dialect,
             )
-            compiled = predicate.compile(dialect=provider.dialect(paramstyle="qmark"))
+            compiled = predicate.compile(
+                dialect=provider.dialect(paramstyle="qmark"),
+                compile_kwargs={"catalog_patterns": self.mask_patterns},
+            )
             self.projections[key] = (compiled.string, compiled.params, compiled.positiontup)
         sql, values, order = self.projections[key]
         args = {**values, **{f"word_{i}": term for i, term in enumerate(patterns)}}
@@ -163,8 +167,11 @@ class KeywordSQL:
         self.params.append(limit)
         return sql, self.params
 
+    def _with_masks(self, source):
+        return f"{source} CROSS JOIN catalog_masks" if self.mask_patterns else source
+
     def _expanded_source(self, patterns):
-        source = self.entity["from"]
+        source = self._with_masks(self.entity["from"])
         if not self.parent_key:
             return source
         spec = self.child
@@ -175,12 +182,16 @@ class KeywordSQL:
         )
         return (
             f"{source} LEFT JOIN (SELECT {key} AS parent_key, {flags} "
-            f"FROM {spec['table']} WHERE {spec['active_where']} "
+            f"FROM {self._with_masks(spec['table'])} WHERE {spec['active_where']} "
             f"AND ({self._field_conditions(patterns)}) "
             f"GROUP BY {key}) evidence ON evidence.parent_key = {self.parent_key}"
         )
 
     def expanded_page(self, patterns, limit):
+        # Share policy regexes between the parent and the field aggregate.
+        # Only built-in projections register patterns during compilation.
+        if self.parent_key and self.dialect != "sqlite" and self.entity.get("match_predicate"):
+            self.mask_patterns = {}
         # Aggregate all term flags in one pass over the active children.
         # Each matching parent occurs once, regardless of term overlap.
         hits = [
@@ -207,6 +218,10 @@ class KeywordSQL:
             f"ORDER BY CASE {priority} END, entity_rank LIMIT ?"
         )
         self.params.append(limit)
+        if self.mask_patterns:
+            target = "CHAR" if self.dialect == "mysql" else "TEXT"
+            masks = ", ".join(f"CAST(? AS {target}) AS rx{i}" for i in self.mask_patterns.values())
+            return f"WITH catalog_masks AS (SELECT {masks}) {sql}", [*self.mask_patterns, *self.params]
         return sql, self.params
 
     def _displayable(self, expressions=None):

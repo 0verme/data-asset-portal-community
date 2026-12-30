@@ -389,14 +389,15 @@ class AssetsService(AuditActorMixin):
             return self._asset_count_filter_catalog()
 
     def _build_asset_filters(
-        self, *, keyword=None, schema_name=None, layer=None, domain=None, owner=None, readiness=None, profile="internal",
+        self, *, keyword=None, schema_name=None, layer=None, domain=None, owner=None, readiness=None,
+        profile="internal", dialect=None,
     ):
         code_to_name, name_to_code = self._load_domain_mappings()
         clauses = [asset_table.c.is_deleted == "N"]
         if readiness == "incomplete":
             clauses.append(incomplete("data-warehouse"))
         if keyword:
-            clauses.append(matches_asset(keyword, profile, self._db.provider))
+            clauses.append(matches_asset(keyword, profile, dialect))
         # Ignoring a requested hidden filter would widen its result to every table.
         for column, value in ((asset_table.c.schema_name, schema_name), (asset_table.c.owner_name, owner)):
             if value:
@@ -428,9 +429,11 @@ class AssetsService(AuditActorMixin):
         # Keep the requested page in the response, even outside driver integer range.
         offset = min((page - 1) * page_size, 2**63 - 1)
         match = asset_keyword(keyword, keyword_mode)
+        dialect = self._db.provider() if match else None
         clauses, code_to_name = self._build_asset_filters(
             keyword=match,
             profile=profile,
+            dialect=dialect,
             schema_name=schema_name,
             layer=layer,
             domain=domain,
@@ -450,7 +453,7 @@ class AssetsService(AuditActorMixin):
             asset_table.c.table_desc,
         ]
         if match:
-            columns.append(field_preview(match, profile, self._db.provider))
+            columns.append(field_preview(match, profile, dialect))
         order = self._normalize_asset_order(order_by, profile)
         ordered_by_domain = order[0].element is asset_domain.c.domain_name
         with_domain = asset_table.outerjoin(
@@ -512,6 +515,7 @@ class AssetsService(AuditActorMixin):
     def _count_asset_rows(self, *, keyword=None, schema_name=None, layer=None, domain=None, owner=None, readiness=None):
         clauses, _ = self._build_asset_filters(
             keyword=keyword,
+            dialect=self._db.provider() if keyword else None,
             schema_name=schema_name,
             layer=layer,
             domain=domain,

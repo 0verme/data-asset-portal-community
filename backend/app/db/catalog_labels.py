@@ -2,7 +2,7 @@
 
 import re
 
-from sqlalchemy import String, and_, any_, case, cast, false, func, or_, type_coerce
+from sqlalchemy import String, and_, any_, case, cast, false, func, literal_column, or_, type_coerce
 from sqlalchemy.dialects.postgresql import array
 from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.sql.functions import FunctionElement
@@ -108,21 +108,26 @@ class ReferenceLabel(FunctionElement):
         super().__init__(column, profile, replacement, *map(_sql_reference_mask, masks))
 
 
+def _policy_pattern(pattern, options):
+    # A keyword page may apply the same mask hundreds of times. The
+    # provider can bind these policy constants once in a one-row CTE.
+    shared = options.get("catalog_patterns")
+    if shared is None:
+        return pattern
+    slot = shared.setdefault(pattern, len(shared))
+    return literal_column(f"catalog_masks.rx{slot}")
+
+
 def _needs_mask(value):
     # Bind complete patterns so a qmark driver and a format driver consume
     # the same fragment. SQLite LIKE stops at NUL, so use instr there.
     return or_(value.like("%:%"), value.like("%=%"))
 
 
-def _sqlite_mask(value, masked):
-    markers = or_(func.instr(value, ":"), func.instr(value, "="))
-    return case((markers, masked), else_=value)
-
-
 @compiles(ReferenceLabel, "sqlite")
 def _sqlite_reference_label(element, compiler, **kw):
     value, profile, *_ = element.clauses
-    return compiler.process(_sqlite_mask(value, func.dap_reference_label(value, profile)), **kw)
+    return compiler.process(func.dap_reference_label(value, profile), **kw)
 
 
 @compiles(ReferenceLabel)
@@ -130,6 +135,8 @@ def _reference_label(element, compiler, **kw):
     value, _, replacement, *patterns = element.clauses
     masked = value
     for pattern in patterns:
+        if kw.get("catalog_patterns") is not None:
+            pattern = _policy_pattern(pattern.value, kw)
         if compiler.dialect.name == "mysql":
             masked = func.regexp_replace(masked, pattern, replacement, 1, 0, "i")
         else:
@@ -155,7 +162,7 @@ class _InternalLabel(FunctionElement):
 @compiles(_InternalLabel, "sqlite")
 def _sqlite_internal_label(element, compiler, **kw):
     (value,) = element.clauses
-    return compiler.process(_sqlite_mask(value, func.dap_internal_label(value)), **kw)
+    return compiler.process(func.dap_internal_label(value), **kw)
 
 
 @compiles(_InternalLabel)
@@ -164,7 +171,7 @@ def _internal_label(element, compiler, **kw):
     mysql = compiler.dialect.name == "mysql"
 
     def replace(source, pattern, replacement):
-        return func.regexp_replace(source, _sql_reference_mask(pattern), replacement,
+        return func.regexp_replace(source, _policy_pattern(_sql_reference_mask(pattern), kw), replacement,
                                    *((1, 0, "i") if mysql else ("gi",)))
 
     uri, authority, empty_fragment, followed, last = catalog_uri_patterns(
@@ -175,9 +182,8 @@ def _internal_label(element, compiler, **kw):
     sanitized = replace(sanitized, empty_fragment, "")
     sanitized = replace(sanitized, followed, keep)
     sanitized = replace(sanitized, last, "")
-    is_uri = func.regexp_like(value, _sql_reference_mask(uri), "i") if mysql else (
-        value.regexp_match(_sql_reference_mask(uri), flags="i")
-    )
+    uri_pattern = _policy_pattern(_sql_reference_mask(uri), kw)
+    is_uri = func.regexp_like(value, uri_pattern, "i") if mysql else value.regexp_match(uri_pattern, flags="i")
     masked = case((is_uri, sanitized), else_=value)
     replacement, (_, *patterns) = reference_text_masks("internal")
     for pattern in patterns:
@@ -207,7 +213,7 @@ def asset_like(column, profile, patterns, dialect):
         # LIKE ANY evaluates its left operand once. Patterns requiring an
         # explicit escape character must use separate LIKE clauses.
         return folded(projected).like(any_(array([pattern for pattern, _ in patterns])))
-    if dialect in ("mysql", "sqlite") and len(patterns) > 1:
+    if dialect == "sqlite" or (dialect == "mysql" and len(patterns) > 1):
         # Check the policy delimiters once for the whole union. In the
         # usual case no per-term projection is needed.
         return case(
