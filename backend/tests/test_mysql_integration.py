@@ -26,6 +26,7 @@ from backend.app.db.facade import (
 )
 from backend.app.db.tables import admin_user
 from backend.scripts.schema_migrate import repository_alembic_head
+from backend.tests.health_capture_mysql import MySQLHealthCaptureContract
 from backend.tests.test_catalog_list_pagination import _CatalogPaginationContract
 
 
@@ -47,6 +48,11 @@ OVER_CAPACITY_FREQ_DESC = "推送" * 125
 
 def mysql_configured() -> bool:
     return bool(os.getenv(MYSQL_PROFILE) and Path(os.getenv(MYSQL_CONFIG, "")).is_file())
+
+
+@unittest.skipUnless(mysql_configured(), "set dedicated MySQL integration profile/config")
+class MySQLHealthCaptureTests(MySQLHealthCaptureContract, unittest.TestCase):
+    """Run online capture under the same server and collation as portal CRUD."""
 
 
 @unittest.skipUnless(mysql_configured(), "set dedicated MySQL integration profile/config")
