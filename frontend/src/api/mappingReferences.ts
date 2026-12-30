@@ -1,3 +1,4 @@
+import type { CatalogId } from "../utils/catalogId.ts";
 import { requestRemote } from "./http.ts";
 import type { Registration } from "./manualGovernance.ts";
 
@@ -22,10 +23,10 @@ export interface Reference {
   fieldPk: number;
   mapping: Mapping;
   mappingAvailable: boolean;
-  assetId: number;
+  assetId: CatalogId;
   assetName: string | null;
   assetAvailable: boolean;
-  fieldId: number | null;
+  fieldId: CatalogId | null;
   fieldName: string | null;
   schema: string | null;
   sourceKey: string | null;
@@ -33,7 +34,7 @@ export interface Reference {
   status: keyof typeof states;
   joinCondition: string;
   processingNote: string;
-  standardVersionId: number | null;
+  standardVersionId: CatalogId | null;
   edition: string | null;
   editionStatus: string | null;
 }
@@ -49,9 +50,11 @@ const registrations = "/manual-code-tables/registrations";
 const forward = (field: number) => "/field-mappings/fields/" + field + "/references";
 
 export const getReferences = (field: number, page: number) =>
-  requestRemote<ForwardPage>(forward(field), { params: { page } });
+  requestRemote<ForwardPage>(forward(field), { params: { page }, exactCatalogIds: true });
 export const reverseReferences = (table: string, page: number) =>
-  requestRemote<ReferencePage>(registrations + "/" + table + "/mapping-references", { params: { page } });
+  requestRemote<ReferencePage>(registrations + "/" + table + "/mapping-references", {
+    params: { page }, exactCatalogIds: true,
+  });
 export const lineageLinks = (table: string) =>
   requestRemote<{
     items: { rootId: string; snapshotId: string; program: string; target: string; factId: string }[];
@@ -59,6 +62,7 @@ export const lineageLinks = (table: string) =>
   }>(registrations + "/" + table + "/lineage-links");
 export const registrationChoices = (q: string, page: number) =>
   requestRemote<{ items: Registration[]; total: number }>(registrations, {
+    exactCatalogIds: true,
     params: { q, page, pageSize: 20, bindingState: "BOUND", status: "enabled" },
   });
 export const putReference = (field: number, id: string, body: object) =>

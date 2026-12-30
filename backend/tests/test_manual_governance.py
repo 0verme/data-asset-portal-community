@@ -3,11 +3,15 @@
 import csv
 import io
 import unittest
+from unittest.mock import patch
+from uuid import UUID
 
+from pydantic import ValidationError
 from sqlalchemy import select, update
 
+from backend.app.contracts.mapping_reference import MappingReferenceInput
 from backend.app.db.core import execute_core, fetch_all_core
-from backend.app.db.tables import asset_table, asset_field, lineage_edge
+from backend.app.db.tables import asset_table, asset_field, lineage_edge, manual_code_table, operation_log
 from backend.app.services.metadata_ingestion_service import MetadataIngestionService
 from backend.tests import test_parameter_dictionary_boundary as p2
 from backend.tests.test_metadata_ingestion import asset_request, lineage_request
@@ -75,6 +79,50 @@ def publish(profile, name, columns, source="fixture-a", external=None):
 
 
 class ManualGovernanceTests(unittest.TestCase):
+    def test_registration_keys_keep_adjacent_bigints_and_reject_lossy_inputs(self):
+        fixture = p2.ParameterDictionaryBoundaryTests()
+        self.addCleanup(fixture.doCleanups)
+        fixture.setUp()
+        request = fixture.request
+        high = 2**53 + 1
+        for key in (high - 1, high):
+            fixture.insert(asset_table, asset_id=key, source_key="fixture", external_id=str(key),
+                           asset_type="TABLE", table_name=f"ref_{key}", schema_name="app")
+        for invalid in ("12", True, 1.0, f"0{high}", f"+{high}", f"{high} ", "９００７１９９２５４７４０９９３", 2**63):
+            request("POST", ROOT, 422, json={**DATA, "assetId": invalid})
+        for path in (f"/{2**63}", f"/{2**63}/mapping-references", f"/42/mapping-references?fieldId={2**63}"):
+            request("GET", ROOT + path, 422)
+        old_logs = len(fixture.rows(operation_log))
+        stamp = UUID(int=33)
+        fixture.insert(manual_code_table, table_id=991231, table_code="\tref_" + stamp.hex + " ",
+                       table_name="别名", table_style="enum")
+        body = {**DATA, "assetId": str(high)}
+        with patch("backend.app.services.manual_governance.uuid4", return_value=stamp):
+            conflict = request("POST", ROOT, 409, json=body)
+        self.assertEqual("REGISTRATION_CONFLICT", conflict["error"]["code"])
+        self.assertEqual(old_logs, len(fixture.rows(operation_log)))
+        headers = {"Idempotency-Key": "wide-registration"}
+        first = request("POST", ROOT, 201, headers=headers, json=body)
+        replay = request("POST", ROOT, 201, headers=headers, json={**DATA, "assetId": high})
+        self.assertEqual(first, replay)
+        self.assertEqual(high, first["data"]["identity"]["assetId"])
+        self.assertEqual(old_logs + 1, len(fixture.rows(operation_log)))
+        request("POST", ROOT, 201, json={**DATA, "assetId": high - 1})
+
+    def test_reference_keys_allow_only_precise_wide_decimal_strings(self):
+        high = 2**53 + 1
+        payload = dict(tableId=1, registrationVersion=1, assetId=2, fieldId=3, standardVersionId=4,
+                       sourceRole="AUX_LOOKUP", processingNote="引用", mappingRevision="a" * 64)
+        for name in ("tableId", "assetId", "fieldId", "standardVersionId"):
+            for key in (high - 1, high, 2**63 - 1):
+                parsed = MappingReferenceInput.model_validate({**payload, name: str(key)})
+                self.assertEqual(key, getattr(parsed, name))
+            for invalid in ("2", True, 1.0, "9e18", str(2**53 - 1), str(2**63), 2**63):
+                with self.assertRaises(ValidationError):
+                    MappingReferenceInput.model_validate({**payload, name: invalid})
+        with self.assertRaises(ValidationError):
+            MappingReferenceInput.model_validate({**payload, "registrationVersion": str(high)})
+
     def test_physical_registrations_claim_and_lifecycle(self):
         fixture = p2.ParameterDictionaryBoundaryTests()
         self.addCleanup(fixture.doCleanups)

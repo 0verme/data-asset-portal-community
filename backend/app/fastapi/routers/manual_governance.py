@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, Header, Query
 from fastapi.responses import JSONResponse
 
-from ...contracts.manual_governance import Binding, Governance, StandardEdition, Unbind
+from ...contracts.manual_governance import Binding, Governance, RegistrationId, StandardEdition, Unbind
 from ...services.manual_governance import GovernanceError, ManualGovernanceService
 from ..dependencies import (
     get_authorization_service,
@@ -97,12 +97,12 @@ def register_governance_routes(app):
         return service.choices(q, page, pageSize)
 
     @router.get("/{table_id}")
-    def detail(table_id: int):
+    def detail(table_id: RegistrationId):
         return {"data": service.detail(table_id)}
 
     @router.get("/{table_id}/history")
     def history(
-        table_id: int,
+        table_id: RegistrationId,
         page: int = Query(1, ge=1),
         pageSize: int = Query(20, ge=1, le=100),
         context=Depends(require_authenticated),
@@ -114,7 +114,7 @@ def register_governance_routes(app):
         return service.history(table_id, page, pageSize, read_all=read_all, user=user)
 
     @router.get("/{table_id}/standards")
-    def standards(table_id: int):
+    def standards(table_id: RegistrationId):
         return {"items": service.standards(table_id)}
 
     @router.post("", dependencies=write, status_code=201)
@@ -122,26 +122,26 @@ def register_governance_routes(app):
         return {"data": service.change("register", body, request_key=key)}
 
     @router.post("/{table_id}/bind", dependencies=write)
-    def bind(table_id: int, body: Binding, version: int = Depends(_version), key: RequestKey = None):
+    def bind(table_id: RegistrationId, body: Binding, version: int = Depends(_version), key: RequestKey = None):
         return {"data": service.change("bind", body, table_id, version, request_key=key)}
 
     @router.post("/{table_id}/unbind", dependencies=write)
-    def unbind(table_id: int, body: Unbind, version: int = Depends(_version), key: RequestKey = None):
+    def unbind(table_id: RegistrationId, body: Unbind, version: int = Depends(_version), key: RequestKey = None):
         return {"data": service.change("unbind", body, table_id, version, request_key=key)}
 
     @router.patch("/{table_id}", dependencies=write)
-    def update(table_id: int, body: Governance, version: int = Depends(_version), key: RequestKey = None):
+    def update(table_id: RegistrationId, body: Governance, version: int = Depends(_version), key: RequestKey = None):
         return {"data": service.change("update", body, table_id, version, request_key=key)}
 
     @router.post("/{table_id}/standards", dependencies=write)
     def add_standard(
-        table_id: int, body: StandardEdition, version: int = Depends(_version), key: RequestKey = None
+        table_id: RegistrationId, body: StandardEdition, version: int = Depends(_version), key: RequestKey = None
     ):
         return {"data": service.change("standards", body, table_id, version, request_key=key)}
 
     @router.post("/{table_id}/standards/{edition_id}/retire", dependencies=write)
     def retire_standard(
-        table_id: int, edition_id: int, body: Unbind, version: int = Depends(_version), key: RequestKey = None
+        table_id: RegistrationId, edition_id: RegistrationId, body: Unbind, version: int = Depends(_version), key: RequestKey = None
     ):
         return {
             "data": service.change("retire", body, table_id, version, request_key=key, edition_id=edition_id)

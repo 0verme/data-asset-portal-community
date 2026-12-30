@@ -1,12 +1,28 @@
 """Inputs for versioned, explicit asset registrations."""
 
+import re
 from datetime import date
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints
 
 Note = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
 Label = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=160)]
+
+
+def _browser_key(value: object) -> object:
+    # Devices without lossless JSON numbers send a canonical decimal string
+    # only outside Number.isSafeInteger. Keep strict integers for ordinary IDs.
+    if isinstance(value, str) and re.fullmatch("[1-9][0-9]{15,18}", value):
+        key = int(value)
+        if key >= 2**53:
+            return key
+    return value
+
+
+# Existing URL parameters may address historical signed keys, including zero.
+RegistrationId = Annotated[int, Field(ge=-(2**63), le=2**63 - 1)]
+RegistrationKey = Annotated[int, Field(gt=0, le=2**63 - 1, strict=True), BeforeValidator(_browser_key)]
 
 
 class Input(BaseModel):
@@ -24,7 +40,7 @@ class Governance(Input):
 
 
 class Binding(Governance):
-    assetId: int = Field(gt=0, strict=True)
+    assetId: RegistrationKey
 
 
 class Unbind(Input):

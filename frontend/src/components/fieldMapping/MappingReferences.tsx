@@ -1,7 +1,7 @@
 import "./mappingReferences.css";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
-import { warehouseReferencePath } from "../../utils/catalogId.ts";
+import { type CatalogId, warehouseReferencePath } from "../../utils/catalogId.ts";
 import { getAssetFieldPage, type FieldOption } from "../../api/assets.ts";
 import { ReferencePageError, type ReferenceQuery } from "../../api/referenceOptions.ts";
 import { useReferencePage } from "../../hooks/useReferencePage.ts";
@@ -156,9 +156,9 @@ function CollectedFacts({ table }: { table: string }) {
 }
 
 function AuxiliaryFields({ assetId, value, change, setReady }: {
-  assetId: number;
-  value: FieldOption | null;
-  change: (value: FieldOption | null) => void;
+  assetId: CatalogId;
+  value: FieldOption<CatalogId> | null;
+  change: (value: FieldOption<CatalogId> | null) => void;
   setReady: (ready: boolean) => void;
 }) {
   const { t } = useTranslation("fieldMapping");
@@ -206,7 +206,7 @@ function ReferenceForm({ field, revision, saved }: { field: number; revision: st
   const [choices, setChoices] = useState<Awaited<ReturnType<typeof registrationChoices>> | null>(null);
   const [selected, select] = useState<Registration | null>(null);
   const [versions, setVersions] = useState<Edition[] | null>(null);
-  const [column, setColumn] = useState<FieldOption | null>(null);
+  const [column, setColumn] = useState<FieldOption<CatalogId> | null>(null);
   const [fieldsReady, setFieldsReady] = useState(false);
   const [version, setVersion] = useState("");
   const [role, setRole] = useState<keyof typeof roles>("AUX_LOOKUP");
@@ -255,7 +255,9 @@ function ReferenceForm({ field, revision, saved }: { field: number; revision: st
     select(registration);
   }
 
-  const ready = fieldsReady && versions !== null && (!column || column.assetId === selected?.identity?.assetId);
+  const edition = versions?.find(item => String(item.id) === version);
+  const ready = fieldsReady && versions !== null && (!version || !!edition)
+    && (!column || column.assetId === selected?.identity?.assetId);
   async function save() {
     if (!selected?.identity || !ready || !note.trim() || busy) return;
     const body = {
@@ -263,7 +265,7 @@ function ReferenceForm({ field, revision, saved }: { field: number; revision: st
       registrationVersion: selected.version,
       assetId: selected.identity.assetId,
       fieldId: column?.fieldId ?? null,
-      standardVersionId: Number(version) || null,
+      standardVersionId: edition?.id ?? null,
       sourceRole: role,
       joinCondition: join,
       processingNote: note,

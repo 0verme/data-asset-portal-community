@@ -264,7 +264,7 @@ mapping_field = _table(
 
 manual_code_table = _table(
     "p_manual_code_table",
-    Column("table_id", Integer, primary_key=True),
+    Column("table_id", BigInteger().with_variant(Integer(), "sqlite"), primary_key=True),
     Column("table_code", String(64), nullable=False),
     Column("table_name", String(128), nullable=False),
     Column("table_style", String(32), nullable=False),
@@ -366,7 +366,7 @@ code_category = _table(
 
 code_item = _table(
     "p_code_item",
-    Column("item_id", Integer, primary_key=True),
+    Column("item_id", BigInteger().with_variant(Integer(), "sqlite"), primary_key=True),
     Column("category_code", String(64), nullable=False),
     Column("item_code", String(64), nullable=False),
     Column("item_name", String(128), nullable=False),

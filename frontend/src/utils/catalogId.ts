@@ -21,29 +21,34 @@ export function warehouseReferencePath(tableName: string | undefined | null, ass
 }
 
 const referenceKeys = new Set([
-  "assetId", "fieldId", "relationId", "sourceAssetId", "sourceFieldId", "resultFieldId",
+  "tableId", "standardVersionId", "assetId", "fieldId", "relationId", "sourceAssetId", "sourceFieldId", "resultFieldId",
   "asset_id", "field_id", "relation_id", "source_asset_id", "source_field_id", "result_field_id",
 ]);
+
+// Only opt in on endpoints where "id" itself is a numeric catalog key.
+export type CatalogIdMode = boolean | "withId";
+const keysWithId = new Set([...referenceKeys, "id"]);
 
 // Older JSON.parse implementations omit the original number. Consume entire JSON
 // strings (including escaped quotes) so a name or SQL text can never become a key.
 // Quote only a wide integer immediately following an actual catalog property.
-function preserveWideKeys(text: string): string {
+function preserveWideKeys(text: string, keys: ReadonlySet<string>): string {
   const stringAndValue = /"(?:[^"\\]|\\.)*"(?:\s*:\s*(-?[1-9]\d{15,})(?=\s*[,}]))?/g;
   return text.replace(stringAndValue, (token, digits: string | undefined) => {
     if (!isWideId(digits)) return token;
     const key = JSON.parse(token.slice(0, token.lastIndexOf('"') + 1));
-    if (!referenceKeys.has(key)) return token;
+    if (!keys.has(key)) return token;
     return token.slice(0, -digits.length) + '"' + digits + '"';
   });
 }
 
-export function parseCatalogJson(text: string): unknown {
+export function parseCatalogJson(text: string, withId = false): unknown {
   // Ordinary integer keys need no per-property reviver.
   if (!/\d{16}|\d[.eE][+-]?\d/.test(text)) return JSON.parse(text);
+  const keys = withId ? keysWithId : referenceKeys;
   const hasSource = JSON.parse("1", (_key, _value, context?: { source?: string }) => context?.source === "1");
-  return JSON.parse(hasSource ? text : preserveWideKeys(text), (key, value: unknown, context?: { source?: string }) => {
-    if (typeof value !== "number" || Number.isSafeInteger(value) || !referenceKeys.has(key)) return value;
+  return JSON.parse(hasSource ? text : preserveWideKeys(text, keys), (key, value: unknown, context?: { source?: string }) => {
+    if (typeof value !== "number" || Number.isSafeInteger(value) || !keys.has(key)) return value;
     if (!isWideId(context?.source)) throw new Error("Invalid or imprecise catalog ID");
     return context.source;
   });

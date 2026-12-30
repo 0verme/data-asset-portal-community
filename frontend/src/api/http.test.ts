@@ -180,3 +180,17 @@ test("engines without JSON source context can read exact catalog IDs after a com
   }
   assert.deepEqual(methods, ["POST", "PUT", "GET"]);
 });
+
+test("edition reads preserve numeric id tokens without changing other in-flight decoders", async t => {
+  const wire = '{"items":[{"id":9007199254740993,"tableId":9223372036854775807,"version":1}]}';
+  const fetch = t.mock.method(globalThis, "fetch", async () =>
+    new Response(wire, { headers: { "Content-Type": "application/json" } }));
+  const path = "/manual-code-tables/registrations/7/standards";
+  const [normal, editions] = await Promise.all([
+    requestRemote(path, { exactCatalogIds: true }),
+    requestRemote(path, { exactCatalogIds: "withId" }),
+  ]);
+  assert.equal(fetch.mock.callCount(), 2);
+  assert.deepEqual(normal, { items: [{ id: 2 ** 53, tableId: "9223372036854775807", version: 1 }] });
+  assert.deepEqual(editions, { items: [{ id: "9007199254740993", tableId: "9223372036854775807", version: 1 }] });
+});

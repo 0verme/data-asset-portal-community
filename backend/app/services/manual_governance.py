@@ -13,7 +13,10 @@ from ..db.mapping_reference import reference
 from ..db.manual_governance import registration as reg, standard
 from ..db.tables import asset_table as asset, manual_code_table as header, operation_log as log
 from ..utils.like_utils import LIKE_ESCAPE_CHAR, escape_like_keyword
-from .manual_code_table_service import ManualCodeTableDataSourceError, ManualCodeTableService
+from .manual_code_table_service import (
+    ManualCodeTableAlreadyExistsError, ManualCodeTableDataSourceError,
+    ManualCodeTableService, ManualCodeTableValidationError,
+)
 from .operation_log_service import OPERATION_TYPE_CREATE, OPERATION_TYPE_UPDATE, operation_log_service
 
 MODULE = "手工码表管理"
@@ -361,7 +364,7 @@ class ManualGovernanceService(ManualCodeTableService):
                     self._execute(
                         [
                             update(header)
-                            .where(header.c.table_id == (table_id or -1))
+                            .where(header.c.table_id == (table_id if table_id is not None else -1))
                             .values(table_code=header.c.table_code)
                         ]
                     )
@@ -430,7 +433,10 @@ class ManualGovernanceService(ManualCodeTableService):
             table_id = self._next_id()
             # Independent internal header code. Never join physical names to legacy item groups.
             code = "REF_" + uuid4().hex.upper()
-            self._ensure_new_table_code(code)
+            try:
+                self._ensure_new_table_code(code)
+            except (ManualCodeTableAlreadyExistsError, ManualCodeTableValidationError) as exc:
+                raise GovernanceError(409, "REGISTRATION_CONFLICT", "登记编码已被占用，请刷新后重试") from exc
             self._execute(
                 [
                     insert(header).values(

@@ -5,6 +5,7 @@ from unittest.mock import MagicMock, patch
 
 from sqlalchemy.dialects import mysql, postgresql, sqlite
 
+from backend.app.db.core import _compile_for_jdbc
 from backend.app.services.manual_code_table_service import (
     ManualCodeTableNotFoundError,
     ManualCodeTableService,
@@ -110,7 +111,7 @@ class ManualCodeTableCoreCrudTests(unittest.TestCase):
     @patch("backend.app.services.manual_code_table_service.operation_log_service.audit")
     def test_create_builds_core_insert(self, audit):
         audit.return_value.__enter__.return_value = MagicMock()
-        self.service._db.fetch_rows = MagicMock(side_effect=[[], [], [], [self.row]])
+        self.service._db.fetch_rows = MagicMock(side_effect=[[], [], [], [], [self.row]])
         self.service._db.next_pk = MagicMock(return_value=7)
         self.service._db.execute_statements = MagicMock()
 
@@ -124,7 +125,7 @@ class ManualCodeTableCoreCrudTests(unittest.TestCase):
     @patch("backend.app.services.manual_code_table_service.operation_log_service.audit")
     def test_update_status_and_delete_use_core_mutations(self, audit):
         audit.return_value.__enter__.return_value = MagicMock()
-        self.service._db.fetch_rows = MagicMock(side_effect=[[self.row]] * 8 + [[], [{"total": 0}]])
+        self.service._db.fetch_rows = MagicMock(side_effect=[[self.row]] * 7 + [[], []])
         self.service._db.execute_statements = MagicMock()
 
         self.service.update_table("7", {**self.item, "tableName": "Updated"})
@@ -220,8 +221,7 @@ class ManualCodeTableCoreCrudTests(unittest.TestCase):
             "updated_at": "2026-11-17 10:00:00",
         }
         self.service._db.fetch_rows = MagicMock(side_effect=[
-            [self.row], [], [{"table_id": 7}], [{"category_code": "CUSTOMER_STATUS"}],
-            [self.row], [value], [], [self.row], [value],
+            [self.row], [], [], [], [value], [value],
         ])
         self.service._db.execute_statements = MagicMock()
 
@@ -233,13 +233,25 @@ class ManualCodeTableCoreCrudTests(unittest.TestCase):
         sql = str(statement.compile(dialect=sqlite.dialect())).lower()
         self.assertIn("update", sql)
         self.assertNotIn("item_value", sql)
+        self.assertEqual(self.service._db.fetch_rows.call_count, 6)
+        for call in self.service._db.fetch_rows.call_args_list[1:4]:
+            query = call.args[0]
+            sql, params, provider = _compile_for_jdbc("offline", query, config={"type": "gaussdb", "schema": "dap"})
+            self.assertEqual("gaussdb", provider.name)
+            self.assertIn("dap.p_", sql)
+            self.assertIn("LIMIT", sql)
+            self.assertNotIn("CUSTOMER_STATUS", sql)
+            self.assertIn("CUSTOMER_STATUS", params)
+            self.assertEqual(sql.count("?"), len(params))
+            for dialect in (sqlite.dialect(), postgresql.dialect(), mysql.dialect()):
+                self.assertIn("LIMIT", str(query.compile(dialect=dialect)))
 
     @patch("backend.app.services.manual_code_table_service.operation_log_service.audit")
     def test_code_table_cannot_be_renamed_or_deleted_with_entries(self, audit):
         audit.return_value.__enter__.return_value = MagicMock()
         self.service._db.fetch_rows = MagicMock(side_effect=[
-            [self.row], [], [{"total": 1}],
-            [self.row], [], [{"total": 1}],
+            [self.row], [], [{"item_id": 31}],
+            [self.row], [], [{"item_id": 31}],
         ])
         self.service._db.execute_statements = MagicMock()
 

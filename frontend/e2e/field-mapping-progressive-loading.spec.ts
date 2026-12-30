@@ -1213,3 +1213,54 @@ test("remote registered reference retains its associated asset and field links w
     expect(reads).toBe(1);
   }, { modalOpen: true });
 });
+
+test("remote registered reference retains wide registration, field and edition keys on save", async ({ page }) => {
+  test.skip(!remoteFixturesEnabled, "Registered references use the remote transport.");
+  const high = "9007199254740993";
+  const mapping = { tablePk: 31, sourceTable: "SRC", sourceField: "SKU", targetTable: "T", targetField: "key" };
+  await installApiFixtures(page, {
+    permissions: ["field_mapping:read", "field_mapping:write", "code_table:read", "asset:read", "system:menu:read"],
+    onFields: route => route.fulfill({ json: {
+      items: [{ ...fieldRow, fieldPk: 17, tablePk: 31 }], page: 1, pageSize: 50, total: 1,
+    } }),
+  });
+  const saved: unknown[] = [];
+  const reads: string[] = [];
+  const references = "/api/field-mappings/fields/17/references";
+  const registrations = "/api/manual-code-tables/registrations";
+  await page.route(url => url.pathname.startsWith(references) || url.pathname.startsWith(registrations)
+    || url.pathname.endsWith("/catalog"), route => {
+    const req = route.request();
+    const url = new URL(req.url());
+    const send = (data: unknown) => route.fulfill({
+      contentType: "application/json", body: JSON.stringify(data).replaceAll('"WIDE"', high),
+    });
+    if (req.method() === "PUT") {
+      saved.push(req.postDataJSON());
+      return send({ id: "ok" });
+    }
+    if (url.pathname === references) return send({ mapping, mappingRevision: "rev", items: [], hasMore: false });
+    if (url.pathname === registrations) return send({ total: 1, items: [{
+      version: 2, tableId: "WIDE", identity: { assetId: "WIDE", tableName: "dim_sku", schema: "shop" },
+    }] });
+    reads.push(url.pathname);
+    if (url.pathname.endsWith("/standards")) return send({ items: [
+      { id: 2 ** 53, status: "active", edition: "older" }, { id: "WIDE", status: "active", edition: "latest" },
+    ] });
+    return send({ assetId: "WIDE", name: "dim_sku", schema: "shop", page: 1, pageSize: 20, total: 1,
+      items: [{ assetId: "WIDE", fieldId: "WIDE", name: "sku_id" }] });
+  });
+  await page.goto("/field-mapping?tab=field&tablePk=31");
+  await page.getByRole("button", { name: "辅助引用" }).click();
+  const dialog = page.getByRole("dialog");
+  for (const [name, value] of [["已登记资产", "dim_sku"], ["辅助字段", "sku_id"], ["标准版次", "latest"]] as const) {
+    await dialog.getByRole("combobox", { name, exact: true }).click();
+    await page.getByRole("option").filter({ hasText: value }).click();
+  }
+  expect(reads.sort()).toEqual(["/api/assets/" + high + "/catalog", registrations + "/" + high + "/standards"]);
+  await dialog.getByLabel("加工说明").fill("核对商品");
+  await dialog.getByRole("button", { name: "保存辅助引用" }).click();
+  await expect.poll(() => saved).toEqual([expect.objectContaining({
+    registrationVersion: 2, tableId: high, assetId: high, fieldId: high, standardVersionId: high,
+  })]);
+});
