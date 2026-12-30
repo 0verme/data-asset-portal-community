@@ -63,7 +63,7 @@ class _AiLlmContractModel(ContractModel):
 class AiAskLlmStoredConfig(_AiLlmContractModel):
     """Non-secret AI Ask LLM configuration persisted in p_code_item.ext_json.
 
-    AI_LLM_API_KEY is strictly excluded and stays in deployment Secret storage.
+    Write-only credentials are held separately from these non-secret settings.
     """
 
     enabled: bool = Field(default=False, strict=True)

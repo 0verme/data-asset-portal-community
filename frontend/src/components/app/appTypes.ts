@@ -34,6 +34,8 @@ import type {
   UpstreamRoute,
 } from '../../routing/types.ts';
 
+export type PortalView = 'home' | 'search' | 'development';
+
 export interface AppModuleContext {
   readinessFilter: { incomplete: boolean; setIncomplete: (value: boolean) => void } | null;
   branding: PublicBrandingConfig;
@@ -80,6 +82,8 @@ export interface AppModuleContext {
   manualCodeTable: UseManualCodeTableModuleResult;
   mappingRoute: MappingRoute;
   portalResetRequest: number;
+  onPortalViewChange: (view: PortalView) => void;
+  onDevelopmentAvailabilityChange: (visible: boolean) => void;
   push: UsePushModuleResult;
   pushRoute: PushRoute;
   query: string;

@@ -24,6 +24,10 @@ async function routePortal(page: Page) {
       case "/api/system/public-config": return json({ data: { site: { show_footer_external_links: true } } });
       case "/api/ai/status": return json({ enabled: true });
       case "/api/portal/stats": return json({ items: statItems });
+      case "/api/reports": return json({
+        items: [], total: 0, page: 1, pageSize: 20,
+        facets: { type: {}, status: {}, ownerDept: {} }, stats: { reportCount: 0 },
+      });
       case "/api/search": {
         const params = new URL(route.request().url()).searchParams;
         return json({ query: params.get("q"), scope: params.get("scope"), groups: [], total: 0, partial: false });
@@ -77,7 +81,8 @@ for (const { name, theme, accent, density, language } of appearances) {
     const grid = page.locator(".sp-stats-grid");
     await expect(grid.locator(".sp-stat-num")).toHaveText(statItems.map(({ value }) => String(value)));
     await expect(grid.locator(".sp-stat-label")).toHaveText(language === "en-US" ? englishLabels : statItems.map(({ label }) => label));
-    await expect(grid.locator("a, button, [tabindex], svg")).toHaveCount(0);
+    await expect(grid.locator("a, button, [tabindex], [role=button]")).toHaveCount(0);
+    await expect(grid.locator('.sp-stat-label svg[aria-hidden="true"]')).toHaveCount(statItems.length);
     await expect(grid.locator(".sp-stat-card").first().locator(":scope > :first-child")).toHaveClass("sp-stat-label");
     await expect(page.locator(".sp-hot-item").first()).toHaveText("catalog_events");
     const askButton = page.locator(".sp-ask-btn");
@@ -143,10 +148,17 @@ test("homepage distributes tall desktop space while preserving short viewport sc
 
   for (const [width, height] of [[1920, 1440], [2560, 1440], [2560, 900], [1920, 1080]] as const) {
     await page.setViewportSize({ width, height });
+    // Wait for the desktop navigation to mount after the previous mobile size
+    // so the two cards are measured using the same available width.
+    await expect(page.locator("#workspace-rail")).toBeVisible();
     const stats = (await panel.boundingBox())!;
     const sphere = (await orb.boundingBox())!;
     expect(stats.width).toBeCloseTo(baseline.width, 0);
     expect(stats.height).toBeCloseTo(baseline.height, 0);
+    const shortcuts = (await page.locator(".sp-shortcuts").boundingBox())!;
+    const lastShortcut = (await page.locator(".sp-shortcut:visible").last().boundingBox())!;
+    expect(lastShortcut.x + lastShortcut.width).toBeCloseTo(stats.x + stats.width, 0);
+    expect(shortcuts.y).toBeGreaterThan(stats.y + stats.height);
     expect(sphere.width).toBeCloseTo(baselineOrb.width, 0);
     expect(sphere.height).toBeCloseTo(baselineOrb.height, 0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
@@ -379,9 +391,59 @@ test("saved group settings govern recommendation rows independently of capabilit
   await expect(page.locator(".sp-mode-toggle")).toBeVisible();
   await expect(page.locator(".sp-ask-btn")).toBeEnabled();
 
+  await page.locator(".sp-ask-btn").click();
+  await expect(page.locator("#sp-ask-empty-hint")).toBeVisible();
+  await expect(page.locator("#sp-ask-empty-hint")).not.toContainText("每日销售情况");
+
   groups = groups.map(group => ({ ...group, visible: false }));
   await page.reload();
   await expect(page.locator(".sp-recommendations")).toBeHidden();
   await expect(page.locator(".sp-ask-btn")).toBeEnabled();
+  await expect(page.locator(".workspace-development")).toHaveCount(0);
   await expect(page.locator(".sp-stat-num")).toHaveCount(12);
+});
+
+test("portal shortcuts use only visible modules and follow the existing module route", async ({ page }) => {
+  await routePortal(page);
+  await page.setViewportSize({ width: 2560, height: 1440 });
+  await page.goto("/");
+  const shortcuts = page.getByRole("navigation", { name: "快速访问" });
+  await expect(shortcuts).toBeInViewport({ ratio: 1 });
+  await expect(shortcuts.getByRole("button")).toHaveCount(4);
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await expect(shortcuts.getByRole("button")).toHaveCount(3);
+  await expect(shortcuts.getByRole("button", { name: /血缘分析|资产治理/ })).toHaveCount(0);
+  await shortcuts.getByRole("button", { name: /报表资产/ }).click();
+  await expect.poll(() => new URL(page.url()).pathname).toBe("/report-assets");
+  await expect(page.getByText("暂无报表资产", { exact: true })).toBeVisible();
+});
+
+test("portal statistics retry keeps the typed query, and retrying search never starts Ask", async ({ page }) => {
+  await routePortal(page);
+  let retryReady = false;
+  let searches = 0;
+  const asked: string[] = [];
+  page.on("request", request => {
+    if (request.url().includes("/api/ai/ask")) asked.push(request.url());
+  });
+  await page.route("**/api/portal/stats", route => !retryReady
+    ? route.fulfill({ status: 503, json: { error: { code: "PORTAL_STATS_UNAVAILABLE", message: "统计暂时不可用" } } })
+    : route.fulfill({ json: { items: statItems } }));
+  await page.route("**/api/search?*", route => ++searches === 1
+    ? route.fulfill({ status: 503, json: { error: { code: "INTERNAL_ERROR", message: "查询暂时不可用" } } })
+    : route.fulfill({ json: { query: "发货记录", scope: "all", groups: [], total: 0, partial: false } }));
+  await page.goto("/");
+  const input = page.locator("#portal-search-query");
+  await input.fill("发货记录");
+  await expect(page.locator(".sp-stats-error button")).toBeVisible();
+  retryReady = true;
+  await page.locator(".sp-stats-error button").click();
+  await expect(page.locator(".sp-stat-num")).toHaveCount(statItems.length);
+  await expect(input).toHaveValue("发货记录");
+  await input.press("Enter");
+  await page.locator(".sp-result-error button").click();
+  await expect(page.locator(".sp-empty")).toBeVisible();
+  expect(new URL(page.url()).searchParams.get("q")).toBe("发货记录");
+  expect(searches).toBe(2);
+  expect(asked).toEqual([]);
 });

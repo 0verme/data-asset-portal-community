@@ -409,7 +409,7 @@ class CommunityDemoBootstrapTests(unittest.TestCase):
         bins.mkdir(parents=True)
         (bins / ("vite.cmd" if os.name == "nt" else "vite")).touch()
         names = ("lineage-viewer", "@lineage-viewer/react", "@lineage-viewer/domain-adapter")
-        (frontend / "package.json").write_text(json.dumps({"dependencies": dict.fromkeys(names, "1.4.0")}))
+        (frontend / "package.json").write_text(json.dumps({"dependencies": dict.fromkeys(names, "1.5.0")}))
         for name in names:
             (modules / name).mkdir(parents=True)
             (modules / name / "package.json").write_text('{"version":"1.1.0"}')
@@ -417,7 +417,7 @@ class CommunityDemoBootstrapTests(unittest.TestCase):
             _demo.ensure_frontend_dependencies(self.paths, "npm")
             self.assertEqual(run.call_args.args[0], ["npm", "ci"])
             for name in names:
-                (modules / name / "package.json").write_text('{"version":"1.4.0"}')
+                (modules / name / "package.json").write_text('{"version":"1.5.0"}')
             _demo.ensure_frontend_dependencies(self.paths, "npm")
             run.assert_called_once()
 

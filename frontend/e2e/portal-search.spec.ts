@@ -72,6 +72,10 @@ test("disabled public catalog blocks anonymous portal search and data requests",
   await page.goto("/");
 
   await expect(page.getByText("匿名目录访问已关闭")).toBeVisible();
+  await page.goto("/#indicator-development");
+  await expect(page.getByText("匿名目录访问已关闭")).toBeVisible();
+  await expect(page.locator(".workspace-development, .ms-guide, .sp-ask-btn")).toHaveCount(0);
+  expect(apiRequests).not.toContain("/api/ai/status");
   await expect(page.getByRole("button", { name: "登录后继续" })).toBeVisible();
   await expect(page.getByRole("textbox", { name: "搜索数据资产" })).toHaveCount(0);
   await expect(page.getByRole("contentinfo").getByRole("link")).toHaveCount(2);
@@ -212,6 +216,7 @@ test("search result rows expand to their content without overlapping across view
   const groupLabels = await page.locator(".sp-group-title").allTextContents();
   expect(groupLabels).toEqual(expect.arrayContaining(["资产", "系统", "字段"]));
 
+  // The persistent desktop rail takes part of the viewport, not part of the results pane.
   const minimumResultsWidth = new Map([
     [1440, 1180],
     [1280, 1180],
@@ -244,6 +249,7 @@ test("search result rows expand to their content without overlapping across view
       return {
         viewport: window.innerWidth,
         documentWidth: document.documentElement.scrollWidth,
+        availableWidth: document.querySelector(".portal-home-main")!.clientWidth,
         resultsWidth: results ? results.getBoundingClientRect().width : 0,
         rows,
       };
@@ -251,7 +257,10 @@ test("search result rows expand to their content without overlapping across view
 
     expect(metrics.rows.length).toBeGreaterThan(0);
     expect(metrics.documentWidth).toBeLessThanOrEqual(metrics.viewport);
-    expect(metrics.resultsWidth).toBeGreaterThanOrEqual(minimumResultsWidth.get(width) ?? 0);
+    expect(metrics.resultsWidth).toBeGreaterThanOrEqual(
+      Math.min(minimumResultsWidth.get(width) ?? 0, metrics.availableWidth - 2 * Math.ceil(width * .025)),
+    );
+    expect(metrics.resultsWidth).toBeLessThanOrEqual(metrics.availableWidth);
 
     for (const row of metrics.rows) {
       expect(row.height).toBeGreaterThanOrEqual(60);
@@ -302,6 +311,8 @@ test("portal search remains within light/dark and desktop-to-phone viewport boun
 });
 
 test("home orb fits the hero and follows Appearance through live and static modes", async ({ page }, testInfo) => {
+  const pageErrors: string[] = [];
+  page.on("pageerror", error => pageErrors.push(error.message));
   await page.addInitScript(() => {
     let attempts = 0;
     const getContext = HTMLCanvasElement.prototype.getContext;
@@ -364,6 +375,7 @@ test("home orb fits the hero and follows Appearance through live and static mode
   await expect(html).toHaveAttribute("data-effects", "full");
   await expect(html).toHaveAttribute("data-orb-context-attempts", "1");
   await capture("dark-full");
+  expect(pageErrors).toEqual([]);
 
   await page.emulateMedia({ reducedMotion: "reduce" });
   await expect(html).toHaveAttribute("data-effects", "off");
@@ -411,4 +423,46 @@ test("portal orb retains a visible CSS sphere without WebGL", async ({ page }, t
   expect(await fallback.evaluate((element) => getComputedStyle(element, "::after").backgroundColor))
     .toBe("rgb(106, 69, 240)");
   await page.screenshot({ path: testInfo.outputPath("portal-orb-light-css-fallback.png"), scale: "css" });
+});
+
+test("result groups narrow the current response and reset when submitting a new search", async ({ page }) => {
+  await openPortal(page, `/?q=${encodeURIComponent("门店")}`);
+  const filters = page.getByRole("group", { name: "结果分类" });
+  await expect(filters).toBeVisible();
+  const navigation = page.getByRole("navigation", { name: "工作空间导航" });
+  await expect(navigation.getByRole("button", { name: "资产搜索" })).toHaveAttribute("aria-current", "page");
+  const rows = page.locator(".sp-hit");
+  const count = await rows.count();
+  const initialURL = page.url();
+  const search = page.locator("#portal-search-query");
+  await search.focus();
+  await search.press("ArrowDown");
+  await expect(rows.first()).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(rows.nth(1)).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(rows.first()).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(search).toBeFocused();
+  await search.fill("未提交的新关键词");
+  await search.press("ArrowDown");
+  await expect(search).toBeFocused();
+  await search.fill("门店");
+  const assets = filters.getByRole("button", { name: /^资产/ });
+  await assets.click();
+  await expect(assets).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator(".sp-group .sp-group-title")).toHaveText(["资产"]);
+  expect(await rows.count()).toBeLessThan(count);
+  await filters.getByRole("button", { name: /^全部结果/ }).click();
+  await expect(rows).toHaveCount(count);
+  expect(page.url()).toBe(initialURL);
+  await assets.click();
+  const field = page.locator("#portal-search-query");
+  await field.fill(ASSET_NAME);
+  await field.press("Enter");
+  await expect(page.locator(".sp-hit-title").filter({ hasText: ASSET_NAME }).first()).toBeVisible();
+  await expect(filters.locator('[aria-pressed="true"]').filter({ hasText: /^资产/ })).toHaveCount(0);
+  await page.getByRole("button", { name: "清空搜索", exact: true }).click();
+  await expect(field).toBeFocused();
+  await expect(navigation.getByRole("button", { name: "首页" })).toHaveAttribute("aria-current", "page");
 });

@@ -102,7 +102,7 @@ Pages 按最近目录的 `404.html` 提供真正的 HTTP 404：`/en/` 下使用 
 
 ## AI与RAG说明
 
-普通关键词搜索独立可用。RAG外部检索需启用服务、配置根URL及后端 `RAG_SEARCH_SERVICE_TOKEN`；Token不进入官网或浏览器。DAP验证返回候选的ID、父表及当前可见目录，不承载模型、Embedding或向量库。未配置/不可用状态不伪装成成功召回。AI问答按配置使用Local、External或Hybrid；Hybrid缺少运行索引核验证据时只执行Local，故障/降级须明确。
+普通关键词搜索独立可用。管理员在产品的「系统管理 → AI 管理」分别配置模型和检索服务的地址与凭据。后端加密保存，官网不接收凭据。DAP 验证候选 ID、父表和当前可见目录，不承载模型、Embedding 或向量库。未配置或不可用时应明确提示。问答检索可选择 Local 或 External。旧 Hybrid 配置迁移到 External 时保留索引核验要求。
 
 问答的外部模型总开关、指标研发的独立开关和检索配置分别管理。指标研发只展示登记事实、建议与待确认项，不执行SQL或创建指标；展示新业务场景仍需对应准入。以[配置指南](../docs/configuration.md)、[AI问答边界](../docs/ai-ask-mvp.md)、[指标研发](../docs/ai-indicator-development.md)及运行代码为准，不把规划当成交付。
 

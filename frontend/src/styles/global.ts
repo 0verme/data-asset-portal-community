@@ -7,4 +7,6 @@ import "./warehouse.css";
 import "./indicator.css";
 import "./system.css";
 import "./search.css";
+import "./workspace.css";
+import "./catalog.css";
 import "./kumo-theme.css";

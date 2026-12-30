@@ -56,7 +56,7 @@ export function MenuManagementPage({
   });
 
   return (
-    <div className="system-page">
+    <div className="system-page admin-directory-page">
       <div className="page-head">
         <div>
           <div className="page-title"><span className="pt-code">{t("adminDirectory.menu.pageCode")}</span>{t("adminDirectory.menu.title")}</div>
@@ -138,7 +138,10 @@ export function MenuManagementPage({
                     </td>
                     <td data-label={t("adminDirectory.menu.shortCode")} className="mono"><Highlight text={item.code} q={query} /></td>
                     <td data-label={t("adminDirectory.menu.path")} className="mono menu-path-cell"><Highlight text={item.path || "-"} q={query} /></td>
-                    <td data-label={t("adminDirectory.menu.visibility")}>{item.adminOnly ? t("adminDirectory.menu.adminOnly") : t("adminDirectory.menu.allUsers")}</td>
+                    <td data-label={t("adminDirectory.menu.visibility")}>
+                      <span className="admin-visibility"><Icon name={item.adminOnly ? "shield" : "user"} size={14} />
+                        {item.adminOnly ? t("adminDirectory.menu.adminOnly") : t("adminDirectory.menu.allUsers")}</span>
+                    </td>
                     <td data-label={t("adminDirectory.status")}><StatusBadge status={item.status} /></td>
                     <td data-label={t("adminDirectory.description")}><span className="system-line-clamp"><Highlight text={item.desc || "-"} q={query} /></span></td>
                     {canEdit ? (

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type SetStateAction } from 'react';
 
-import { positiveCatalogId } from '../utils/catalogId.ts';
+import { positiveCatalogId, type CatalogId } from '../utils/catalogId.ts';
 import {
   DEFAULT_ASSET_ROUTE,
   DEFAULT_API_ASSET_FILTER,
@@ -94,9 +94,9 @@ export interface ModuleNavigationTarget extends PortalTarget {
   indicatorRoute?: IndicatorRoute;
   reportRoute?: ReportRoute;
   apiAssetRoute?: ApiAssetRoute;
-  assetId?: number | null;
+  assetId?: CatalogId | null;
   assetName?: string | null;
-  fieldId?: number | null;
+  fieldId?: CatalogId | null;
 }
 
 export interface NavigationActions {

@@ -194,6 +194,7 @@ test("a field deep link, populated risk and edit round trip retain the asset ide
   await page.goto(detailUrl);
   await page.getByRole("tab", { name: "Create statement" }).click();
   await expect(page.getByText("No DDL is available for this table.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Copy DDL" })).toBeDisabled();
   const ddlUrl = page.url();
   await page.getByRole("button", { name: "Switch language to Chinese" }).click();
   await expect(page.getByText("此表暂无建表语句。")).toBeVisible();
@@ -320,4 +321,46 @@ test("a field citation needs a verified parent even if its field reports the req
   await expect(page.locator("table.fields")).toHaveCount(0);
   await error.getByRole("button").click();
   await expect(page.locator("table.fields")).toContainText("order_id");
+});
+
+test("field links retain large catalog IDs and require both a stable field and a matching table", async ({ page }) => {
+  test.skip(process.env["VITE_API_MODE"] !== "remote", "Uses intercepted HTTP responses.");
+  const assetId = "9223372036854775806";
+  const fieldId = "9223372036854775807";
+  await page.addInitScript(() => {
+    localStorage.setItem("dap-language", "en-US");
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: async (value: string) => sessionStorage.setItem("copied-field-url", value) },
+    });
+  });
+  await page.route((url) => url.pathname.startsWith("/api/"), async route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/api/auth/me") return route.fulfill({ status: 401, json: {} });
+    if (path === "/api/public-catalog/config") return route.fulfill({ json: { profile: "strict", exportEnabled: false } });
+    if (path === "/api/system/public-config") return route.fulfill({ json: { data: { site: { display_name: "DAP" } } } });
+    if (path === "/api/assets/" + assetId) return route.fulfill({ json: { data: {
+      assetId, name: "orders", layer: "DWD", fieldCount: 3,
+      fields: [
+        { assetId, fieldId, name: "order_id", type: "BIGINT" },
+        { assetId, name: "old_code", type: "TEXT" },
+        { assetId: 43, fieldId: 88, name: "foreign_code", type: "TEXT" },
+      ],
+    } } });
+    return route.fulfill({ json: { items: [] } });
+  });
+  await page.goto("/data-warehouse/orders?assetId=" + assetId);
+  const copyLink = page.getByRole("button", { name: "Copy field link" });
+  const dialog = page.getByRole("dialog", { name: "Field details" });
+  for (const field of ["old_code", "foreign_code"]) {
+    await page.getByRole("button", { name: "View details for " + field }).click();
+    await expect(dialog).toContainText(field);
+    await expect(copyLink).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+  }
+  await page.getByRole("button", { name: "View details for order_id" }).click();
+  await copyLink.click();
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem("copied-field-url")))
+    .toBe(new URL(page.url()).origin + "/data-warehouse/orders?assetId=" + assetId + "&fieldId=" + fieldId);
 });

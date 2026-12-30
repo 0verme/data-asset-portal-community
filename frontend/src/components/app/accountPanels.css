@@ -1,0 +1,170 @@
+.account-panel {
+  color: var(--ink);
+  border-color: var(--line);
+  border-radius: 16px;
+  font-size: 14px;
+}
+.account-panel .dap-ui-dialog-title-adornment {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  color: var(--accent-soft-color);
+  background: var(--accent-soft);
+}
+.account-panel-error, .account-password-hint {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 11px 12px;
+  margin: 14px 0 0;
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.account-password-hint { background: var(--surface-2); color: var(--ink-2); }
+.account-password-hint svg { flex-shrink: 0; color: var(--accent); }
+.account-panel-error {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 7%, var(--surface));
+}
+.account-panel-error > button { flex: none; }
+.account-password-field { display: grid; gap: 7px; margin-top: 15px; }
+.account-password-field label { color: var(--ink); font-size: 13px; font-weight: 550; }
+.account-password-field small { color: var(--ink-2); font-size: 12px; line-height: 1.6; }
+.account-password-box {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 9px;
+  padding: 4px 5px 4px 12px;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+}
+.account-password-box:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.account-password-box:has(input[aria-invalid=true]) { border-color: var(--danger); }
+.account-password-box input {
+  border: 0;
+  padding: 0;
+  outline: 0;
+  min-width: 0;
+  flex: 1;
+  width: 100%;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+}
+.account-password .dap-ui-dialog-actions { flex-wrap: wrap; }
+.account-inbox .dap-ui-dialog-title { overflow-wrap: anywhere; }
+@media (max-width: 380px) {
+  .account-inbox .dap-ui-dialog-title-adornment { display: none; }
+  .account-inbox .dap-ui-dialog-heading { gap: 4px; }
+  .account-inbox .dap-ui-dialog-title-action button { padding-inline: 5px; }
+}
+.account-inbox-toolbar, .account-inbox-toolbar > div, .account-inbox-pages {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.account-inbox-toolbar {
+  margin-top: 14px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+  gap: 8px;
+}
+.account-inbox-toolbar [aria-pressed=true] {
+  background: var(--accent-soft);
+  color: var(--accent-soft-color);
+}
+.account-inbox-toolbar small { color: var(--accent-soft-color); font-weight: 600; font-size: 12px; }
+.account-inbox-content {
+  min-height: min(150px, 35dvh);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.account-inbox-state {
+  margin: 0;
+  min-height: inherit;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 12px;
+  color: var(--ink-2);
+}
+.account-inbox-state svg { color: var(--accent); }
+.account-inbox-pages {
+  margin-top: 4px;
+  padding-block-start: 10px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.account-message {
+  display: grid;
+  grid-template-columns: 36px minmax(0,1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 15px 6px;
+}
+.account-message + .account-message { border-top: 1px solid var(--line); }
+.account-message-icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  color: var(--accent-soft-color);
+}
+.account-message-icon[data-kind=password] {
+  color: light-dark(#087c61, #6fd8bb);
+  background: #00947718;
+}
+.account-message[data-unread=true] .account-message-icon::after {
+  content: "";
+  position: absolute;
+  top: -2px;
+  inset-inline-end: -2px;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+  background: var(--accent);
+}
+.account-message-open {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  padding: 0;
+}
+.account-message-open svg { flex: none; color: var(--ink-3); }
+.account-message-open:hover strong { color: var(--accent); }
+.account-message-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 6px; }
+.account-message-text { display: grid; gap: 4px; overflow-wrap: anywhere; line-height: 1.5; }
+.account-message-text strong { font-weight: 600; }
+.account-message[data-unread=false] strong { font-weight: 450; color: var(--ink-2); }
+.account-message-time, .account-message-kind, .account-message-read { color: var(--ink-2); font-size: 12px; }
+.account-message-time { display: flex; gap: 2px 12px; align-items: center; flex-wrap: wrap; }
+.account-message-mark { color: var(--accent-soft-color); }
+@media (max-width: 540px) {
+  .dap-ui-dialog-popup.account-panel { padding: 15px; }
+  .account-message { gap: 9px; padding-inline: 0; }
+  .account-inbox-toolbar { gap: 6px; }
+  .account-inbox-toolbar > div:last-child { margin-inline-start: auto; }
+  .account-password-box input { font-size: 16px; }
+}

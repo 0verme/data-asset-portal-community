@@ -83,7 +83,6 @@ class DevelopmentExecutionTests(unittest.TestCase):
                     "ASSET_DB_CONFIG_PATH": str(config),
                     "APP_ENV": "development",
                     "PUBLIC_CATALOG_PROFILE": "strict",
-                    "AI_LLM_API_KEY": "synthetic",
                     "APP_SECRET_KEY": "test-indicator-development-only",
                 },
             )
@@ -451,7 +450,11 @@ class DevelopmentExecutionTests(unittest.TestCase):
     def seed_settings_row(self):
         config = {"enabled": True, "indicatorDevelopmentEnabled": True,
                   "baseUrl": "https://example.invalid", "model": "replay"}
+        from backend.app.services.ai_credentials import _seal
+
         with closing(sqlite3.connect(self.database)) as conn, conn:
+            conn.execute("INSERT OR REPLACE INTO p_ai_credential (kind,ciphertext) VALUES('llm',?)",
+                         (_seal("llm", config["baseUrl"], "synthetic"),))
             conn.execute("INSERT INTO p_code_category (category_id,category_code,category_name,is_active)"
                          " VALUES (9001,'AI_LLM_QUOTA_CONFIG','AI settings','N')")
             conn.execute("INSERT INTO p_code_item (item_id,category_code,item_code,item_name,item_value,is_active,ext_json)"
@@ -472,7 +475,7 @@ class DevelopmentExecutionTests(unittest.TestCase):
                 self.assertIs(status.get("indicatorDevelopment", False), master and child)
                 if not (master and child):
                     self.assertEqual(self.client.post(STREAM, json=body).status_code, 403)
-        with patch.dict(os.environ, {"AI_LLM_API_KEY": ""}):
+        with patch.dict(os.environ, {"APP_SECRET_KEY": "different-test-root"}):
             self.assertEqual(self.client.get("/api/ai/status").json(), {"enabled": False})
             self.assertEqual(self.client.post(STREAM, json=body).status_code, 403)
         self.assertEqual(self.calls, [])
@@ -496,7 +499,7 @@ class DevelopmentExecutionTests(unittest.TestCase):
             data = saved.json()["data"]
             self.assertTrue(data["enabled"] and data["indicatorDevelopmentEnabled"])
             self.assertEqual((data["configurationSource"], data["availability"]), ("stored", "forced_off"))
-            self.assertNotIn(os.environ["AI_LLM_API_KEY"], saved.text)
+            self.assertNotIn("synthetic", saved.text)
             for value in ("true", "yes", "1", "", "typo"):
                 with patch.dict(os.environ, {"AI_LLM_FORCE_DISABLED": value}):
                     self.assertEqual(self.client.get("/api/ai/status").json(), {"enabled": False})

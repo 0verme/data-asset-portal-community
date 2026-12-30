@@ -2251,6 +2251,47 @@ class HealthReports(ManualGovernance):
     )
 
 
+class AccountActivity(DwsRevisionAdapter):
+    revision = "0032_account_activity"
+    table = "p_account_activity"
+
+    def inspect(self, ctx: DwsRevisionContext) -> RevisionInspection:
+        baseline = baseline_schema("dws", ctx.root)
+        activity = ctx.table(self.table)
+        expected = baseline.tables[self.table]
+        if activity is not None and (
+            activity.columns != expected.columns or activity.primary_key != expected.primary_key
+            or activity.unique_constraints != expected.unique_constraints
+        ):
+            return RevisionInspection(self.revision, RevisionState.CONFLICT, "incompatible account activity table")
+        account = ctx.table("p_admin_user")
+        if account is None:
+            return RevisionInspection(self.revision, RevisionState.CONFLICT, "missing account table")
+        version = account.columns.get("session_version")
+        if version is not None and version != baseline.tables["p_admin_user"].columns["session_version"]:
+            return RevisionInspection(self.revision, RevisionState.CONFLICT, "incompatible p_admin_user.session_version")
+        state = RevisionState.APPLIED if activity is not None and version is not None else RevisionState.NOT_APPLIED
+        return RevisionInspection(self.revision, state, "account activity and session version")
+
+    def apply(self, ctx: DwsRevisionContext) -> None:
+        result = self.inspect(ctx)
+        if result.state == RevisionState.CONFLICT:
+            raise DwsMigrationError(self.revision, observed=result.summary, reason="conflicting account schema")
+        if not ctx.has_table(self.table):
+            for statement in _baseline_statements(ctx, (self.table,)):
+                ctx.execute(statement)
+        if "session_version" not in ctx.columns("p_admin_user"):
+            ctx.execute(
+                f"ALTER TABLE {ctx.qualified('p_admin_user')} "
+                "ADD COLUMN session_version INTEGER NOT NULL DEFAULT 0"
+            )
+
+
+class AiCredentials(ManualGovernance):
+    revision = "0033_ai_credentials"
+    tables = ("p_ai_credential",)
+
+
 class PortalExamples(SearchHotKeywords):
     revision = "0022_portal_examples"
     seed_plan = staticmethod(plan_example_upgrade)
@@ -2295,6 +2336,8 @@ ADAPTERS: tuple[DwsRevisionAdapter, ...] = (
     PushAuditCapacity(),
     CatalogWriteCapacity(),
     HealthReports(),
+    AccountActivity(),
+    AiCredentials(),
 )
 
 _ADAPTERS_BY_REVISION: dict[str, DwsRevisionAdapter] = {

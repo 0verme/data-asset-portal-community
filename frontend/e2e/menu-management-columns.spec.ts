@@ -41,13 +41,18 @@ test.describe("menu permissions", () => {
     await installMenuFixtures(page, ["system:menu:read", "system:menu:write"]);
     await setViewportAndGoto(page, 1440, 900);
     const dialog = page.getByRole("dialog");
-    for (const source of [".head-actions", "aside.sidebar"]) {
+    for (const [source, width] of [[".head-actions", 1440], ["aside.sidebar", 1160]] as const) {
+      await page.setViewportSize({ width, height: 900 });
+      if (width === 1440) {
+        await expect(page.getByRole("button", { name: "新增菜单" })).toHaveCount(1);
+      }
       await page.locator(source).getByRole("button", { name: "新增菜单" }).press("Enter");
       await expect(dialog.getByLabel("菜单名称")).toHaveValue("");
       await page.keyboard.press("Escape");
       await expect(dialog).toHaveCount(0);
     }
 
+    await page.setViewportSize({ width: 1440, height: 900 });
     const row = page.locator("table.menu-management-table tbody tr").first();
     await row.getByRole("button", { name: "编辑" }).press("Enter");
     await expect(dialog.getByLabel("菜单名称")).toHaveValue("Fixture Menu 01");

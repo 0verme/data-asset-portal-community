@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import os
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -68,7 +67,7 @@ class RagSearchConfigStorageTests(unittest.TestCase):
     def test_public_config_only_reports_server_secret_presence(self):
         service = SystemManagementService()
         service._core_fetch = MagicMock(return_value=[])
-        with patch.dict(os.environ, {"RAG_SEARCH_SERVICE_TOKEN": "server-only-secret"}):
+        with patch("backend.app.services.ai_credentials.lookup", return_value="server-only-secret"):
             public = service.get_rag_search_config_public()
 
         self.assertFalse(public["enabled"])
@@ -105,7 +104,7 @@ class RagSearchConfigStorageTests(unittest.TestCase):
         with patch.object(module.operation_log_service, "audit") as audit:
             audit.return_value.__enter__.return_value = MagicMock()
             audit.return_value.__exit__.return_value = False
-            with patch.dict(os.environ, {"RAG_SEARCH_SERVICE_TOKEN": "server-only-secret"}):
+            with patch("backend.app.services.ai_credentials.lookup", return_value="server-only-secret"):
                 public = service.update_rag_search_config({
                     "enabled": True,
                     "strategy": "hybrid",
@@ -157,8 +156,8 @@ class RagSearchConfigStorageTests(unittest.TestCase):
         row = {"item_id": 7, "item_active": "N", "category_active": "N", "ext_json": json.dumps(saved)}
         service._core_fetch = MagicMock(return_value=[row])
         service._core_execute = MagicMock(return_value=1)
-        change = {"retrievalMode": "external", "serviceUrl": "https://next.example.invalid"}
-        with patch.dict(os.environ, {"RAG_SEARCH_SERVICE_TOKEN": "server-only-secret"}):
+        change = {"retrievalMode": "external", "serviceUrl": saved["serviceUrl"]}
+        with patch("backend.app.services.ai_credentials.lookup", return_value="server-only-secret"):
             public = service.get_rag_search_config_public()
             self.assertEqual("external", public["retrievalMode"])
             self.assertTrue(public["legacyHybrid"] and public["requireIndexProof"])
@@ -243,7 +242,7 @@ class RagSearchConfigStorageTests(unittest.TestCase):
         with patch.object(module.operation_log_service, "audit") as audit:
             audit.return_value.__enter__.return_value = MagicMock()
             audit.return_value.__exit__.return_value = False
-            with patch.object(module, "get_rag_search_service_token", return_value=None):
+            with patch.object(module.ai_credentials, "lookup", return_value=""):
                 public = service.update_rag_search_config({
                     "enabled": True,
                     "retrievalMode": "local",
@@ -256,7 +255,7 @@ class RagSearchConfigStorageTests(unittest.TestCase):
         self.assertEqual("https://rag.example.invalid", stored_config["serviceUrl"])
         self.assertTrue(public["enabled"])
         self.assertEqual("local", public["retrievalMode"])
-        self.assertEqual("", public["serviceUrl"])
+        self.assertEqual("https://rag.example.invalid", public["serviceUrl"])
         self.assertFalse(public["tokenConfigured"])
 
 

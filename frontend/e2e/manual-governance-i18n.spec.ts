@@ -289,3 +289,112 @@ test("Remote: registration edits use the exact header and physical field IDs", a
   await expect(page.getByText("更新", { exact: true })).toBeVisible();
   await expect(page.getByText("exact_field", { exact: true })).toBeVisible();
 });
+
+test("Remote: retrying an unavailable registration picker preserves draft and query", async ({ page }) => {
+  const seen: string[] = [];
+  await page.route(url => url.pathname.endsWith("/registrations/assets"), route => {
+    const q = new URL(route.request().url()).searchParams.get("q") || "";
+    if (q === "dim_exact") {
+      seen.push(q);
+      if (seen.length === 1) return route.fulfill({ status: 503, json: { error: { message: "offline" } } });
+    }
+    return route.fulfill({ json: { items: [], hasMore: false } });
+  });
+  await page.goto("/code-table-maintenance");
+  await page.getByRole("button", { name: "登记物理资产", exact: true }).first().click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("码表用途").fill("保留这个草稿");
+  await dialog.getByLabel("查找数仓资产").fill("dim_exact");
+  await dialog.getByRole("button", { name: "重试" }).click();
+  await expect.poll(() => seen.length).toBe(2);
+  await expect(dialog.getByRole("alert")).toHaveCount(0);
+  await expect(dialog.getByLabel("查找数仓资产")).toHaveValue("dim_exact");
+  await expect(dialog.getByLabel("码表用途")).toHaveValue("保留这个草稿");
+});
+
+test("Remote: inspection preserves exact mapping and reference IDs, retries reads and leaves missing keys read-only", async ({ page }) => {
+  const [table, field, registration, asset, column, edition] = [
+    "9007199254740993", "9007199254740995", "9007199254740997", "9007199254740999", "9007199254741001", "9007199254741003",
+  ] as const;
+  const target = "DWF SALES";
+  const fixture = {
+    tablePk: table, sourceSystemId: "1", upstreamSystemId: "1", srcSystem: "Example", srcTable: "SRC", srcType: "VARCHAR",
+    srcComment: "sku", targetLayer: "DWF", targetTable: target, targetField: "sku_id", mappingRule: "trim(SKU)",
+  };
+  let refs = 0;
+  let choices = 0;
+  let editions = 0;
+  let body: unknown;
+  await page.route(url => url.pathname.startsWith("/api/"), route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const send = (json: object) => route.fulfill({ contentType: "application/json",
+      body: JSON.stringify(json).replace(/"(9\d{15})"/g, "$1") });
+    const fail = () => route.fulfill({ status: 503, json: { error: { message: "retry fixture" } } });
+    if (path === "/api/auth/me") return send({ data: {
+      role: "admin", user: "tester", permissions: ["field_mapping:read", "field_mapping:write",
+        "code_table:read", "code_table:write", "asset:read", "system:menu:read"],
+    } });
+    if (path === "/api/field-mappings/source-systems") return send([
+      { id: "1", sourceSystemId: "1", upstreamSystemId: "1", name: "Example", systemCode: "SYS" },
+    ]);
+    if (path === "/api/field-mappings/stats") return send({
+      sourceSystemCount: 1, sourceTableCount: 1, fieldCount: 3, mappedFieldCount: 3, unmappedFieldCount: 0,
+      configuredTableCount: 1, incompleteTableCount: 0, emptyCommentCount: 0, coverage: 100, tableConfigCoverage: 100,
+    });
+    if (path === "/api/field-mappings/fields") return send({ page: 1, pageSize: 50, total: 3, items: [
+      { ...fixture, fieldPk: field, srcField: "SKU" }, { ...fixture, fieldPk: 0, srcField: "ZERO" },
+      { ...fixture, fieldPk: null, srcField: "MISSING" },
+    ] });
+    const base = "/api/field-mappings/fields/" + field + "/references";
+    if (path === base) return refs++ ? send({
+      mapping: { tablePk: table, sourceTable: "SRC", sourceField: "SKU", targetTable: target, targetField: "sku_id" },
+      mappingRevision: "rev-1", items: [], hasMore: false,
+    }) : fail();
+    if (path.startsWith(base + "/") && request.method() === "PUT") {
+      body = request.postDataJSON();
+      return send({});
+    }
+    if (path === "/api/manual-code-tables/registrations") return choices++ ? send({
+      items: [{ ...boundRegistration(8, 42), tableId: registration, identity: {
+        assetId: asset, sourceKey: "demo", schema: "shop", tableName: "dim_sku",
+      } }], total: 1,
+    }) : fail();
+    if (path.endsWith("/" + registration + "/standards")) return editions++ ? send({ items: [
+      { id: edition, status: "active", edition: "2026A", authority: "demo", scheme: "sku", standardCode: "D1" },
+    ] }) : fail();
+    if (path === "/api/assets/" + asset + "/catalog") return send({
+      assetId: asset, name: "dim_sku", total: 1, page: 1, pageSize: 20,
+      items: [{ assetId: asset, fieldId: column, name: "code", cn: "" }],
+    });
+    return route.fallback();
+  });
+  await page.goto("/field-mapping?tab=field&tablePk=" + table);
+  await expect(page.getByRole("row").filter({ hasText: "ZERO" }).getByRole("button", { name: "辅助引用" })).toBeVisible();
+  const dialog = page.getByRole("dialog");
+  await page.getByRole("button", { name: "查看字段映射明细 · MISSING" }).click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "查看辅助引用" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "查看字段映射明细 · SKU" }).click();
+  await expect(dialog).toContainText(table);
+  await expect(dialog).toContainText(field);
+  await expect(dialog).toContainText("trim(SKU)");
+  await expect(dialog.getByRole("link", { name: "搜索目标表" })).toHaveAttribute("href", "/?q=DWF%20SALES&scope=asset");
+  await dialog.getByRole("button", { name: "查看辅助引用" }).click();
+  await dialog.getByRole("button", { name: "重新加载辅助引用" }).click();
+  await dialog.getByRole("button", { name: "重新加载登记资产" }).click();
+  await dialog.getByRole("combobox", { name: "已登记资产" }).click();
+  await page.getByRole("option", { name: /dim_sku/ }).click();
+  await dialog.getByLabel("加工说明").fill("test");
+  await expect(dialog.getByRole("button", { name: "保存辅助引用" })).toBeDisabled();
+  await dialog.getByRole("button", { name: "重新加载标准版次" }).click();
+  await dialog.getByRole("combobox", { name: "辅助字段" }).click();
+  await page.getByRole("option", { name: /code #/ }).click();
+  await dialog.getByRole("combobox", { name: /版次/ }).click();
+  await page.getByRole("option", { name: /2026A/ }).click();
+  for (const id of [registration, edition, column]) await expect(dialog.locator(".std-reference-identity")).toContainText(id);
+  await dialog.getByRole("button", { name: "保存辅助引用" }).click();
+  await expect.poll(() => body).toMatchObject({ tableId: registration, assetId: asset, fieldId: column,
+    standardVersionId: edition, mappingRevision: "rev-1", processingNote: "test" });
+});

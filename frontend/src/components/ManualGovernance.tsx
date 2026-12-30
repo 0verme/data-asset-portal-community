@@ -57,6 +57,7 @@ function Picker({
 }) {
   const { t } = useTranslation("manualGovernance");
   const [q, setQuery] = useState("");
+  const [reload, setReload] = useState(0);
   const [page, setPage] = useState(1);
   const [result, setResult] = useState<Awaited<ReturnType<typeof assetChoices>> | null>(null);
   const [error, setError] = useState<GovernanceError | null>(null);
@@ -74,7 +75,7 @@ function Picker({
     return () => {
       active = false;
     };
-  }, [q, page]);
+  }, [q, page, reload]);
   return (
     <FormSection title={t("picker.title")}>
       <Input
@@ -102,8 +103,13 @@ function Picker({
         onValueChange={(id) => onSelect(result?.items.find((a) => String(a.assetId) === id) ?? null)}
       />
       {error ? (
-        <p role="alert">{governanceErrorMessage(error, t)}</p>
-      ) : result?.items.length === 0 ? (
+        <p role="alert">
+          {governanceErrorMessage(error, t)}{" "}
+          <Button type="button" size="sm" onClick={() => setReload(n => n + 1)}>{t("action.retry", { ns: "common" })}</Button>
+        </p>
+      ) : !result ? (
+        <p role="status">{t("action.loading", { ns: "common" })}</p>
+      ) : result.items.length === 0 ? (
         <p>{t("picker.noMatches")}</p>
       ) : null}
       {page > 1 || result?.hasMore ? (

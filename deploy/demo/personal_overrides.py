@@ -146,7 +146,7 @@ def _homepage_items(payload):
 def _rag_step(payload, transaction, apply):
     from backend.app.contracts.rag_search import RagSearchConfigUpdate, resolve_retrieval_mode
     from backend.app.services.system_management_service import system_management_service as system
-    from backend.app.settings import get_rag_search_service_token
+    from backend.app.services.ai_credentials import lookup
 
     current = system.get_rag_search_config()
     for key in ("retrievalMode", "retrieval_mode"):
@@ -172,8 +172,9 @@ def _rag_step(payload, transaction, apply):
             del patch["retrievalMode"]
             print("Existing Hybrid row retained. Verify External in the admin console.", file=sys.stderr)
     expected = _rag_config(current | patch)
-    if expected["enabled"] and resolve_retrieval_mode(expected) != "local" and not get_rag_search_service_token():
-        raise BaselineError("enabled external RAG requires the deployment token")
+    if (expected["enabled"] and resolve_retrieval_mode(expected) != "local"
+            and not lookup("rag", expected["serviceUrl"])):
+        raise BaselineError("enabled external RAG requires a saved credential for this service address")
     if apply and current != expected:
         system.update_rag_search_config(patch, system_actor=ACTOR, transaction=transaction)
         current = system.get_rag_search_config()
@@ -191,7 +192,7 @@ def _ai_step(payload, transaction, apply):
     from backend.app.contracts.ai_llm_quota import AiAskLlmConfigUpdate, AiAskLlmStoredConfig
     from backend.app.services.ai_llm_daily_quota import daily_llm_quota_service as quota
     from backend.app.services.system_management_service import system_management_service as system
-    from backend.app.settings import get_ai_llm_api_key
+    from backend.app.services.ai_credentials import lookup
 
     patch = AiAskLlmConfigUpdate.model_validate(payload).model_dump(by_alias=True, exclude_unset=True, exclude_none=True)
     current = system.get_ai_llm_daily_quota(transaction=transaction)
@@ -200,8 +201,8 @@ def _ai_step(payload, transaction, apply):
     persisted["dailyLimit"] = current["dailyLimit"]
     preferences = {name: current[name] for name in AiAskLlmStoredConfig.model_json_schema()["properties"]}
     desired = AiAskLlmStoredConfig.model_validate(preferences | {k: v for k, v in patch.items() if k != "dailyLimit"})
-    if patch.keys() - {"dailyLimit"} and desired.enabled and not get_ai_llm_api_key():
-        raise BaselineError("enabled AI requires the deployment API key")
+    if patch.keys() - {"dailyLimit"} and desired.enabled and not lookup("llm", desired.base_url):
+        raise BaselineError("enabled AI requires a saved credential for this model address")
     if apply and any(persisted.get(key) != value for key, value in patch.items()):
         system.update_ai_llm_daily_quota(patch, system_actor=ACTOR, transaction=transaction)
         _, stored = quota.read_stored_llm_config()
@@ -279,18 +280,18 @@ def snapshot():
     from backend.app.services.branding_service import branding_service as branding
     from backend.app.services.search_hot_keyword_service import search_hot_keyword_service as recommendations
     from backend.app.services.system_management_service import system_management_service as system
-    from backend.app.settings import get_rag_search_service_token
+    from backend.app.services.ai_credentials import lookup
 
     with baseline_transaction() as transaction:
         rag = _rag_config(system.get_rag_search_config())
         if rag.get("retrievalMode") == "hybrid":
             rag["requireIndexProof"] = True
         rag["retrievalMode"] = resolve_retrieval_mode(rag)
-        if rag["enabled"] and rag["retrievalMode"] != "local" and not get_rag_search_service_token():
-            raise BaselineError("enabled external RAG requires the deployment token")
+        if rag["enabled"] and rag["retrievalMode"] != "local" and not lookup("rag", rag["serviceUrl"]):
+            raise BaselineError("enabled external RAG requires a saved credential for this service address")
         ai = system.get_ai_llm_daily_quota(transaction=transaction)
         if ai["enabled"] and not ai["apiKeyConfigured"]:
-            raise BaselineError("enabled AI requires the deployment API key")
+            raise BaselineError("enabled AI requires a saved credential for this model address")
         ai_fields = AiAskLlmStoredConfig.model_json_schema()["properties"]
         return {
             "schemaVersion": VERSION,

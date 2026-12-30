@@ -14,14 +14,14 @@
 
 import { useTranslation } from "react-i18next";
 
-import React, { type ReactNode } from "react";
+import type { ReactNode } from "react";
 
 import { operationLogStatusLabel } from "./operationLogUiLabels.ts";
 import type { OperationLogItem } from "../../data/operationLogs.ts";
 import { formatDateTime } from "../../utils/date.ts";
 import { ActionErrorBanner, StatusBadge } from "../common/index.ts";
 import { Icon } from "../ui.tsx";
-import { Button } from "../../ui/index.ts";
+import { Button, Dialog } from "../../ui/index.ts";
 import { formatCost } from "./OperationLogTable.tsx";
 
 interface RowProps {
@@ -48,6 +48,7 @@ export interface OperationLogDetailProps {
   loading: boolean;
   error: string;
   onClose: () => void;
+  onRetry: () => void;
 }
 
 /**
@@ -59,43 +60,21 @@ export function OperationLogDetail({
   loading,
   error,
   onClose,
+  onRetry,
 }: OperationLogDetailProps) {
   const { t } = useTranslation("common");
-  React.useEffect(() => {
-    if (!open) return undefined;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose, open]);
-
   if (!open) return null;
 
   return (
-    <div className="confirm-mask system-modal-mask" onMouseDown={onClose}>
-      <div
-        className="system-modal-card"
-        onMouseDown={(event) => event.stopPropagation()}
-        role="dialog"
-        aria-modal="true"
-      >
-        <div className="editor-head system-modal-head">
-          <div>
-            <div className="editor-title">
-              <Icon name="eye" size={18} color="var(--accent)" />
-              <h2>{t("operationLogUi.detailTitle")}</h2>
-            </div>
-            {log ? <div className="editor-sub">{t("operationLogUi.recordId", { id: log.id })}</div> : null}
-          </div>
-          <div className="editor-actions">
-            <Button className="btn" variant="secondary" type="button" onClick={onClose}>
-              <Icon name="close" size={14} />
-              {t("operationLogUi.close")}
-            </Button>
-          </div>
-        </div>
-
+    <Dialog open title={t("operationLogUi.detailTitle")} size="lg" className="system-modal-card admin-log-detail"
+      description={log ? t("operationLogUi.recordId", { id: log.id }) : undefined}
+      titleAdornment={<Icon name="eye" size={17} />}
+      onOpenChange={nextOpen => { if (!nextOpen) onClose(); }}
+      titleAction={(
+        <Button className="btn" variant="secondary" type="button" onClick={onClose}>
+          <Icon name="close" size={14} />{t("operationLogUi.close")}
+        </Button>
+      )}>
         <div className="system-modal-body">
           {loading ? (
             <div className="state-card" role="status" aria-live="polite">
@@ -103,7 +82,12 @@ export function OperationLogDetail({
               <h4>{t("operationLogUi.loadingDetail")}</h4>
             </div>
           ) : error ? (
-            <ActionErrorBanner title={t("operationLogUi.detailError")} message={error} />
+            <div>
+              <ActionErrorBanner title={t("operationLogUi.detailError")} message={error} />
+              <Button type="button" variant="secondary" onClick={onRetry}>
+                <Icon name="refresh" size={14} />{t("operationLogUi.retry")}
+              </Button>
+            </div>
           ) : log ? (
             <div className="oplog-detail-grid">
               <Row label={t("operationLogUi.time")} mono>
@@ -119,17 +103,7 @@ export function OperationLogDetail({
               <Row label={t("operationLogUi.object")} mono full>
                 {log.operationObject}
               </Row>
-              <Row label={t("operationLogUi.method")} mono>
-                {log.requestMethod}
-              </Row>
-              <Row label={t("operationLogUi.url")} mono full>
-                {log.requestUrl}
-              </Row>
-              <Row label={t("operationLogUi.params")} mono full>
-                <pre className="oplog-detail-pre">
-                  {log.requestParams || "-"}
-                </pre>
-              </Row>
+              <Row label={t("operationLogUi.description")} full>{log.operationDesc || "-"}</Row>
               <Row label={t("operationLogUi.operationResult")}>
                 <StatusBadge
                   on={log.resultStatus === "success"}
@@ -146,8 +120,18 @@ export function OperationLogDetail({
                   "-"
                 )}
               </Row>
-              <Row label={t("operationLogUi.ip")} mono>
-                {log.ipAddress}
+              <h3 className="admin-log-heading"><Icon name="server" size={15} />{t("operationLogUi.request")}</h3>
+              <Row label={t("operationLogUi.method")} mono>
+                <span className="admin-method">{log.requestMethod}</span>
+              </Row>
+              <Row label={t("operationLogUi.ip")} mono>{log.ipAddress}</Row>
+              <Row label={t("operationLogUi.url")} mono full>
+                {log.requestUrl}
+              </Row>
+              <Row label={t("operationLogUi.params")} mono full>
+                <pre className="oplog-detail-pre">
+                  {log.requestParams || "-"}
+                </pre>
               </Row>
               <Row label={t("operationLogUi.agent")} mono full>
                 <pre className="oplog-detail-pre">{log.userAgent || "-"}</pre>
@@ -158,7 +142,6 @@ export function OperationLogDetail({
             </div>
           ) : null}
         </div>
-      </div>
-    </div>
+    </Dialog>
   );
 }

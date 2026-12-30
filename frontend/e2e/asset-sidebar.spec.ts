@@ -15,6 +15,7 @@ async function openAssetList(page: Page, auth: AuthMode) {
 async function openMobileSidebar(page: Page, width: number) {
   const sidebar = page.locator("#mobile-sidebar");
   if (width <= 768) {
+    await expect(page.locator(".workspace-rail")).toHaveCount(0);
     await page.getByRole("button", { name: "打开导航" }).click();
     await expect(sidebar).toHaveClass(/open/);
     await expect.poll(() => sidebar.evaluate((element) => Math.round(element.getBoundingClientRect().left))).toBeGreaterThanOrEqual(0);
@@ -97,9 +98,11 @@ test("page create action owns the list while sidebar create remains available fr
   await page.getByRole("row", { name: /dwm_trade_order_item_di/ }).click();
   await expect(page.getByRole("button", { name: "编辑表" })).toBeVisible();
   await expect(page.locator(".asset-page .page-head").getByRole("button", { name: "新增表" })).toHaveCount(0);
-  await expect(sidebarCreate).toHaveCount(1);
+  await page.locator(".topbar .hamburger").click();
+  await expect(sidebarCreate).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("admin-detail.png"), fullPage: true });
 
+  await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "编辑表" }).click();
   await expect(page.getByText("编辑数据表", { exact: true })).toBeVisible();
   await expect(page.locator(".asset-page .page-head").getByRole("button", { name: "新增表" })).toHaveCount(0);
@@ -249,10 +252,10 @@ test("warehouse facets share one desktop surface and remain reachable in the dra
   const panel = rail.locator(":scope > .sidebar-panel");
   const groups = panel.locator(".warehouse-sidebar > .asset-sidebar-filter-group");
   const transparent = "rgba(0, 0, 0, 0)";
-  await expect(rail).toHaveCSS("width", "230px");
+  expect((await rail.boundingBox())!.width).toBeCloseTo(1440 * .143, 1);
   await expect(rail).toHaveCSS("background-color", transparent);
   await expect(panel).not.toHaveCSS("background-color", transparent);
-  await expect(panel).toHaveCSS("border-radius", "16px");
+  await expect(panel).toHaveCSS("border-radius", "14px");
   await expect(groups).toHaveCount(2);
   for (const group of await groups.all()) {
     await expect(group).toHaveCSS("background-color", transparent);
@@ -297,8 +300,8 @@ test("warehouse matches the upstream desktop frame and keeps pending readiness b
   for (const group of await panel.locator(".asset-sidebar-filter-heading").all()) await group.click();
   expect(await readiness.boundingBox()).toEqual(bounds);
   await page.goto("/data-warehouse/dwm_trade_order_item_di");
-  await expect(readiness).toBeVisible();
-  expect(await readiness.boundingBox()).toEqual(bounds);
+  await page.locator(".topbar .hamburger").click();
+  await expect(readiness).toBeInViewport({ ratio: 1 });
 
   await page.setViewportSize({ width: 1280, height: 640 });
   const last = panel.locator(".asset-sidebar-filter-option").last();
@@ -306,8 +309,9 @@ test("warehouse matches the upstream desktop frame and keeps pending readiness b
   const lastBox = await last.boundingBox();
   const readyBox = await readiness.boundingBox();
   expect(lastBox!.y + lastBox!.height).toBeLessThanOrEqual(readyBox!.y);
-  const footer = await page.locator("footer").last().boundingBox();
-  expect(readyBox!.y + readyBox!.height).toBeLessThanOrEqual(footer!.y);
+  expect(readyBox!.y + readyBox!.height).toBeLessThanOrEqual(640);
+  await page.keyboard.press("Escape");
+  await expect(panel).toBeHidden();
   await page.setViewportSize({ width: 390, height: 844 });
   await openMobileSidebar(page, 390);
   await expect(readiness).toBeInViewport({ ratio: 1 });

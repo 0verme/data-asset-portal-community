@@ -1,3 +1,4 @@
+import { Button } from "../../ui/index.ts";
 import { Trans, useTranslation } from "react-i18next";
 import type { PublicPushSystem } from "../../api/push.ts";
 import { getSystemBadgeText } from "../../utils/push.ts";
@@ -45,6 +46,8 @@ export function PushSystemList({ systems, query, view, onOpen }: PushSystemListP
             <tr>
               <th style={{ width: "26%" }}>{t("system.system")}</th>
               <th>{t("system.protocol")}</th>
+              <th>{t("system.dept")}</th>
+              <th>{t("system.deadline")}</th>
               {showContactDetails ? <>
                 <th style={{ width: 140 }}>{t("system.downstreamContact")}</th>
                 <th style={{ width: 140 }}>{t("system.dataDeveloperContact")}</th>
@@ -66,7 +69,7 @@ export function PushSystemList({ systems, query, view, onOpen }: PushSystemListP
                       <span className="sys-logo compact" title={system.abbr || ""}>{badgeText}</span>
                       <div>
                         <div className="sys-name-line">
-                          <div className="sys-name"><Highlight text={system.name} q={query} /></div>
+                          <Button type="button" variant="tertiary" className="sys-name push-open"><Highlight text={system.name} q={query} /></Button>
                           {isImportant ? <span className="tag tag-danger">{t("system.important")}</span> : null}
                         </div>
                         <div className="sys-id"><Highlight text={system.id} q={query} /></div>
@@ -74,6 +77,8 @@ export function PushSystemList({ systems, query, view, onOpen }: PushSystemListP
                     </div>
                   </td>
                   <td data-label={t("system.connectionShort")}><span className="path-txt"><ProtocolTag protocol={system.protocol} /></span></td>
+                  <td data-label={t("system.dept")}><Highlight text={system.dept || "—"} q={query} /></td>
+                  <td data-label={t("system.deadline")} className="mono">{isImportant ? (system.latestOutputTime || t("system.unconfigured")) : "—"}</td>
                   {showContactDetails ? <>
                     <td data-label={t("system.downstreamContact")} style={{ color: "var(--ink-2)" }}>{downstreamContact || t("system.unassigned")}</td>
                     <td data-label={t("system.dataDeveloperContact")} style={{ color: "var(--ink-2)" }}>{dataDeveloperContact || t("system.unassigned")}</td>
@@ -101,6 +106,14 @@ export function PushSystemList({ systems, query, view, onOpen }: PushSystemListP
           <div
             className={`sys-card${isImportant ? " important" : ""}`}
             key={system.id}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                onOpen(system.id);
+              }
+            }}
             onClick={() => onOpen(system.id)}
           >
             <div className="sys-card-top">
@@ -116,7 +129,11 @@ export function PushSystemList({ systems, query, view, onOpen }: PushSystemListP
                 <StatusBadge status={system.status} />
               </div>
             </div>
-            <div className="sys-desc">{system.desc}</div>
+            <div className="push-summary-line">
+              <ProtocolTag protocol={system.protocol} />
+              {system.dept ? <span><Highlight text={system.dept} q={query} /></span> : null}
+            </div>
+            {system.desc ? <div className="sys-desc"><Highlight text={system.desc} q={query} /></div> : null}
             {isImportant ? (
               <div className="sys-conn sys-deadline">
                 <span className="ck">{t("system.deadline")}</span>

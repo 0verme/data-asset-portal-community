@@ -117,7 +117,19 @@ CREATE TABLE IF NOT EXISTS p_admin_user (
   password_hash VARCHAR(512) NOT NULL, display_name VARCHAR(128),
   role VARCHAR(16) NOT NULL DEFAULT 'admin', status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE',
   last_login_at TIMESTAMP, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  session_version INTEGER NOT NULL DEFAULT 0,
   updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+CREATE TABLE IF NOT EXISTS p_account_activity (
+  user_id BIGINT NOT NULL, category VARCHAR(16) NOT NULL,
+  resource VARCHAR(16) NOT NULL, resource_id VARCHAR(64) NOT NULL,
+  sequence_no BIGINT NOT NULL,
+  PRIMARY KEY (user_id, category, resource, resource_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+CREATE TABLE IF NOT EXISTS p_ai_credential (
+  kind VARCHAR(16) NOT NULL,
+  ciphertext TEXT NOT NULL,
+  PRIMARY KEY (kind)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 CREATE TABLE IF NOT EXISTS p_search_hot_keyword (
   id INTEGER PRIMARY KEY, keyword VARCHAR(255) NOT NULL,

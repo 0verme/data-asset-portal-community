@@ -98,8 +98,9 @@ class ChannelTests(fixture.TypedSnapshotFixture):
         super().setUp()
         self.directory = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         self.enterContext(patch.dict(os.environ, {
-            "DAP_INDICATOR_SEARCH_DIR": str(self.directory), "RAG_SEARCH_SERVICE_TOKEN": "v1-only",
+            "DAP_INDICATOR_SEARCH_DIR": str(self.directory),
         }))
+        self.enterContext(patch.object(retrieval, "matches_rag_token", side_effect=lambda value: value == "v1-only"))
         self.config = self.enterContext(patch.object(retrieval, "_config", return_value=wire.CONFIG))
         self.subject = self.authorization.authenticate(self.issuer).subject
         self.ask = IndicatorChannel("ask")

@@ -14,6 +14,7 @@ import { buildNavigationLocation } from "../routing/location.ts";
 import type { LineageRoute } from "../routing/types.ts";
 import { ActionErrorBanner, EmptyState, ErrorState, LoadingState } from "./common/index.ts";
 import LineageCoveragePanel from "./lineage/LineageCoveragePanel.tsx";
+import { LineageSnapshotInfo } from "./lineage/LineageSnapshotInfo.tsx";
 import { LineageAuditPanel } from "./lineage/LineageAuditPanel.tsx";
 import { ReconciliationPanel } from "./lineage/ReconciliationPanel.tsx";
 import { resolveLineageNodeSchema, type LineageFocusRequest } from "./lineage/lineageAssetNavigation.ts";
@@ -29,6 +30,8 @@ import {
 } from "./lineage/lineageSearch.ts";
 import { Icon } from "./ui.tsx";
 import { Button, IconButton, Input, Select } from "../ui/index.ts";
+import { LineageGraphSummary } from "./lineage/LineageGraphSummary.tsx";
+import "./lineage/lineageWorkspace.css";
 
 const MAX_NODES = 100;
 type LineageDirection = LineageRoute["direction"];
@@ -118,8 +121,9 @@ export function LineagePage({
   } | null>(null);
   const graph = loaded?.graph;
   const [pendingFilters, setPendingFilters] = React.useState<PendingLineageFilters>(() => routeFilters(route));
-  const [query, setQuery] = React.useState("");
   const queryInput = React.useRef<HTMLInputElement>(null);
+  const candidateList = React.useRef<HTMLDivElement>(null);
+  const [query, setQuery] = React.useState("");
   const [queryError, setQueryError] = React.useState("");
   const [querying, setQuerying] = React.useState(false);
   const [candidates, setCandidates] = React.useState<LineageNode[]>([]);
@@ -387,7 +391,6 @@ export function LineagePage({
     || graph.nodes.find((node) => node.id === graph.rootId);
   const unverified = graph.businessFactStatus === "unverified";
   const root = graph.nodes.find((node) => node.id === graph.rootId);
-  const rootLabel = root && describeLineageNode(root);
   const sourceLabel = t(bootstrap?.mode === "persistent" ? "persistent" : "demo");
 
   if (impactRoot && !loading) return <LineageImpactPanel key={JSON.stringify([impactRoot.id, graph.snapshot.snapshotId])}
@@ -431,68 +434,20 @@ export function LineagePage({
       <TreeStructure aria-hidden />{t("impact.title")}
     </Button>
   );
-  const heading = t("graphHeading", { source: sourceLabel, root: rootLabel?.title || graph.rootId, view: t(`viewType.${applied.view}`) });
 
   const renderToolbar = (tools?: React.ReactNode) => (
     <>
       <div className="lineage-card-head">
-        <div className="lineage-applied-heading">
-          <span className={fullscreen || filtersChanged ? undefined : "lineage-sr-only"}>{heading}</span>
-          {filtersChanged && <small className="lineage-applied" role="status">{t("explore.applied", { direction: t(`directionType.${applied.direction}`), depth: applied.depth })}</small>}
-        </div>
-        {fullscreen ? <>
-          {impact}
-          <Button size="sm" onClick={() => showAssets(!listView)}>{t(listView ? "showGraph" : "showList")}</Button>
-        </> : (
-          <div className="lineage-actions">
-            <label>
-              <span className="lineage-field-label">{t("view")}</span>
-              <Select<string>
-                aria-label={t("viewLabel")}
-                disabled={loading || querying}
-                items={[{ label: t("viewType.table"), value: "table" }, { label: t("viewType.detail"), value: "detail" }]}
-                value={pendingFilters.view || null}
-                onValueChange={(value) => setPendingFilters((current) => ({ ...current, view: normalizeView(value || "table") }))}
-              />
-            </label>
-            <div className="lineage-direction" role="radiogroup" aria-label={t("directionLabel")}>
-              <span className="lineage-field-label">{t("direction")}</span>
-              <div className="lineage-direction-choices">
-                {DIRECTIONS.map((direction) => (
-                  <label key={direction}>
-                    <input
-                      type="radio"
-                      name="lineage-direction"
-                      value={direction}
-                      checked={pendingFilters.direction === direction}
-                      disabled={loading || querying}
-                      onChange={() => setPendingFilters((current) => ({ ...current, direction }))}
-                    />
-                    <span>{t(`directionType.${direction}`)}</span>
-                  </label>
-                ))}
-              </div>
-            </div>
-            <label>
-              <span className="lineage-field-label">{t("depth")}</span>
-              <Select<string>
-                aria-label={t("depthLabel")}
-                disabled={loading || querying}
-                items={[1, 2, 3, 4, 5].map((value) => ({ label: t("depthValue", { count: value }), value: String(value) }))}
-                value={String(pendingFilters.depth)}
-                onValueChange={(value) => setPendingFilters((current) => ({ ...current, depth: Number(value || 1) }))}
-              />
-            </label>
-            <Button size="sm" variant={filtersChanged ? "primary" : "tertiary"} type="button" onClick={() => void loadGraph({ ...pendingFilters, rootId: route.rootId })} disabled={pending}>
-              <Icon name="refresh" size={15} />{loading ? t("loading") : t("refresh")}
-            </Button>
-          </div>
-        )}
+        <LineageGraphSummary graph={graph} source={sourceLabel} applied={applied}
+          changed={filtersChanged} pending={pending} onReset={() => setPendingFilters(applied)} />
         {tools}
         <div className="lineage-panel-actions">
-          <span className="lineage-count">{t("graphCount", { nodes: graph.nodes.length, edges: graph.edges.length })}</span>
-          <Button size="sm" variant="tertiary" ref={toggleRef} aria-expanded={detailOpen} aria-controls="lineage-inspector" onClick={() => detailOpen ? closeDetail() : setDetailOpen(true)}><Icon name="info" />{t("detail")}</Button>
-          {document.fullscreenEnabled && <Button variant="tertiary" size="sm" onClick={() => void toggleFullscreen()}>
+          {fullscreen && <>
+            {impact}
+            <Button size="sm" onClick={() => showAssets(!listView)}>{t(listView ? "showGraph" : "showList")}</Button>
+          </>}
+          <Button size="sm" ref={toggleRef} aria-expanded={detailOpen} aria-controls="lineage-inspector" onClick={() => detailOpen ? closeDetail() : setDetailOpen(true)}><Icon name="columns" size={14} />{t("detail")}</Button>
+          {document.fullscreenEnabled && <Button size="sm" onClick={() => void toggleFullscreen()}>
             {fullscreen ? <CornersIn aria-hidden /> : <CornersOut aria-hidden />}
             {t(fullscreen ? "exitFullscreen" : "fullscreen")}
           </Button>}
@@ -513,12 +468,7 @@ export function LineagePage({
         <div className="page-head">
           <div>
             <h1 className="page-title">{t("title")}</h1>
-            <div className="page-sub">
-              <strong title={heading}>{rootLabel?.subtitle || rootLabel?.title || graph.rootId}</strong>
-              {rootLabel?.subtitle && <code>{rootLabel.title}</code>}
-              <span>{t("snapshotDescription", { id: graph.snapshot.snapshotId })}</span>
-              {bootstrap?.mode !== "persistent" && <span>{sourceLabel}</span>}
-            </div>
+            <LineageSnapshotInfo key={graph.snapshot.snapshotId} graph={graph} bootstrap={bootstrap} />
           </div>
         </div>
         <form className="lineage-query" aria-label={t("queryLabel")} onSubmit={(event) => void submitQuery(event)}>
@@ -527,6 +477,17 @@ export function LineagePage({
             <Input
               id="lineage-node-name"
               ref={queryInput}
+              aria-controls={candidates.length ? "lineage-candidates" : undefined}
+              onKeyDown={event => {
+                if (!candidates.length || event.nativeEvent.isComposing) return;
+                if (event.key === "ArrowDown") {
+                  event.preventDefault();
+                  candidateList.current?.querySelector("button")?.focus();
+                } else if (event.key === "Escape") {
+                  event.preventDefault();
+                  setCandidates([]);
+                }
+              }}
               aria-label={t("queryInput")}
               value={query}
               onChange={(event) => { setQuery(event.target.value); setQueryError(""); setCandidates([]); }}
@@ -537,16 +498,74 @@ export function LineagePage({
             {query && <IconButton size="sm" type="button" variant="tertiary" aria-label={t("clear")} icon={<Icon name="close" />}
               onClick={() => { setQuery(""); setQueryError(""); setCandidates([]); queryInput.current?.focus(); }} disabled={querying} />}
           </div>
-          <Button type="submit" disabled={pending}>{querying ? t("searching") : t("search")}</Button>
+          <Button className="btn primary" variant="primary" type="submit" disabled={pending}>{querying ? t("searching") : t("search")}</Button>
           <span id="lineage-query-status" className="lineage-query-status" role={queryError ? "alert" : "status"} aria-live="polite">
             {queryError}
           </span>
         </form>
-        {impact}
+        {!fullscreen && impact}
       </div>
-      {modes}
+      <div className="lineage-control-strip">
+        {modes}
+        <div className="lineage-actions" data-changed={filtersChanged}>
+          <label>
+            {t("view")}
+            <Select<string>
+              aria-label={t("viewLabel")}
+              disabled={loading || querying}
+              items={[{ label: t("viewType.table"), value: "table" }, { label: t("viewType.detail"), value: "detail" }]}
+              value={pendingFilters.view || null}
+              onValueChange={(value) => setPendingFilters((current) => ({ ...current, view: normalizeView(value || "table") }))}
+            />
+          </label>
+          <div className="lineage-direction" role="radiogroup" aria-label={t("directionLabel")}>
+            <span>{t("direction")}</span>
+            <div className="lineage-direction-choices">
+              {DIRECTIONS.map((direction) => (
+                <label key={direction}>
+                  <input
+                    type="radio"
+                    name="lineage-direction"
+                    value={direction}
+                    checked={pendingFilters.direction === direction}
+                    disabled={loading || querying}
+                    onChange={() => setPendingFilters((current) => ({ ...current, direction }))}
+                  />
+                  <span>{t(`directionType.${direction}`)}</span>
+                </label>
+              ))}
+            </div>
+          </div>
+          <label>
+            {t("depth")}
+            <Select<string>
+              aria-label={t("depthLabel")}
+              disabled={loading || querying}
+              items={[1, 2, 3, 4, 5].map((value) => ({ label: t("depthValue", { count: value }), value: String(value) }))}
+              value={String(pendingFilters.depth)}
+              onValueChange={(value) => setPendingFilters((current) => ({ ...current, depth: Number(value || 1) }))}
+            />
+          </label>
+          <Button className="btn" variant={filtersChanged ? "primary" : "secondary"} type="button" onClick={() => void loadGraph({ ...pendingFilters, rootId: route.rootId })} disabled={pending}>
+            <Icon name="refresh" size={15} />{loading ? t("loading") : t("refresh")}
+          </Button>
+        </div>
+      </div>
       {candidates.length ? (
-        <div className="lineage-candidates" role="group" aria-label={t("candidates")}>
+        <div className="lineage-candidates" id="lineage-candidates" ref={candidateList} role="group" aria-label={t("candidates")}
+          onKeyDown={event => {
+            if (event.key === "Escape") {
+              event.preventDefault();
+              setCandidates([]);
+              queryInput.current?.focus();
+            } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+              event.preventDefault();
+              const buttons = Array.from(event.currentTarget.querySelectorAll("button"));
+              const index = buttons.findIndex(button => event.target === button);
+              if (event.key === "ArrowUp" && index === 0) queryInput.current?.focus();
+              else buttons[index + (event.key === "ArrowUp" ? -1 : 1)]?.focus();
+            }
+          }}>
           {candidates.map((candidate) => {
             const label = describeLineageNode(candidate);
             return (
@@ -582,7 +601,7 @@ export function LineagePage({
           {selected.id !== graph.rootId && !pending && <a className="lineage-reroot" href={buildNavigationLocation({
             module: "lineage", routes: { lineage: { ...applied, rootId: selected.id } },
           }).url}>{t("explore.reRoot")}</a>}
-          {canAnalyze && selected.kind === "table" && <Button size="sm" disabled={pending} onClick={() => setImpactRoot(selected)}>{t("impact.title")}</Button>}
+          {canAnalyze && selected.kind === "table" && <Button size="sm" disabled={pending} onClick={() => setImpactRoot(selected)}><Icon name="link" size={14} />{t("impact.title")}</Button>}
           {canAnalyze && selected.kind === "table" && typeof selected.attributes["environment"] === "string" &&
             typeof selected.attributes["sourceProfile"] === "string" && resolveLineageNodeSchema(selected) && <Button size="sm" onClick={() => {
               const schema = resolveLineageNodeSchema(selected);

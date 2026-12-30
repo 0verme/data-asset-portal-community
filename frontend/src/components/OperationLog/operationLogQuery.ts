@@ -23,6 +23,11 @@ export function createOperationLogQueryState(): OperationLogQueryState {
   return { filter: DEFAULT_OPERATION_LOG_FILTER, page: 1 };
 }
 
+// The filter stores sortable local timestamp strings, with inclusive minute bounds.
+export function hasReversedLogRange({ startTime, endTime }: OperationLogFilter): boolean {
+  return Boolean(startTime && endTime && startTime > endTime);
+}
+
 export function withOperationLogFilter(
   current: OperationLogQueryState,
   filter: OperationLogFilter,

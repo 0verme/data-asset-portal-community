@@ -142,7 +142,19 @@ CREATE TABLE IF NOT EXISTS dwp.p_admin_user (
   id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL,
   display_name TEXT, role TEXT NOT NULL DEFAULT 'admin', status TEXT NOT NULL DEFAULT 'ACTIVE',
   last_login_at TIMESTAMP, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  session_version INTEGER NOT NULL DEFAULT 0,
   updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS dwp.p_account_activity (
+  user_id BIGINT NOT NULL, category VARCHAR(16) NOT NULL,
+  resource VARCHAR(16) NOT NULL, resource_id VARCHAR(64) NOT NULL,
+  sequence_no BIGINT NOT NULL,
+  PRIMARY KEY (user_id, category, resource, resource_id)
+);
+CREATE TABLE IF NOT EXISTS dwp.p_ai_credential (
+  kind VARCHAR(16) NOT NULL,
+  ciphertext TEXT NOT NULL,
+  PRIMARY KEY (kind)
 );
 CREATE TABLE IF NOT EXISTS dwp.p_search_hot_keyword (
   id INTEGER PRIMARY KEY, keyword TEXT NOT NULL,

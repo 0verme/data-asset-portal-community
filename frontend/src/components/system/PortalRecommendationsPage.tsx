@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, DotsSixVertical } from "@phosphor-icons/react";
+import { ArrowDown, ArrowUp, DotsSixVertical, Flask, MagnifyingGlass, Sparkle, SquaresFour } from "@phosphor-icons/react";
 import { useTranslation } from "react-i18next";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
@@ -97,6 +97,7 @@ export function PortalRecommendationsPage({
   const [tableSort, setTableSort] = useState<TableSort<RecommendationSortKey>>({ key: "", direction: "asc" });
   const [groupSettings, setGroupSettings] = useState<RecommendationGroupSettings[] | null>(null);
   const [groupLoading, setGroupLoading] = useState(true);
+  const [groupAttempt, setGroupAttempt] = useState(0);
   const [groupSaving, setGroupSaving] = useState(false);
   const [groupError, setGroupError] = useState<"groupLoadError" | "groupSaveError" | "groupSaveUnconfirmed" | null>(null);
   const [draggedGroup, setDraggedGroup] = useState<RecommendationType | null>(null);
@@ -151,13 +152,20 @@ export function PortalRecommendationsPage({
 
   useEffect(() => {
     void loadItems();
+  }, []);
+
+  useEffect(() => {
     let active = true;
     getAdminRecommendationGroups()
-      .then((groups) => { if (active) setGroupSettings(groups); })
+      .then((groups) => {
+        if (!active) return;
+        setGroupSettings(groups);
+        setGroupError(null);
+      })
       .catch(() => { if (active) setGroupError("groupLoadError"); })
       .finally(() => { if (active) setGroupLoading(false); });
     return () => { active = false; };
-  }, []);
+  }, [groupAttempt]);
 
   const normalizedQuery = query.trim().toLowerCase();
   const [lastQuery, setLastQuery] = useState(normalizedQuery);
@@ -318,7 +326,8 @@ export function PortalRecommendationsPage({
     }
   };
 
-  const groupControlsDisabled = !canEdit || !groupSettings || groupSaving || restoring;
+  const unconfirmed = groupError === "groupSaveUnconfirmed" || groupError === "groupLoadError";
+  const groupControlsDisabled = !canEdit || !groupSettings || groupSaving || restoring || unconfirmed;
   const saveGroups = async (next: RecommendationGroupSettings[]) => {
     if (groupControlsDisabled) return;
     setGroupSaving(true);
@@ -360,12 +369,17 @@ export function PortalRecommendationsPage({
     ? tableSort.direction === "asc" ? "ascending" : "descending"
     : undefined;
 
+  const groupIcon = (type: RecommendationGroupFilter) => {
+    const Symbol = { all: SquaresFour, hot_keyword: MagnifyingGlass, ai_example: Sparkle, indicator_development: Flask }[type];
+    return <Symbol size={16} aria-hidden />;
+  };
+
   const filterGroup = (type: RecommendationGroupFilter) => (
     <button type="button" aria-pressed={groupFilter === type}
       className={`system-category-item${groupFilter === type ? " active" : ""}`}
       onClick={() => { setGroupFilter(type); setPage(1); }}>
       <span>
-        <span className="system-category-name">{t(type)}</span>
+        <span className="system-category-name">{groupIcon(type)}{t(type)}</span>
         <span className="system-category-code">{t(`description.${type}`)}</span>
       </span>
       <span className="system-category-count">{type === "all"
@@ -408,6 +422,17 @@ export function PortalRecommendationsPage({
     );
   }
 
+  if (error === "loadError") {
+    return (
+      <div className="state-card state-card-error" role="alert">
+        <h4>{t("loadError")}</h4>
+        <Button variant="secondary" type="button" onClick={() => void loadItems()}>
+          <Icon name="refresh" size={15} />{t("retryList")}
+        </Button>
+      </div>
+    );
+  }
+
   return (
     <div className="system-page portal-recommendations-page">
       <div className="page-head">
@@ -428,7 +453,7 @@ export function PortalRecommendationsPage({
               disabled={restoring || groupSaving}
               onClick={() => void handleRestoreDefaults()}
             >
-              {restoring ? t("restoring") : t("restore")}
+              <Icon name="refresh" size={15} />{restoring ? t("restoring") : t("restore")}
             </Button>
             <Button
               className="btn primary"
@@ -453,7 +478,15 @@ export function PortalRecommendationsPage({
           {t(error)}
         </div>
       ) : null}
-      {groupError && <div className="rag-config-error" role="alert">{t(groupError)}</div>}
+      {groupError && (
+        <div className="rag-config-error admin-retry-groups" role="alert">
+          {t(groupError)}
+          {unconfirmed && <Button type="button" variant="secondary" size="sm"
+            onClick={() => { setGroupLoading(true); setGroupAttempt(value => value + 1); }}>
+            <Icon name="refresh" size={14} />{t("retryGroups")}
+          </Button>}
+        </div>
+      )}
       {notice ? (
         <div className="rag-config-message" role="status">
           {"name" in notice ? t(notice.key, { name: notice.name }) : t(notice.key)}
@@ -471,7 +504,7 @@ export function PortalRecommendationsPage({
           <div className="system-category-list">
             {filterGroup("all")}
             {groups.map((group, index) => (
-              <div key={group.itemType} className="recommendation-group-setting" data-group={group.itemType}
+              <div key={group.itemType} className="recommendation-group-setting" data-group={group.itemType} data-dragging={draggedGroup === group.itemType}
                 onDragOver={(event) => {
                   if (!draggedGroup || groupControlsDisabled) return;
                   event.preventDefault();
@@ -484,7 +517,7 @@ export function PortalRecommendationsPage({
                   setDraggedGroup(null);
                 }}>
                 {filterGroup(group.itemType)}
-                <div className="recommendation-group-controls">
+                {groupSettings && <div className="recommendation-group-controls">
                   {canEdit && (
                     <>
                       <span className="recommendation-drag-handle" draggable={!groupControlsDisabled}
@@ -513,7 +546,7 @@ export function PortalRecommendationsPage({
                       onCheckedChange={(visible) => void saveGroups(groups.map((entry) =>
                         entry.itemType === group.itemType ? { ...entry, visible } : entry))} />
                   </span>
-                </div>
+                </div>}
               </div>
             ))}
           </div>
@@ -547,7 +580,7 @@ export function PortalRecommendationsPage({
                       <th style={{ width: 120 }}>{t("range")}</th>
                       <th style={{ width: 96 }}>{t("status")}</th>
                       <th style={{ width: 164 }}>{t("time")}</th>
-                      <th style={{ width: 180, textAlign: "right" }}>{t("actions")}</th>
+                      {canEdit && <th style={{ width: 180, textAlign: "right" }}>{t("actions")}</th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -558,12 +591,17 @@ export function PortalRecommendationsPage({
                             {item.sortOrder}
                           </td>
                           <td data-label={t("type")}>
-                            <span>
-                              {t(item.itemType)}
+                            <span className="admin-recommendation-kind" data-group={item.itemType}>
+                              {groupIcon(item.itemType)}{t(item.itemType)}
                             </span>
                           </td>
                           <td data-label={t("content")}>
-                            <Highlight text={item.keyword} q={query} />
+                            {canEdit ? (
+                              <Button type="button" variant="tertiary" className="admin-recommendation-edit"
+                                onClick={() => openEdit(item)}>
+                                <Highlight text={item.keyword} q={query} />
+                              </Button>
+                            ) : <Highlight text={item.keyword} q={query} />}
                           </td>
                           <td data-label={t("range")}>
                             <span>{item.itemType === "hot_keyword" ? categoryOptions.find(option => option.value === item.category)?.label ?? item.category : "—"}</span>
@@ -574,12 +612,8 @@ export function PortalRecommendationsPage({
                           <td data-label={t("time")} className="mono">
                             {formatDateTime(item.updatedAt || item.createdAt)}
                           </td>
-                          <td
-                            data-label=""
-                            className="mobile-card-actions"
-                            style={{ textAlign: "right" }}
-                          >
-                            {canEdit ? (
+                          {canEdit && (
+                            <td data-label="" className="mobile-card-actions" style={{ textAlign: "right" }}>
                               <RowActions
                                 onEdit={() => openEdit(item)}
                                 toggle={{
@@ -592,8 +626,8 @@ export function PortalRecommendationsPage({
                                     ),
                                 }}
                               />
-                            ) : null}
-                          </td>
+                            </td>
+                          )}
                         </tr>
                       );
                     })}

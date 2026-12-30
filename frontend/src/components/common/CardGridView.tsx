@@ -14,6 +14,7 @@
 
 import type { KeyboardEvent, Key, ReactNode } from "react";
 
+import type { SupportedIconName } from "../iconRegistry.ts";
 import { Icon } from "../ui.tsx";
 
 /**
@@ -22,6 +23,8 @@ import { Icon } from "../ui.tsx";
  */
 export interface CardGridViewProps<T> {
   items: readonly T[];
+  icon?: SupportedIconName;
+  titleButton?: boolean;
   getKey: (item: T) => Key;
   getAccessibleLabel?: ((item: T) => string) | undefined;
   onItemClick: (item: T) => void;
@@ -36,6 +39,8 @@ export interface CardGridViewProps<T> {
 
 export function CardGridView<T>({
   items,
+  icon,
+  titleButton,
   getKey,
   getAccessibleLabel,
   onItemClick,
@@ -66,11 +71,14 @@ export function CardGridView<T>({
           } : undefined}
         >
           <div className="tcard-top">
+            {icon && <span aria-hidden="true" className="catalog-kind" data-kind={icon}><Icon name={icon} size={18} /></span>}
             <div className="tcard-badges">{renderBadges(item)}</div>
             <Icon name="arrow" size={15} color="var(--ink-3)" />
           </div>
           <div>
-            <div className="tcard-cn">{renderTitle(item)}</div>
+            <div className="tcard-cn">
+              {titleButton ? <button type="button" className="catalog-open">{renderTitle(item)}</button> : renderTitle(item)}
+            </div>
             <div className="tcard-name" style={{ marginTop: 4 }}>{renderSubtitle(item)}</div>
           </div>
           <div className="tcard-desc">{renderDesc(item)}</div>

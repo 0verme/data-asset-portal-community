@@ -79,7 +79,8 @@ def migrate(*, apply=False, verify=False):
     from backend.app.db.facade import database_transaction
     from backend.app.services.ai_llm_daily_quota import daily_llm_quota_service as quota
     from backend.app.services.system_management_service import system_management_service as system
-    from backend.app.settings import get_ai_llm_api_key, get_ai_llm_max_concurrency
+    from backend.app.services.ai_credentials import lookup
+    from backend.app.settings import get_ai_llm_max_concurrency
 
     with database_transaction() as transaction:
         if apply:
@@ -87,8 +88,13 @@ def migrate(*, apply=False, verify=False):
         source, stored = quota.read_stored_llm_config()
         quota.snapshot(transaction=transaction)
         patch, desired = migration_patch(stored)
-        if desired.enabled and (not get_ai_llm_api_key() or get_ai_llm_max_concurrency() is None):
-            raise MigrationError("enabled AI requires a valid deployment key and model concurrency")
+        if patch and desired.enabled:
+            # Only non-sensitive preferences migrate. Preserve them without
+            # dispatch until an administrator binds a credential on the page.
+            if not lookup("llm", desired.base_url):
+                patch["enabled"] = False
+            elif get_ai_llm_max_concurrency() is None:
+                raise MigrationError("enabled AI requires a valid model concurrency")
         if verify and patch:
             raise MigrationError("migration still required; rerun with --apply before removing legacy inputs")
         if not apply or not patch:

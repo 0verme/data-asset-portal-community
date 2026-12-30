@@ -22,7 +22,7 @@ function renderPushJobCell(
     case "job":
       return (
         <div className="job-row-name">
-          <span className="jn"><Highlight text={values.job.name} q={query} /></span>
+          <Button type="button" variant="tertiary" className="jn push-open"><Highlight text={values.job.name} q={query} /></Button>
           <span className="jf">
             <Highlight text={values.job.sourceFileName} q={query} />
             {isRenameJob(job) ? ` → ${values.job.targetFileName}` : ""}
@@ -89,7 +89,7 @@ export function PushJobList({
   const searchLabel = t("job.search");
 
   return (
-    <div>
+    <div className="push-jobs">
       <div className="crumb">
         <button type="button" className="crumb-link" onClick={onBack}>{t("system.list")}</button>
         <span className="sep"><Icon name="chevron" size={13} /></span>
@@ -103,6 +103,7 @@ export function PushJobList({
             <div>
               <div className="dh-title">
                 <span className="push-title">{system.name}</span>
+                {system.importanceLevel === "important" ? <span className="tag tag-danger">{t("system.important")}</span> : null}
                 <StatusBadge status={system.status} />
               </div>
               <div className="dh-desc" style={{ marginTop: 8 }}>{system.desc}</div>
@@ -116,7 +117,10 @@ export function PushJobList({
           <MetaItem label={t("system.protocol")} value={<ProtocolTag protocol={system.protocol} />} />
           {getSystemText(system, "downstreamContact") ? <MetaItem label={t("system.downstreamContact")} value={getSystemText(system, "downstreamContact")} /> : null}
           {getSystemText(system, "dataDeveloperContact") ? <MetaItem label={t("system.dataDeveloperContact")} value={getSystemText(system, "dataDeveloperContact")} /> : null}
-          <MetaItem label={t("system.businessDept")} value={system.dept} />
+          <MetaItem label={t("system.businessDept")} value={system.dept || "—"} />
+          {system.importanceLevel === "important" ? (
+            <MetaItem label={t("system.deadline")} value={system.latestOutputTime || t("system.unconfigured")} />
+          ) : null}
         </div>
       </div>
 

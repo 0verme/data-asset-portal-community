@@ -162,7 +162,9 @@ export function AppearanceSettings() {
 
   return (
     <>
-      <Tooltip side="bottom" content={t("title")} trigger={
+      {/* The header stays put while its drawer opens. Observing the trigger during
+          the focus hand-off can feed a WebKit resize loop. */}
+      <Tooltip side="bottom" disableAnchorTracking content={t("title")} trigger={
         <IconButton
           type="button"
           size="sm"

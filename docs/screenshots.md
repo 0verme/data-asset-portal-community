@@ -24,7 +24,7 @@
 python -m scripts.retail_eval.capture_metric_development --database .demo/community-demo/community.sqlite
 ```
 
-用[开发指南](../DEVELOPMENT.md#前端联调后端接口remote)启动 Remote 前端和该库的后端，为后端注入本地测试用的 `AI_LLM_API_KEY`。以 Demo 管理员在 AI 管理保存工具打印的 Base URL、模型名 `dap-gallery-fixture`，启用问答和指标研发，并使用 Local 检索。以访客打开首页的「自定义研发目标」，输入工具打印的问题并点击「问 AI」。结果应显示 `MIV6279`、`a/b` 与 `a/c` 两个方案，以及日口径和分母为零的要求。
+用[开发指南](../DEVELOPMENT.md#前端联调后端接口remote)启动 Remote 前端和该库的后端，以 Demo 管理员在 AI 管理录入仅供本地测试的合成密钥，保存工具打印的 Base URL、模型名 `dap-gallery-fixture`，启用问答和指标研发，并使用 Local 检索。以访客打开首页的「自定义研发目标」，输入工具打印的问题并点击「问 AI」。结果应显示 `MIV6279`、`a/b` 与 `a/c` 两个方案，以及日口径和分母为零的要求。
 
 ## 资产门户总览
 

@@ -16,6 +16,7 @@ const settings = z.object({
   topK: z.number().int().min(1).max(20),
   timeoutMs: z.number().int().min(250).max(10000),
   tokenConfigured: z.boolean(),
+  credentialEditable: z.boolean().optional(),
 });
 export type RagSearchConfig = z.infer<typeof settings>;
 
@@ -82,7 +83,7 @@ export async function getRagSearchConfig(): Promise<RagSearchConfig> {
 }
 
 export async function updateRagSearchConfig(
-  config: RagSearchConfig & { retrievalMode: "local" | "external" },
+  config: (RagSearchConfig & { retrievalMode: "local" | "external"; credential?: string | null }) | { enabled: boolean },
 ): Promise<RagSearchConfig> {
   if (!supportsRagSearchConfig()) {
     throw new Error("模拟模式不支持持久化 RAG 配置。");
@@ -90,14 +91,16 @@ export async function updateRagSearchConfig(
   return readSettings(
     await requestRemote("/system/rag-search-config", {
       method: "PUT",
-      body: {
+      suppressTimeoutPayloadLogging: true, redirect: "error",
+      body: "retrievalMode" in config ? {
         retrievalMode: config.retrievalMode,
-        enabled: config.enabled,
-        ...(config.serviceUrl ? { serviceUrl: config.serviceUrl } : {}),
+        ...(config.credentialEditable ? {} : { enabled: config.enabled }),
+        ...(config.serviceUrl || config.credentialEditable ? { serviceUrl: config.serviceUrl } : {}),
+        ...(config.credential !== undefined ? { credential: config.credential } : {}),
         strategy: config.strategy,
         topK: config.topK,
         timeoutMs: config.timeoutMs,
-      },
+      } : { enabled: config.enabled },
     }),
   );
 }

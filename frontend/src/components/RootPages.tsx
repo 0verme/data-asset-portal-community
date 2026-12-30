@@ -1,3 +1,4 @@
+import "./standardsWorkspace.css";
 // Copyright 2025 Jearhe
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
@@ -16,6 +17,7 @@ import React from "react";
 import { useTranslation } from "react-i18next";
 
 import { lookupRoots, type RootCategoryItem, type SanitizedWordRoot } from "../api/root.ts";
+import { downloadCsvRows } from "../utils/csv.ts";
 import { useRootImportLookup } from "../hooks/useRootImportLookup.ts";
 import { rootErrorMessage } from "../utils/rootErrors.ts";
 import { isValidRootAbbr } from "../utils/rootValidation.ts";
@@ -123,6 +125,7 @@ export function RootLibrary({
           {t("library.categoryCounts", { count: categories.length })}
           <Icon name="chevron" size={14} />
         </Button>
+        {countsOpen && <span className="std-root-hint">{t("workspace.categoryHint")}</span>}
         <div id="root-category-counts" className="stat-row" hidden={!countsOpen}>
           <div className="stat-card">
             <div className="sv">{globalTotal}</div>
@@ -159,6 +162,8 @@ export function RootLibrary({
               <button type="button" aria-label={t("library.clearQuery", { query })} onClick={onClearQuery}><Icon name="close" size={12} /></button>
             </span>
           ) : null}
+          {activeCategory && query && <Button type="button" variant="tertiary" size="sm"
+            onClick={() => { onSetCategory(null); onClearQuery(); }}>{t("workspace.clearRoots")}</Button>}
         </div>
       ) : null}
 
@@ -171,6 +176,10 @@ export function RootLibrary({
         />
       ) : (
         <div className="tbl-wrap root-tbl">
+          <div className="std-root-list-head">
+            <strong>{t("library.table")}</strong>
+            <span>{t("workspace.rootRange", { visible: roots.length, matched: total })}</span>
+          </div>
           <WideTableScroll ariaLabel={t("library.table")} className="root-wide-scroll">
             <table className="dt mobile-card-table root-wide-table">
             <thead>
@@ -190,7 +199,15 @@ export function RootLibrary({
                   <td data-label=""><span className="root-abbr"><Highlight text={item.abbr} q={query} /></span></td>
                   <td data-label={t("fields.en")}><RootEnglishName item={item} query={query} /></td>
                   <td data-label={t("fields.cn")}><Highlight text={item.cn} q={query} /></td>
-                  <td data-label={t("fields.cat")}><CatBadge cat={item.cat} /></td>
+                  <td data-label={t("fields.cat")}>
+                    {item.cat && categories.some(cat => cat.name === item.cat) ? (
+                      <Button size="sm" variant="tertiary" className="std-root-facet" type="button" aria-label={t("workspace.category", { name: item.cat })}
+                        aria-pressed={activeCategory === item.cat} onClick={event => {
+                          event.stopPropagation();
+                          onSetCategory(activeCategory === item.cat ? null : item.cat);
+                        }}>{item.cat}</Button>
+                    ) : <CatBadge cat={item.cat} />}
+                  </td>
                   <td data-label={t("fields.desc")}>{item.desc || <span style={{ color: "var(--ink-3)" }}>{t("fields.unfilled")}</span>}</td>
                   <td data-label={t("fields.example")} className="mono">{item.example || <span style={{ color: "var(--ink-3)" }}>{t("fields.unfilled")}</span>}</td>
                   <td data-label="" className="mobile-card-actions" style={{ textAlign: "right" }} onClick={(event) => event.stopPropagation()}>
@@ -262,6 +279,9 @@ export function RootDetail({ item, canEdit, onBack, onEdit }: RootDetailProps) {
           <div className="indicator-detail-item full"><div className="indicator-detail-label">{t("fields.example")}</div><div className="indicator-detail-value mono">{item.example || <span style={{ color: "var(--ink-3)" }}>{t("fields.unfilled")}</span>}</div></div>
         </div>
         {englishNameIsUnconfirmed ? <p className="page-sub">{t("detail.verifyName")}</p> : null}
+        <a className="std-catalog-search" href={`/?q=${encodeURIComponent(item.abbr)}&scope=asset`}>
+          <Icon name="search" size={14} />{t("importTools.find")}
+        </a>
         {!canEdit ? <p className="page-sub">{t("detail.readOnly")}</p> : null}
       </div>
       {canEdit ? (
@@ -530,9 +550,11 @@ export function RootImport({ categories, onBack, onCommit }: RootImportProps) {
   const [text, setText] = React.useState("");
   const { t } = useTranslation("dictionary");
   const [showPreview, setShowPreview] = React.useState(false);
+  const [filter, setFilter] = React.useState<ImportAction | "all">("all");
   const fileRef = React.useRef<HTMLInputElement | null>(null);
   const fileRead = React.useRef<FileReader | null>(null);
   const [fileFailed, setFileFailed] = React.useState(false);
+  const [wrongType, setWrongType] = React.useState(false);
   React.useEffect(() => () => fileRead.current?.abort(), []);
   const parsed = React.useMemo(() => {
     const result = parseRootImport(text, t);
@@ -582,6 +604,45 @@ export function RootImport({ categories, onBack, onCommit }: RootImportProps) {
     return acc;
   }, { error: 0, new: 0, same: 0, update: 0 });
 
+  function selectFile(file: File) {
+    if (submitting) return;
+    setFilter("all");
+    if (!/\.(csv|tsv|txt)$/i.test(file.name)) {
+      fileRead.current?.abort();
+      fileRead.current = null;
+      setWrongType(true);
+      setFileFailed(true);
+      setShowPreview(false);
+      return;
+    }
+    setWrongType(false);
+    fileRead.current?.abort();
+    const reader = new FileReader();
+    fileRead.current = reader;
+    setShowPreview(false);
+    setFileFailed(false);
+    reader.onerror = () => {
+      if (fileRead.current !== reader) return;
+      fileRead.current = null;
+      setFileFailed(true);
+    };
+    reader.onload = () => {
+      if (fileRead.current !== reader) return;
+      fileRead.current = null;
+      const value = String(reader.result || "");
+      setText(value);
+      setShowPreview(true);
+    };
+    reader.readAsText(file, "utf-8");
+  }
+
+  const renderImportValue = (item: ImportPreviewItem, field: "en" | "cn" | "cat" | "desc" | "example") => {
+    const value = item.row[field] || "-";
+    if (!item.changed?.includes(field)) return value;
+    const before = existingMap?.get(item.row.abbr)?.[field] || t("importTools.noValue");
+    return <div className="std-import-diff"><strong>{value}</strong><small>{t("importTools.changed", { before })}</small></div>;
+  };
+
   const commit = async () => {
     if (!preview || preview.error || submitting) return;
     const items = preview.items
@@ -618,15 +679,34 @@ export function RootImport({ categories, onBack, onCommit }: RootImportProps) {
           <div className="editor-sub">{t("import.description")}</div>
         </div>
         <div className="editor-actions">
+          <Button className="btn" variant="secondary" type="button"
+            onClick={() => downloadCsvRows("word-roots.csv", [["abbr", "en", "cn", "cat", "desc", "example"]])}>
+            <Icon name="download" size={14} />{t("importTools.template")}
+          </Button>
           <Button className="btn" variant="secondary" type="button" onClick={onBack}><Icon name="close" size={14} />{t("import.back")}</Button>
         </div>
       </div>
 
       <div className="import-zone">
-        <div className="drop-area" onClick={() => fileRef.current?.click()}>
+        <div className="drop-area" role="button" tabIndex={submitting ? -1 : 0}
+          aria-label={t("import.chooseFile")} aria-disabled={submitting}
+          onClick={() => fileRef.current?.click()}
+          onKeyDown={event => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              fileRef.current?.click();
+            }
+          }}
+          onDragOver={event => event.preventDefault()}
+          onDrop={event => {
+            event.preventDefault();
+            const file = event.dataTransfer.files[0];
+            if (file) selectFile(file);
+          }}>
           <div className="di"><Icon name="file" size={26} /></div>
           <h4>{t("import.chooseFile")}</h4>
           <p>{t("import.columnOrder")}</p>
+          <p>{t("importTools.drop")}</p>
           <input
             ref={fileRef}
             type="file"
@@ -637,24 +717,7 @@ export function RootImport({ categories, onBack, onCommit }: RootImportProps) {
               const file = event.target.files?.[0];
               if (!file) return;
               event.target.value = "";
-              fileRead.current?.abort();
-              const reader = new FileReader();
-              fileRead.current = reader;
-              setShowPreview(false);
-              setFileFailed(false);
-              reader.onerror = () => {
-                if (fileRead.current !== reader) return;
-                fileRead.current = null;
-                setFileFailed(true);
-              };
-              reader.onload = () => {
-                if (fileRead.current !== reader) return;
-                fileRead.current = null;
-                const value = String(reader.result || "");
-                setText(value);
-                setShowPreview(true);
-              };
-              reader.readAsText(file, "utf-8");
+              selectFile(file);
             }}
           />
         </div>
@@ -668,6 +731,7 @@ export function RootImport({ categories, onBack, onCommit }: RootImportProps) {
             fileRead.current?.abort();
             fileRead.current = null;
             setFileFailed(false);
+            setFilter("all");
             const value = event.target.value;
             setText(value);
             setShowPreview(Boolean(value.trim()));
@@ -678,7 +742,7 @@ export function RootImport({ categories, onBack, onCommit }: RootImportProps) {
 
       {fileFailed && (
         <div>
-          <ActionErrorBanner title={t("import.previewFailure")} message={t("import.fileFailed")} />
+          <ActionErrorBanner title={t("import.previewFailure")} message={t(wrongType ? "importTools.fileType" : "import.fileFailed")} />
           {text.trim() && (
             <Button className="btn" variant="secondary" type="button" onClick={() => {
               setFileFailed(false);
@@ -702,12 +766,21 @@ export function RootImport({ categories, onBack, onCommit }: RootImportProps) {
           <ActionErrorBanner title={t("import.previewFailure")} message={preview.error} />
         ) : (
           <>
-            <div className="imp-summary">
-              <span className="imp-chip new">{t("import.summary.new", { total: summary.new })}</span>
-              <span className="imp-chip upd">{t("import.summary.update", { total: summary.update })}</span>
-              <span className="imp-chip same">{t("import.summary.same", { total: summary.same })}</span>
-              <span className="imp-chip err">{t("import.summary.error", { total: summary.error })}</span>
+            <div className="imp-summary std-import-summary" role="group" aria-label={t("importTools.filter")}>
+              <Button size="sm" type="button" aria-pressed={filter === "all"} onClick={() => setFilter("all")}>
+                {t("importTools.all", { total: preview.items.length })}
+              </Button>
+              {(["new", "update", "same", "error"] as const).map(action => (
+                <Button key={action} size="sm" type="button" variant="tertiary" disabled={!summary[action]}
+                  className={`imp-chip ${action === "error" ? "err" : action === "update" ? "upd" : action}`}
+                  aria-pressed={filter === action} onClick={() => setFilter(filter === action ? "all" : action)}>
+                  {t(`import.summary.${action}`, { total: summary[action] })}
+                </Button>
+              ))}
             </div>
+            {filter !== "all" && <p className="page-sub" role="status">
+              {t("importTools.scope", { total: summary.new + summary.update })}
+            </p>}
 
             <div className="panel">
               <div style={{ overflowX: "auto" }}>
@@ -725,16 +798,16 @@ export function RootImport({ categories, onBack, onCommit }: RootImportProps) {
                     </tr>
                   </thead>
                   <tbody>
-                    {preview.items.map((item) => (
+                    {preview.items.filter(item => filter === "all" || item.action === filter).map((item) => (
                       <tr key={`${item.row.abbr}_${item.row._line}`}>
                         <td className="c-idx">{item.row._line}</td>
                         <td>{t(`import.actions.${item.action}`)}</td>
                         <td className="c-name">{item.row.abbr || "-"}</td>
-                        <td>{item.row.en || "-"}</td>
-                        <td>{item.row.cn || "-"}</td>
-                        <td>{item.row.cat || "-"}</td>
-                        <td>{item.message || item.row.desc || "-"}</td>
-                        <td>{item.row.example || "-"}</td>
+                        <td>{renderImportValue(item, "en")}</td>
+                        <td>{renderImportValue(item, "cn")}</td>
+                        <td>{renderImportValue(item, "cat")}</td>
+                        <td>{item.message || renderImportValue(item, "desc")}</td>
+                        <td>{renderImportValue(item, "example")}</td>
                       </tr>
                     ))}
                   </tbody>

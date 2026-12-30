@@ -43,3 +43,10 @@
 .lineage-catalog li > span {
   flex-basis: 100%;
 }
+
+.lineage-catalog-field {
+  color: var(--accent);
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+.lineage-catalog-field:hover { text-decoration-style: solid; }

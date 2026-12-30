@@ -190,7 +190,7 @@ index or let the browser access the LLM endpoint.
 | DB `indicatorDevelopmentEnabled` | `false` | Saved child switch. Requires the Ask AI switch and the existing indicator authorization. |
 | DB `baseUrl` | required when enabled | OpenAI-compatible API base URL. HTTPS is required except HTTP loopback; URL credentials, query strings and fragments are rejected. |
 | DB `model` | required when enabled | Server-side provider model identifier. |
-| `AI_LLM_API_KEY` | required when enabled | Provider secret, injected from deployment Secret storage only; never stored in DAP parameter rows or returned to the browser. |
+| 模型 API Key | 启用前须填写 | 在 AI 管理录入，后端按服务地址加密存储，管理接口仅返回配置状态。 |
 | DB `timeoutMs` | `30000` (250–60000) | Absolute Provider request/response deadline, including streaming-body delivery (not only per-read inactivity). |
 | DB `maxTokens` | `3072` (64–4096) | Output token ceiling; raised to reduce truncated structured answers. |
 | `AI_LLM_MAX_CONCURRENCY` | `2` (1–16) | Non-blocking Provider concurrency bound. |
@@ -205,7 +205,7 @@ Use **System management → AI management** to save both switches and the non-se
 
 ### AI Ask retrieval modes
 
-在「系统管理 → AI 管理」配置 RAG。该配置与问答总开关、模型 Secret 分别保存。新库的 RAG 外部服务开关为关闭，未显式保存模式的旧配置按开关映射到 Local（关）或 External（开）。
+在「系统管理 → AI 管理」配置 RAG。该配置与问答总开关、模型凭据分别保存。新库的 RAG 外部服务开关为关闭，未显式保存模式的旧配置按开关映射到 Local（关）或 External（开）。
 
 | 模式 | 问答检索 |
 | --- | --- |
@@ -224,11 +224,11 @@ Use **System management → AI management** to save both switches and the non-se
 
 普通门户的关键词检索和可选的相关推荐独立运行。选择 Local 不会关闭已经启用的外部推荐。
 
-- 管理员可保存 Local，或准备好授权服务、URL 和后端 Secret 后显式保存 External。旧客户端仅修改条数等其他字段时保留原模式。拒绝新写入 `hybrid` 或显式 `null`。
+- 管理员可保存 Local，或准备好授权服务、URL 和页面 Token 后显式保存 External。旧客户端仅修改条数等其他字段时保留原模式。拒绝新写入 `hybrid` 或显式 `null`。
 - 从旧值迁移到任一模式时，后端在原配置 JSON 内写入 `requireIndexProof: true`。此后切到 External 必须验证运行索引及代次。管理更新不能取消这项约束。来源错误、过期或证明缺失时不发送搜索请求，也不回退到 Local。现有普通 External 未启用该约束时沿用原有准入条件。
 - 这项设置不授予指标、目录或其他用途的访问权限。完整备份、验证、混合版本和回退步骤见[运行索引核验](../DEPLOYMENT.md#external-运行索引核验与旧配置迁移)。
 
-启用 External 的外部服务需要服务根 URL 和后端部署 Secret `RAG_SEARCH_SERVICE_TOKEN`。同机可用回环 HTTP，跨主机使用 HTTPS。根 URL 不带路径、凭据、查询串或片段。配置表与浏览器均不存储该 Token。兼容字段 `strategy` 不选择远端执行策略。普通关键词搜索独立于 RAG 推荐及 AI 问答。[HTTP 契约](api-contract.md#统一搜索)
+启用 External 前在 AI 管理填写服务根 URL 和认证 Token。同机可用回环 HTTP，跨主机使用 HTTPS。根 URL 不带路径、凭据、查询串或片段。Token 经后端加密保存在独立凭据表，浏览器不持久化该值。兼容字段 `strategy` 不选择远端执行策略。普通关键词搜索独立于 RAG 推荐及 AI 问答。[HTTP 契约](api-contract.md#统一搜索)
 
 ### 受信指标检索
 
@@ -248,6 +248,15 @@ Use **System management → AI management** to save both switches and the non-se
 
 状态读取只核验本地准入。服务是否可达、索引是否仍有效、是否有候选依赖实际检索。撤下审批、减少用途、改变已批准地址、策略失效或代次冲突后先停用该代，重新签发及发布，以原子替换方式更新获批文件。没有可用的持久撤销记录时保持停用。部署、迁移和退回见[部署手册](../DEPLOYMENT.md#启用受信指标候选)。
 
+### 模型与检索凭据
+
+凭据只通过「系统管理 → AI 管理」设置。管理员可先保存合法参数，再录入密钥。密钥用密码框输入，保存后只能更换或移除。测试使用未保存的输入，未填写凭据时仅可复用已绑定同一地址的密钥。服务开关单独生效。凭据变更不要求重启，也不会退出登录。已发出的请求可按原设置完成。
+
+- 模型测试用固定短消息请求 `/chat/completions`，不发送目录内容。发出后消耗一次站内额度并可能产生供应商费用。获取模型调用 `/models`，不支持该接口时可手动填写模型名。
+- RAG 测试检查 `/healthz` 和 `/readyz`。结果只说明健康与就绪，不能代替授权、索引或召回检查。获取模型和 RAG 测试不扣问答额度。
+- 使用迁移 [0033](../backend/schema/README.md#ai-服务凭据)。服务端以既有强随机 `APP_SECRET_KEY` 为根，用 HKDF-SHA256 加独立随机盐，按用途派生 AES-256-GCM 密钥。每次保存使用新随机数，绑定服务类别和地址。根密钥不入库。所有 API 与 worker 须使用一致、持久的根密钥。切勿把演示账号和真实密钥放在公开实例中。
+- 备份数据库时另行保护根密钥。轮换根密钥会使原有会话和密文失效，先停用相关服务，准备好供应商凭据，轮换后重新登录、录入和测试。仅更换供应商凭据不改变根密钥。换地址后需要重新录入凭据。
+
 ### Effective model settings and emergency stop
 
 The protected management endpoint returns the saved switches, a configuration source
@@ -258,7 +267,7 @@ fields. A saved indicator switch (`stored`) has priority over the default.
 Empty text, JSON null, arrays, empty objects, malformed JSON, invalid field
 types and unreadable storage deny model calls. The admin endpoint reports a
 safe error for damaged or unreadable storage. A missing key or invalid shared
-concurrency also denies calls. Model secrets remain exclusively in backend Secret storage.
+concurrency also denies calls. Saved credentials are encrypted in `p_ai_credential` and bound to the exact service address.
 
 To stop model calls on every replica, apply `AI_LLM_FORCE_DISABLED=true` to all
 API and worker process environments and replace or drain processes still running the
@@ -316,8 +325,10 @@ CLI. Their production runtime consumers have been retired.
    the migration. Resolve the issue and repeat the preview. An explicit
    saved `false` and the daily limit and usage are preserved.
 3. Remove the seven old assignments from the process environment, dotenv
-   layers and launchers. Keep `AI_LLM_API_KEY`, `AI_LLM_FORCE_DISABLED`
-   and the runtime capacity values as required. Start the candidate release
+   layers and launchers. Remove `AI_LLM_API_KEY` and `RAG_SEARCH_SERVICE_TOKEN`
+   as well. They are not read or imported. Enter credentials in AI management.
+   A migrated configuration without a saved key stays off. Keep the emergency
+   stop and runtime capacity controls as required. Start the candidate release
    and verify the expected settings and availability through AI management
    and `GET /api/ai/status`. Release the emergency override after acceptance.
 4. **New deployment.** Apply schema migrations and keep the default AI

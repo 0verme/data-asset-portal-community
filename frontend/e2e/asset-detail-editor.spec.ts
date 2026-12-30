@@ -161,6 +161,64 @@ test("guest and read-only users can inspect fields and DDL but cannot edit asset
   await tabs.screenshot({ path: testInfo.outputPath("asset-detail-tabs-390.png") });
 });
 
+test("field filters, inspection and copied links use the current table and field", async ({ page }, info) => {
+  test.skip(process.env["VITE_API_MODE"] === "remote", "Uses the Mock warehouse dictionary.");
+  await installClipboardSpy(page);
+  await openAssetDetail(page, "guest");
+  const rows = page.locator("table.fields tbody tr");
+  const query = page.getByRole("textbox", { name: "在当前表内筛选字段" });
+  const getClipboard = () => page.evaluate(() => sessionStorage.getItem("dap-test-copied-text"));
+
+  await query.fill("mini_app");
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText("source_channel");
+  await query.fill("numeric");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first().locator(".c-type mark")).toHaveText(/numeric/i);
+  const decimal = await rows.first().locator(".c-type").innerText();
+  await query.clear();
+  await chooseOption(page, page.getByRole("combobox", { name: "按数据类型筛选" }), decimal);
+  await expect(rows).toHaveCount(2);
+  await page.getByRole("button", { name: /主键字段/ }).click();
+  await expect(page.locator(".asset-field-empty-row")).toBeVisible();
+  await page.locator(".field-toolbar").getByRole("button", { name: "清除筛选" }).click();
+  await expect(rows).toHaveCount(11);
+
+  await page.getByRole("button", { name: /主键字段/ }).click();
+  await expect(rows).toHaveCount(1);
+  const showField = page.getByRole("button", { name: "查看字段详情 order_item_id" });
+  await showField.focus();
+  await page.keyboard.press("Enter");
+  const details = page.getByRole("dialog", { name: "字段详情" });
+  await expect(details).toContainText("订单商品标识");
+  await expect(details).toContainText("主键");
+  await page.screenshot({ path: info.outputPath("warehouse-field-inspector.png") });
+  await details.getByRole("button", { name: "复制字段名" }).click();
+  await expect.poll(getClipboard).toBe("order_item_id");
+  await details.getByRole("button", { name: "复制字段链接" }).click();
+  await expect.poll(getClipboard).toMatch(/\/data-warehouse\/dwm_trade_order_item_di\?assetId=\d+&fieldId=\d+$/);
+  await page.keyboard.press("Escape");
+  await expect(details).not.toBeVisible();
+  await expect(showField).toBeFocused();
+  await page.goto((await getClipboard())!);
+  await expect(page.locator("tr[aria-current=true]")).toBeFocused();
+  await expect(page.locator("tr[aria-current=true]")).toContainText("order_item_id");
+});
+
+test("a rejected clipboard request does not report success", async ({ page }) => {
+  test.skip(process.env["VITE_API_MODE"] === "remote", "Uses Mock warehouse detail.");
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: async () => { throw new Error("Clipboard unavailable"); } },
+    });
+  });
+  await openAssetDetail(page, "guest");
+  await page.getByRole("button", { name: "复制表名" }).click();
+  await expect(page.getByRole("region", { name: "Notifications" })).toContainText("复制失败，请选择文本后手动复制。");
+  await expect(page.getByRole("button", { name: "已复制" })).toHaveCount(0);
+});
+
 test("asset detail tabs preserve URL state across reload and browser history", async ({ page }) => {
   await setMockAuth(page, "guest");
   await page.goto(`${ASSET_PATH}?layout=list`);

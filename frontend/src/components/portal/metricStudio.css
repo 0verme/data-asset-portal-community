@@ -1,0 +1,152 @@
+/* The studio is a different presentation of the portal's existing search
+   and development actions. Keep the shared form and result states intact. */
+.search-portal.sp-portal.ms-workspace {
+  --ms-radius: 15px;
+  --ms-gap: clamp(14px, 1.4vw, 24px);
+  --ms-pad: clamp(16px, 1.65vw, 28px);
+  max-width: 1620px;
+  margin-inline: auto;
+  padding-block: var(--ms-pad);
+  gap: 0;
+  align-items: stretch;
+  font-size: 14px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+
+  &::before { display: none; }
+  h1, h2, h3, p { margin: 0; }
+  :is(.ms-header, .ms-actions, .ms-goal-header, .ms-guide-head) {
+    min-width: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+  }
+  .ms-header { gap: 13px; margin-bottom: var(--ms-gap); }
+  .ms-header > div:first-of-type { flex: 1 1 20rem; }
+  .ms-header h1 { font-size: 24px; letter-spacing: .015em; font-weight: 650; line-height: 1.4; }
+  .ms-header p, .ms-guide p, .ms-stages p, .ms-unavailable p, .ms-keyboard {
+    color: var(--ink-2);
+    font-size: 13px;
+    margin-top: 4px;
+  }
+  .ms-symbol {
+    width: 46px; height: 46px; display: inline-grid; place-items: center;
+    flex: none; border-radius: 13px; color: var(--accent); background: var(--accent-soft);
+  }
+  .ms-header button, .ms-fields button { min-height: 38px; height: auto; font-size: 13px; border-radius: 10px; gap: 7px; }
+  .ms-header button { color: var(--accent); }
+  .ms-goal-header { justify-content: space-between; margin-bottom: 10px; }
+  .ms-goal-header label, .ms-guide h2, .ms-stages h3 { font-size: 15px; font-weight: 650; }
+  .ms-goal-header span { color: var(--ink-2); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .ms-goal-header [data-overflow=true], .ms-guide [role=status] { color: var(--danger); }
+  :where(.sp-search-wrap, .ms-unavailable, .ms-guide, .ms-stages li) {
+    background: var(--surface); border: 1px solid var(--line);
+    box-shadow: var(--sp-shadow); border-radius: var(--ms-radius); padding: var(--ms-pad);
+  }
+  .sp-search-wrap {
+    width: 100%; max-width: none; margin: 0;
+    padding-bottom: 12px;
+    background: linear-gradient(120deg, color-mix(in srgb, var(--accent) 6%, var(--surface)), var(--surface) 75%);
+    border-end-start-radius: 0; border-end-end-radius: 0; border-bottom: none; box-shadow: none;
+  }
+  .sp-searchbox { box-shadow: none; border-radius: 13px; }
+  .sp-searchbox input { font-size: 15px; }
+  .sp-search-actions > button { border-radius: 9px; font-size: 14px; padding-inline: 16px; }
+  .sp-search-actions .sp-search-btn { background: var(--surface-2); box-shadow: none; color: var(--ink-2); }
+  .sp-search-actions .sp-search-btn:hover { background: var(--accent-soft); color: var(--accent); }
+  .sp-search-actions .sp-ask-btn { color: var(--on-accent); background: var(--accent); }
+  .sp-search-actions .sp-ask-btn:hover:not(:disabled) { background: var(--accent-strong); color: var(--on-accent); }
+  .sp-search-actions .sp-action-mark { color: inherit; }
+  .ms-keyboard { margin-top: 10px; font-size: 12px; }
+  .ms-changed { margin-top: 8px; color: var(--accent); }
+  .sp-scopes {
+    width: 100%; margin: 0; padding: 10px var(--ms-pad) 14px; justify-content: start;
+    background: var(--surface); border: 1px solid var(--line); border-top: none;
+    border-radius: 0 0 var(--ms-radius) var(--ms-radius);
+  }
+  .sp-recommendations:not(:empty) {
+    width: 100%; max-width: none; justify-content: start; margin-top: var(--ms-gap);
+    gap: 12px 18px; padding: 18px var(--ms-pad);
+    background: var(--surface); border: 1px solid var(--line); border-radius: var(--ms-radius);
+  }
+  .sp-recommendation-label { font-size: 13px; }
+  .sp-ask-pill, .sp-hot-item { font-size: 13px; min-height: 31px; }
+  .ms-guide, .ms-stages, .sp-results { margin-top: var(--ms-gap); }
+  .ms-guide-head { color: var(--accent); margin-bottom: 16px; }
+  .ms-guide h2 { color: var(--ink); }
+  .ms-guide-head p { margin: 0; }
+  .ms-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.5fr) auto; align-items: end; gap: 14px; }
+  .ms-fields label { display: grid; gap: 6px; font-size: 13px; color: var(--ink-2); }
+  .ms-fields input { width: 100%; min-width: 0; min-height: 40px; border-radius: 9px; }
+  .ms-stages {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--ms-gap);
+    list-style: none; margin-bottom: 0; padding: 0;
+  }
+  .ms-stages li { display: flex; align-items: start; gap: 14px; }
+  .ms-stages li:nth-child(2) .ms-symbol { color: var(--sp-blue); background: color-mix(in srgb, currentColor 10%, transparent); }
+  .ms-stages li:nth-child(3) .ms-symbol { color: var(--sp-green); background: color-mix(in srgb, currentColor 10%, transparent); }
+  .ms-number { margin-inline-start: auto; color: var(--ink-3); font: 13px var(--mono); }
+  .ms-unavailable { padding-block: 48px; text-align: center; }
+  .ms-unavailable h2 { font-size: 18px; font-weight: 600; }
+  .ms-unavailable button { margin-top: 12px; }
+  .sp-results { max-width: none; }
+  .sp-development { container: studio / inline-size; }
+  .sp-development h2 { margin-block: 8px; font-size: 20px; font-weight: 650; }
+  .sp-development h3 { margin-bottom: 12px; font-size: 16px; font-weight: 650; }
+  .sp-development h4 { font-size: 15px; font-weight: 650; }
+  .sp-development h5 { font-size: 14px; font-weight: 650; }
+  .sp-development p { margin-block: 5px; }
+  .sp-development [data-section] { scroll-margin-block: 18px; }
+  .sp-development [data-section]:focus-visible { outline: 2px solid var(--accent-line); outline-offset: 4px; }
+  .ms-result-nav { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .ms-result-nav button { height: auto; min-height: 34px; max-width: 100%; white-space: normal; font-size: 13px; }
+  .ms-result-nav .ms-compare { margin-inline-start: auto; gap: 6px; }
+  .ms-result-nav .ms-compare[aria-pressed=true] { background: var(--accent-soft); color: var(--accent); }
+  .sp-dev-counts > div { background: var(--surface-2); border: 0; border-radius: 11px; }
+  .sp-dev-counts dt { font-size: 13px; }
+  .sp-dev-counts dd { font-size: 24px; font-variant-numeric: tabular-nums; }
+  .ms-alternatives { display: grid; gap: 14px; margin-top: 10px; grid-template-columns: minmax(0, 1fr); }
+  .sp-dev-branch + .sp-dev-branch { margin-top: 0; }
+  .sp-dev-branch { align-content: start; background: color-mix(in srgb, var(--surface-2) 65%, var(--surface)); }
+  .sp-dev-branch h4 code, .sp-dev-operand h5 code { color: var(--accent); background: var(--accent-soft); padding: 3px 8px; border-radius: 6px; }
+  .sp-dev-candidate { background: var(--surface); }
+  .sp-dev-candidate > strong a { color: var(--accent); font-size: 15px; text-underline-offset: 4px; }
+  .sp-dev-facts { gap: 9px 16px; font-size: 13px; }
+  .sp-dev-facts code { font-family: var(--mono); font-size: 13px; }
+  .sp-dev-advice { padding: 14px; font-size: 13px; }
+  .sp-dev-advice[data-advice=evaluate_reuse] { background: color-mix(in srgb, var(--sp-green) 9%, var(--surface)); }
+  .sp-dev-advice[data-advice=caliber_differs], .sp-dev-advice[data-advice=avoid_direct_reuse] { background: color-mix(in srgb, #db9042 12%, var(--surface)); }
+  .sp-dev-advice[data-advice=manual] { background: var(--surface-2); }
+  [data-section=confirm] { border-top: 1px solid var(--line); padding-top: 18px; }
+  [data-section=confirm] > div { margin-top: 12px; padding: 14px; border-radius: 12px; background: var(--surface-2); }
+  @container studio (min-width: 820px) {
+    .sp-development[data-compare=true] .ms-alternatives,
+    .sp-dev-comparison dl { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  }
+  @container studio (width < 820px) {
+    .ms-compare { display: none; }
+  }
+}
+@media (max-width: 1100px) {
+  .search-portal.sp-portal.ms-workspace {
+    .ms-stages { grid-template-columns: minmax(0, 1fr); }
+    .ms-fields { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  }
+}
+@media (max-width: 640px) {
+  .search-portal.sp-portal.ms-workspace {
+    .ms-header .ms-symbol { display: none; }
+    .ms-header h1 { font-size: 21px; }
+    .ms-fields { grid-template-columns: minmax(0,1fr); }
+    .ms-fields input { font-size: 16px; }
+    .sp-search-actions > button { padding-inline: 4px; font-size: 12px; }
+    .sp-search-actions .sp-action-mark { display: none; }
+    .sp-scopes { gap: 4px; }
+    .sp-scope-chip { padding-inline: 8px; }
+    .sp-recommendations:not(:empty) { grid-template-columns: minmax(0, 1fr); padding: 13px; gap: 8px; }
+    .sp-recommendation-group { gap: 5px; }
+    .sp-ask-pill, .sp-hot-item { font-size: 12px; }
+    .sp-ai-group { padding-inline: 12px; }
+  }
+}

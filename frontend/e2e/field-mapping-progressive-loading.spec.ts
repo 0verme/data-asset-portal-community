@@ -1020,10 +1020,15 @@ test("field-mapping column contract keeps the keyboard action below the fixed he
     onFields: (route) => route.fulfill({ json: { items, total: items.length, page: 1, pageSize: 50 } }),
   });
   await page.goto("/field-mapping?tab=field");
-  const actions = page.locator(".fm-table-wrap tbody button");
-  await expect(actions).toHaveCount(items.length);
-  await actions.nth(8).focus();
-  const previous = actions.nth(7);
+  const rows = page.locator(".fm-table-wrap tbody");
+  const details = rows.getByRole("button", { name: /查看字段映射明细/ });
+  const references = rows.getByRole("button", { name: "辅助引用", exact: true });
+  await expect(details).toHaveCount(items.length);
+  await expect(references).toHaveCount(items.length);
+  // Shift+Tab from the next row's first action should expose the previous
+  // reference button, even though the two actions occupy different columns.
+  await details.nth(8).focus();
+  const previous = references.nth(7);
   await previous.evaluate((button) => {
     const main = button.closest<HTMLElement>(".main")!;
     main.scrollTop += button.getBoundingClientRect().top - main.getBoundingClientRect().top - 4;

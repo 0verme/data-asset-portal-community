@@ -1139,7 +1139,7 @@ test("true zero-match offers AI with the existing query; no-evidence refusal is 
   const query = "未登记业务字段在哪里？";
   const input = page.getByRole("textbox", { name: "搜索数据资产" });
   await input.fill(query);
-  await page.getByRole("button", { name: "搜索" }).click();
+  await page.getByRole("button", { name: "搜索", exact: true }).click();
   await expect(page.getByRole("heading", { name: "没有找到精确匹配的资产" })).toBeVisible();
   const ask = page.getByRole("button", { name: "问 AI 找资产" });
   await expect(ask).toBeVisible();
@@ -1206,7 +1206,7 @@ test("zero matches with five recommendations switches to AI without stacking or 
   const query = "zzz_nonexistent_asset_99999";
   const input = page.getByRole("textbox", { name: "搜索数据资产" });
   await input.fill(query);
-  await page.getByRole("button", { name: "搜索" }).click();
+  await page.getByRole("button", { name: "搜索", exact: true }).click();
   await expect(page.getByRole("heading", { name: "没有找到精确匹配的资产" })).toBeVisible();
   const browse = page.getByRole("region", { name: "浏览其他目录资产" });
   await expect(browse.locator(".sp-rag-hit")).toHaveCount(5);
@@ -1446,7 +1446,7 @@ test("AI disabled or failed status hides the action; ordinary search failure is 
   await openAiPortal(page, { aiEnabled: false });
   const input = page.getByRole("textbox", { name: "搜索数据资产" });
   await input.fill("search-error");
-  await page.getByRole("button", { name: "搜索" }).click();
+  await page.getByRole("button", { name: "搜索", exact: true }).click();
   await expect(page.getByText("传统搜索暂不可用")).toBeVisible();
   await expect(page.getByRole("button", { name: "问 AI", exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "问 AI 找资产" })).toHaveCount(0);
@@ -2756,4 +2756,193 @@ test("clarification keeps the original question and only sends the chosen locato
   await page.reload();
   await expect(choice).toHaveCount(0);
   expect(posts).toHaveLength(2);
+});
+
+test("direct metric studio entry checks capability before submitting and compares verified branches", async ({ page }, info) => {
+  await mockPortalApis(page, { typedAssetModules: true });
+  const sample = JSON.parse(readFileSync(new URL("./fixtures/indicator-development/V03.json", import.meta.url), "utf8"));
+  const query = sample.development.query;
+  const requests: unknown[] = [];
+  await page.route("**/api/ai/status", route => route.fulfill({ json: { enabled: true, indicatorDevelopment: true } }));
+  await page.route("**/api/search/hot-keywords*", route => route.fulfill({ json: {
+    items: [{ id: 1, category: "indicator_development", keyword: query, sortOrder: 1 }],
+  } }));
+  await page.route("**/api/ai/ask/stream", route => {
+    requests.push(route.request().postDataJSON());
+    return route.fulfill({ contentType: "text/event-stream",
+      body: executionEvent("step_start", "planning", "", { intent: "indicator_development" })
+        + executionEvent("step_complete", "planning", "", {})
+        + executionEvent("answer", "answer", "", { response: sample })
+        + executionEvent("done", "done", "", { status: "completed", reasonCode: sample.reasonCode }),
+    });
+  });
+  await page.setViewportSize({ width: 1680, height: 1050 });
+  await page.goto("/#indicator-development");
+  const goal = page.locator("#portal-search-query");
+  await expect(goal).toHaveValue("");
+  await page.getByLabel("统计对象", { exact: true }).fill("馆藏图书");
+  await page.getByRole("button", { name: "补充到目标" }).click();
+  await expect(goal).toHaveValue(/馆藏图书/);
+  expect(requests).toEqual([]);
+  await goal.fill(query);
+  await page.screenshot({ path: info.outputPath("development-studio.png") });
+  await goal.press("Control+Enter");
+  const result = page.locator(".sp-development");
+  await expect(result.locator(".sp-dev-branch")).toHaveCount(2);
+  const compare = result.getByRole("button", { name: "并排对比" });
+  await compare.click();
+  await expect(compare).toHaveAttribute("aria-pressed", "true");
+  const columns = await result.locator(".sp-dev-branch").evaluateAll(branches => branches.map(el => el.getBoundingClientRect().x));
+  expect(columns[1]).toBeGreaterThan(columns[0]!);
+  await result.locator(".sp-dev-comparison summary").click();
+  await result.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath("development-comparison.png") });
+  expect(new URL(page.url()).search).toBe("");
+  expect(requests).toEqual([{ query, intent: "indicator_development" }]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expectNoHorizontalOverflow(page);
+  await page.getByRole("button", { name: "返回门户" }).click();
+  await expect(page.locator(".sp-stats")).toBeVisible();
+  await expect(goal).toHaveValue("");
+  expect(new URL(page.url()).hash).toBe("");
+  await page.setViewportSize({ width: 1680, height: 1050 });
+  const rail = page.locator("#workspace-rail");
+  await goal.fill("馆藏");
+  await goal.press("Enter");
+  await expect.poll(() => new URL(page.url()).searchParams.get("q")).toBe("馆藏");
+  await rail.getByRole("button", { name: "指标研发", exact: true }).click();
+  await expect(page.locator(".ms-guide")).toBeVisible();
+  expect(new URL(page.url()).search).toBe("");
+  expect(new URL(page.url()).hash).toBe("#indicator-development");
+  await rail.getByRole("button", { name: "首页", exact: true }).click();
+  await expect(page.locator(".sp-stats")).toBeVisible();
+  expect(new URL(page.url()).hash).toBe("");
+  await goal.fill("尚未提交的研发目标");
+  await page.locator('.sp-shortcut[data-module="development"]').click();
+  await expect(page.locator(".ms-guide")).toBeVisible();
+  await expect(goal).toHaveValue("尚未提交的研发目标");
+  expect(new URL(page.url()).search).toBe("");
+  expect(requests).toHaveLength(1);
+});
+
+test("metric studio does not submit when the server denies development", async ({ page }) => {
+  const fixture = await mockPortalApis(page);
+  await page.route("**/api/ai/status", route => route.fulfill({ json: { enabled: true } }));
+  await page.goto("/#indicator-development");
+  await expect(page.getByText("当前无法使用指标研发", { exact: true })).toBeVisible();
+  await expect(page.locator(".workspace-development")).toHaveCount(0);
+  await expect(page.locator(".sp-ask-btn")).toHaveCount(0);
+  await page.getByRole("button", { name: "返回门户" }).click();
+  await expect(page.locator(".sp-stats")).toBeVisible();
+  expect(fixture.asked).toEqual([]);
+});
+
+test("metric studio waits for current group settings and retries independently of Ask", async ({ page }) => {
+  const { asked, searches } = await mockPortalApis(page, { typedAssetModules: true });
+  let recovery = false;
+  let devRequests = 0;
+  await page.route("**/api/ai/status", route => route.fulfill({ json: { enabled: true, indicatorDevelopment: true } }));
+  await page.route("**/api/search/hot-keywords*", route => {
+    if (new URL(route.request().url()).searchParams.has("includeDevelopment")) {
+      devRequests += 1;
+      if (!recovery) return route.fulfill({ status: 503, json: {} });
+    }
+    return route.fulfill({ json: { items: [] } });
+  });
+  await page.goto("/#indicator-development");
+  const retry = page.getByRole("button", { name: "重新加载入口配置" });
+  await expect(retry).toBeVisible();
+  await expect(page.locator(".ms-guide, .workspace-development")).toHaveCount(0);
+  recovery = true;
+  await retry.click();
+  await expect(page.locator(".ms-guide")).toBeVisible();
+  await expect(page.locator(".workspace-development")).toBeVisible();
+  expect(devRequests).toBe(2);
+  const goal = page.locator("#portal-search-query");
+  const object = page.getByLabel("统计对象", { exact: true });
+  await goal.fill("本次研发目标");
+  await object.fill("尚未补充的条件");
+  await page.locator(".sp-clear-query").click();
+  await expect(goal).toHaveValue("");
+  await expect(object).toHaveValue("");
+  expect(asked).toEqual([]);
+  expect(searches).toEqual([]);
+});
+
+test("metric studio removes the direct-link draft when a confirmed grant is revoked", async ({ page }) => {
+  const { asked, searches } = await mockPortalApis(page, { typedAssetModules: true });
+  let grant = true;
+  await page.route("**/api/ai/status", route => route.fulfill({ json: { enabled: true, indicatorDevelopment: grant } }));
+  await page.goto("/#indicator-development");
+  const input = page.locator("#portal-search-query");
+  await input.fill("私有研发任务");
+  await page.getByLabel("统计对象", { exact: true }).fill("私有对象");
+  grant = false;
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.locator(".sp-stats")).toBeVisible();
+  await expect(input).toHaveValue("");
+  await expect(page.locator(".ms-guide, .sp-mode-toggle, .workspace-development")).toHaveCount(0);
+  expect(new URL(page.url()).hash).toBe("");
+  expect(new URL(page.url()).search).toBe("");
+  expect(await page.evaluate(() => history.state?.dapCompletedAskV1)).toBeFalsy();
+  expect(asked).toEqual([]);
+  expect(searches).toEqual([]);
+});
+
+test("metric studio toggle preserves an unsent keyword without publishing it to history", async ({ page }) => {
+  const fixture = await mockPortalApis(page, { typedAssetModules: true });
+  await page.route("**/api/ai/status", route => route.fulfill({ json: { enabled: true, indicatorDevelopment: true } }));
+  await page.goto("/");
+  const goal = page.locator("#portal-search-query");
+  const toggle = page.locator("#portal-development-toggle");
+  const assets = page.locator(".sp-scope-chip").filter({ hasText: /^资产$/ });
+  await assets.click();
+  await goal.fill("尚未提交的口径");
+  await toggle.click();
+  await expect(page.locator(".ms-guide")).toBeVisible();
+  await toggle.click();
+  await expect(page.locator(".ms-guide")).toHaveCount(0);
+  await expect(goal).toHaveValue("尚未提交的口径");
+  await expect(assets).toHaveAttribute("aria-pressed", "true");
+  expect(new URL(page.url()).searchParams.has("q")).toBe(false);
+  expect(fixture.asked).toEqual([]);
+  expect(fixture.searches).toEqual([]);
+});
+
+test("metric studio keeps a stale group's late response out after revocation", async ({ page }) => {
+  const fixture = await mockPortalApis(page);
+  let grant = true;
+  let unblock!: () => void;
+  const blocked = new Promise<void>(resolve => { unblock = resolve; });
+  let inFlight = false;
+  let latestLoaded = false;
+  await page.route("**/api/ai/status", route => route.fulfill({ json: { enabled: true, indicatorDevelopment: grant } }));
+  await page.route("**/api/search/hot-keywords*", async route => {
+    if (new URL(route.request().url()).searchParams.has("includeDevelopment")) {
+      inFlight = true;
+      await blocked;
+      await route.fulfill({ json: { items: [
+        { id: 1, category: "indicator_development", keyword: "旧范围中的示例", sortOrder: 1 },
+      ] } });
+      return;
+    }
+    if (!grant) latestLoaded = true;
+    await route.fulfill({ json: { items: [
+      { id: 2, category: "all", keyword: "普通搜索词", sortOrder: 1 },
+    ] } });
+  });
+  try {
+    await page.goto("/");
+    await expect.poll(() => inFlight).toBe(true);
+    await expect(page.locator(".workspace-development, .sp-mode-toggle, .sp-shortcut[data-module=development]")).toHaveCount(0);
+    grant = false;
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect.poll(() => latestLoaded).toBe(true);
+  } finally {
+    unblock();
+  }
+  await expect(page.locator(".sp-hot-item")).toHaveText("普通搜索词");
+  await expect(page.locator(".workspace-development, .sp-mode-toggle, .sp-shortcut[data-module=development]")).toHaveCount(0);
+  await expect(page.locator(".sp-portal")).not.toContainText("旧范围中的示例");
+  expect(fixture.asked).toEqual([]);
 });

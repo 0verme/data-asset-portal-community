@@ -23,6 +23,7 @@ import {
   type LoginOptions,
 } from "../auth.ts";
 import { Icon, initial } from "./ui.tsx";
+import { useAccountPanel } from "./app/SessionLibrary.tsx";
 import { BrandLogo } from "./BrandLogo.tsx";
 import { Button, IconButton } from "../ui/index.ts";
 import { cycleModalTab, useModalOpener } from "../ui/modalFocus.ts";
@@ -109,6 +110,7 @@ export function LoginModal({
   if (!open) return null;
 
   const submit = () => {
+    if (busy) return;
     void onSubmit({
       username: user.trim(),
       password,
@@ -117,7 +119,7 @@ export function LoginModal({
   };
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === "Enter") submit();
+    if (event.key === "Enter" && !event.nativeEvent.isComposing && !event.repeat) submit();
   };
 
   return (
@@ -176,6 +178,7 @@ export function LoginModal({
             <Icon name="key" size={16} />
             <input
               type={showPassword ? "text" : "password"}
+              aria-describedby={error ? "login-error" : undefined}
               value={password}
               onChange={(event) => setPassword(event.target.value)}
               onKeyDown={onKeyDown}
@@ -185,6 +188,7 @@ export function LoginModal({
             <button
               type="button"
               className="lf-eye"
+              aria-label={showPassword ? t("hidePassword") : t("showPassword")}
               onClick={() => setShowPassword((value) => !value)}
               title={showPassword ? t("hidePassword") : t("showPassword")}
             >
@@ -215,7 +219,7 @@ export function LoginModal({
           </span>
         </div>
         {error ? (
-          <div className="login-err">
+          <div className="login-err" role="alert" id="login-error">
             <Icon name="info" size={14} />
             {error}
           </div>
@@ -251,6 +255,7 @@ export interface AuthBarProps {
 export function AuthBar({ auth, authReady = true, onLogin, onLogout }: AuthBarProps) {
   const { t } = useTranslation("auth");
   const displayName = getSafeDisplayName(auth);
+  const openAccount = useAccountPanel();
 
   if (!authReady && !auth.user) {
     return (
@@ -280,10 +285,11 @@ export function AuthBar({ auth, authReady = true, onLogin, onLogout }: AuthBarPr
 
   return (
     <div className="authbar">
-      <div className="user-chip">
+      <Button type="button" variant="tertiary" size="sm" className="user-chip" onClick={openAccount}
+        disabled={!openAccount} aria-label={displayName} aria-haspopup="dialog">
         <span className="uc-av">{initial(displayName)}</span>
         <span className="uc-name">{displayName}</span>
-      </div>
+      </Button>
       <IconButton
         type="button"
         variant="tertiary"

@@ -46,7 +46,7 @@ RESTRICTED_READS = {
 SCAN_NOTES = [
     "Python 检查 os.getenv、os.environ 及 settings 包装函数的字面量和模块常量。"
     "facade.resolve_db_profile_name 的默认选择器为 ASSET_DB_PROFILE；自定义 CLI 参数需人工复核。",
-    "七项历史 AI ENV 只允许一次性迁移命令读取。"
+    "七项历史 AI 参数只允许一次性迁移命令读取。两项已退役的服务凭据环境变量禁止读取。"
     "动态字符串拼接、第三方库、外部启动器、CI 注入值和环境字典遍历需代码审查。",
     "前端检查命名 env 属性及字面量下标；Shell/PowerShell 检查应用前缀变量展开。"
     "测试、Demo 环境清理、文档迁移引用和平台自动变量不作为正式消费者。",
@@ -207,7 +207,7 @@ def render(data):
         lines.append(f"| {life} | {sum(r['lifecycle']==life for r in rows)} | {sum(r['lifecycle']==life for r in env)} |")
     requirements = Counter(r["requirement"] for r in env)
     lines.extend(["", f"普通后端必填 {requirements['required']} 项。门户部署与构建按场景条件必填 "
-                  f"{requirements['conditional']} 项，含独立数据库密码、模型 Secret 及显式静态 Mock。"
+                  f"{requirements['conditional']} 项，含独立数据库密码及显式静态 Mock。"
                   "生命周期 CONDITIONAL 是 P0 分类，另有构建项在特定场景才需手填。"
                   "专项工具、测试和平台遵循各自的使用条件。"])
     lines.extend(["", "## 12 个部署场景", "", "计数包括源码构建和所列服务的手填 ENV；YAML、账号初始化、管理员设置和 TLS 另列。"
@@ -221,7 +221,7 @@ def render(data):
         path = s["test"]
         lines.append(f"| {s['title']} | [{Path(path).name}](../{path}) | {s['verification_scope']} |")
     lines.extend(["", "## 后台运营配置归属与重置策略", "",
-                  "运行时以 DB 为准，缺省按本表。下列字段允许由审核后本地基线恢复，均排除 Secret。"
+                  "运行时以 DB 为准，缺省按本表。本地基线只恢复非敏感设置。服务凭据由管理员在页面单独配置，后端加密保存。"
                   "后台入口、请求消费者、存储与热更新条件见逐项登记。用户、权限、菜单、日志和业务字典的边界"
                   "详见[配置手册](configuration.md#配置归属与演示站重置)。", "",
                   "| 字段 | 类型 | 管理入口 | 数据库存储 | 缺省 | 运行时优先级 | 需重启 | 重置策略 | 依赖 |",

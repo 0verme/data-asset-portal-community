@@ -1,3 +1,4 @@
+import { AssetPin } from "../app/SessionLibrary.tsx";
 import { useTranslation } from "react-i18next";
 import type { ReactNode } from "react";
 
@@ -129,6 +130,7 @@ export function ReportDetailDrawer({ report, open, onClose, onEdit, onDelete, ca
 
         <div className="indicator-detail-body" tabIndex={0} role="region" aria-labelledby="report-detail-title">
           <div className="form-card">
+            <AssetPin kind="report" code={report.code} title={report.name} />
             <h3><Icon name="info" size={14} />{t("section.basic")}</h3>
             <div className="indicator-detail-grid">
               <MetaItem label={t("field.name")} value={report.name} />

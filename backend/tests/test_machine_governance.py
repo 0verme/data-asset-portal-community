@@ -53,7 +53,7 @@ def portal(case, svc):
         "PUBLIC_CATALOG_PROFILE": "internal", "APP_ENV": "test",
     }))
     app = create_fastapi_app(
-        identity_resolver=lambda request: Identity(role="admin", user="reviewer", name="Reviewer"),
+        identity_resolver=lambda request: Identity(role="admin", user="reviewer", name="Reviewer", session_version=0),
         authorization_repository_instance=DatabaseAuthorizationRepository(),
     )
     return case.enterContext(TestClient(app))
@@ -133,6 +133,23 @@ class GovernanceTests(unittest.TestCase):
     def change(self, statement, params=()):
         with self.sql as db:
             db.execute(statement, params)
+
+    def test_assigned_health_task_disappears_from_notifications_after_binding_loss(self):
+        rid = self.send("reports", submission())["reportId"]
+        item, = self.send("todos", command(reportId=rid, positions=[1]))["items"]
+        task_id = item["todoId"]
+        self.change("UPDATE p_governance_todo SET assignee='reviewer' WHERE todo_id=?", (task_id,))
+        self.change("INSERT INTO p_menu(menu_code, menu_name) VALUES('governanceTodos','Governance')")
+        inbox = "/api/account/notifications"
+        page = self.portal.get(inbox).json()
+        self.assertEqual(1, page["unread"])
+        notice, = page["items"]
+        self.assertEqual(task_id, notice["id"])
+        receipt = dict(id=task_id, version=notice["version"])
+        self.change("INSERT OR REPLACE INTO p_asset_table(asset_id,table_name) VALUES(10,'orders')")
+        page = self.portal.get(inbox).json()
+        self.assertEqual(([], 0, 0), (page["items"], page["total"], page["unread"]))
+        self.assertEqual(404, self.portal.post(inbox + "/read", json=receipt).status_code)
 
     def test_binding_and_subject_authority(self):
         from pydantic import ValidationError

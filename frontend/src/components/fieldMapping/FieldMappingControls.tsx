@@ -1,15 +1,21 @@
+import { Database, Table, BracketsCurly, ArrowsLeftRight, Hourglass, Sliders, ChatText } from "@phosphor-icons/react";
 import { useTranslation } from "react-i18next";
 import type { ChangeEventHandler } from "react";
 
 import type { FieldMappingStats } from "../../api/fieldMapping.ts";
 import { Icon } from "../ui.tsx";
-import { Button, Input, Tooltip } from "../../ui/index.ts";
+import { Button, IconButton, Input, Tooltip } from "../../ui/index.ts";
 import { areFieldMappingFiltersEqual, type FieldMappingFilters } from "./fieldMappingUtils.ts";
 import {
   fieldMappingStatDisplayValue,
   fieldMappingStatsHintKey,
   type FieldMappingStatsStatus,
 } from "./fieldMappingStatsState.ts";
+
+const statIcons = {
+  sourceSystems: Database, tables: Table, fields: BracketsCurly, mapped: ArrowsLeftRight,
+  pending: Hourglass, configured: Sliders, emptyComments: ChatText,
+};
 
 export interface FieldMappingStatsProps {
   stats?: FieldMappingStats | null | undefined;
@@ -57,12 +63,14 @@ export function FieldMappingStats({
   return (
     <>
       <div className="fm-stats">
-        {metrics.map((metric) => (
-          <div key={metric.key} className="fm-stat-card">
+        {metrics.map((metric) => {
+          const Symbol = statIcons[metric.key];
+          return <div key={metric.key} className="fm-stat-card" title={metric.hint}>
+            <Symbol className="std-symbol" size={17} aria-hidden />
             <div className="fm-stat-value">{metric.value}</div>
             <div className="fm-stat-label">{t(`stats.labels.${metric.key}`)}</div>
-          </div>
-        ))}
+          </div>;
+        })}
       </div>
       {statusHint ? (
         <div className="fm-stat-status" role="status">{statusHint}</div>
@@ -83,6 +91,7 @@ export function FieldMappingStats({
   );
 }
 
+type VisibleFilter = "srcTable" | "srcField" | "targetTable" | "targetField" | "emptyComment";
 type FieldMappingFilterField = keyof FieldMappingFilters;
 type FieldMappingChangeHandler = ChangeEventHandler<
   HTMLInputElement | HTMLSelectElement
@@ -94,6 +103,8 @@ export interface FieldMappingFiltersProps {
   draftFilters: FieldMappingFilters;
   onToggle: () => void;
   onChange: (key: FieldMappingFilterField) => FieldMappingChangeHandler;
+  onDiscard: () => void;
+  onRemove: ((key: VisibleFilter) => void) | undefined;
   onReset: () => void;
   onApply: () => void;
 }
@@ -104,18 +115,20 @@ export function FieldMappingFilters({
   draftFilters,
   onToggle,
   onChange,
+  onDiscard,
+  onRemove,
   onReset,
   onApply,
 }: FieldMappingFiltersProps) {
   const { t } = useTranslation("fieldMapping");
-  const applied = [
-    [t("filters.sourceTable"), appliedFilters.srcTable],
-    [t("filters.sourceField"), appliedFilters.srcField],
-    [t("filters.targetTable"), appliedFilters.targetTable],
-    [t("filters.targetField"), appliedFilters.targetField],
-    [t("filters.emptyComment"), appliedFilters.emptyComment === "yes" ? t("filters.commentEmpty")
+  const applied = ([
+    ["srcTable", t("filters.sourceTable"), appliedFilters.srcTable],
+    ["srcField", t("filters.sourceField"), appliedFilters.srcField],
+    ["targetTable", t("filters.targetTable"), appliedFilters.targetTable],
+    ["targetField", t("filters.targetField"), appliedFilters.targetField],
+    ["emptyComment", t("filters.emptyComment"), appliedFilters.emptyComment === "yes" ? t("filters.commentEmpty")
       : appliedFilters.emptyComment === "no" ? t("filters.commentPresent") : ""],
-  ].filter(([, value]) => value);
+  ] as const).filter(([, , value]) => value);
   const pending = !areFieldMappingFiltersEqual(appliedFilters, draftFilters);
 
   return (
@@ -125,6 +138,9 @@ export function FieldMappingFilters({
           <Icon name="filter" size={15} color="var(--ink-2)" />
           {t("filters.title")}
         </div>
+        {pending && <Button className="fm-discard" type="button" variant="tertiary" size="sm" onClick={onDiscard}>
+          {t("workspace.discard")}
+        </Button>}
         <button className="fm-toggle" type="button" aria-expanded={open} onClick={onToggle}>
           {open ? t("filters.collapse") : t("filters.expand")}
           <Icon name="chevron" size={14} />
@@ -135,8 +151,12 @@ export function FieldMappingFilters({
         <div className="fm-filter-summary">
           {applied.length > 0 && (
             <dl aria-label={t("filters.applied")}>
-              {applied.map(([label, value]) => (
-                <div key={label}><dt>{label}</dt><dd>{value}</dd></div>
+              {applied.map(([key, label, value]) => (
+                <div key={key}><dt>{label}</dt><dd>{value}
+                  {onRemove && <IconButton type="button" size="sm" variant="tertiary"
+                    aria-label={t("workspace.clear", { label })} icon={<Icon name="close" size={13} />}
+                    onClick={() => onRemove(key)} />}
+                </dd></div>
               ))}
             </dl>
           )}
@@ -146,7 +166,12 @@ export function FieldMappingFilters({
 
       {open ? (
         <>
-          <div className="fm-filter-grid">
+          <div className="fm-filter-grid" onKeyDown={event => {
+            if (event.key === "Enter" && !event.nativeEvent.isComposing && event.target instanceof HTMLInputElement) {
+              event.preventDefault();
+              onApply();
+            }
+          }}>
             <label className="fm-field">
               <span>{t("filters.sourceTable")}</span>
               <Input

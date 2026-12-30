@@ -1,5 +1,7 @@
 {
   "system": {
+    "allDepartments": "All departments",
+    "reset": "Reset system filters",
     "list": "Systems",
     "title": "Downstream push systems",
     "create": "Add system",
@@ -109,6 +111,9 @@
     "tabDelimiter": "{{delimiter}} (Tab)"
   },
   "field": {
+    "search": "Search by field, meaning, source or type",
+    "noMatch": "No matching fields",
+    "empty": "No fields available",
     "list": "Fields",
     "position": "Field number",
     "index": "No.",

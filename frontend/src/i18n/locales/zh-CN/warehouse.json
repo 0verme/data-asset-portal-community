@@ -83,6 +83,27 @@
   "notSpecified": "未填写",
   "updateCycle": "更新周期",
   "storageTable": "存储表",
+  "detail": {
+    "summary": "字段概况",
+    "groups": {
+      "primary": "主键字段",
+      "partition": "分区字段",
+      "nullable": "可空字段",
+      "enumerated": "含枚举或取值说明"
+    },
+    "searchHint": "查找字段名、注释、类型或枚举",
+    "filterType": "按数据类型筛选",
+    "allTypes": "全部类型",
+    "reset": "清除筛选",
+    "noMatches": "没有符合当前筛选条件的字段。",
+    "openField": "查看字段详情 {{field}}",
+    "fieldDetails": "字段详情",
+    "copyName": "复制字段名",
+    "copyLink": "复制字段链接",
+    "close": "关闭字段详情",
+    "constraints": "字段约束",
+    "copyError": "复制失败，请选择文本后手动复制。"
+  },
   "detailTabs": "数据表详情内容",
   "fieldsTab": "字段信息",
   "fieldName": "字段名",

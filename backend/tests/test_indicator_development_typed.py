@@ -315,7 +315,7 @@ class TypedDevelopmentTests(fixture.TypedSnapshotFixture):
 
     def test_default_isolated_worker_keeps_the_opt_in_route_when_approval_is_missing(self):
         application.DevelopmentExecutionTests.seed_settings_row(self)
-        with patch.dict(os.environ, {"AI_LLM_API_KEY": "synthetic"}), TestClient(create_fastapi_app(
+        with TestClient(create_fastapi_app(
             authorization_service_instance=self.authorization, identity_resolver=lambda _: self.issuer,
             typed_indicator_search_factory=no_approved_authority,
         )) as client:

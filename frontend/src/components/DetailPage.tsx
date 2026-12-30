@@ -15,6 +15,7 @@
 import React, { type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
+import { AssetPin } from "./app/SessionLibrary.tsx";
 import { getAssetDDL, type AssetTableField, type AssetTableItem } from "../api/assets.ts";
 import type { DDLNormalizedResult } from "../utils/ddlDialect.ts";
 import { getErrorMessage } from "../utils/ui.ts";
@@ -25,6 +26,8 @@ import { getWarehouseDomainLabel } from "./warehouseLabels.ts";
 import { AssetRisksPanel } from "./AssetRisksPanel.tsx";
 import { MetaItem, PageHeader } from "./common/index.ts";
 import { DomainBadge, Highlight, Icon, LayerBadge, initial } from "./ui.tsx";
+import { CopyValueButton, FieldInspector, FieldTypeFilter } from "./views/asset/AssetFieldControls.tsx";
+import "./views/asset/detail.css";
 
 const DDL_KEYWORDS = new Set([
   "CREATE",
@@ -125,23 +128,11 @@ interface DDLViewProps {
 
 function DDLView({ asset, ddl, ddlDialectLabel }: DDLViewProps) {
   const { t } = useTranslation("warehouse");
-  const [copied, setCopied] = React.useState(false);
-
-  const copy = async () => {
-    if (navigator.clipboard) {
-      await navigator.clipboard.writeText(ddl);
-    }
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 1600);
-  };
-
   return (
     <div className="ddl-wrap">
       <div className="ddl-bar">
         <span className="ddl-lang"><span className="d"></span>{ddlDialectLabel} · {t("createTableStatement")}</span>
-        <Button className={`btn${copied ? " copied" : ""}`} size="sm" type="button" variant="secondary" onClick={() => void copy()} style={{ height: 30 }}>
-          <Icon name={copied ? "check" : "copy"} size={14} />{copied ? t("copied") : t("copyDdl")}
-        </Button>
+        <CopyValueButton value={ddl} label={t("copyDdl")} small />
       </div>
       {ddl ? (
         <pre className="ddl" aria-label={t("ddlForTable", { tableName: asset.name })}>
@@ -191,28 +182,37 @@ function AssetDDL({ asset, active }: { asset: AssetTableItem; active: boolean })
   return <DDLView asset={asset} ddl={current.data.ddl} ddlDialectLabel={current.data.ddlDialectLabel} />;
 }
 
-function EnumCell({ field }: { field: AssetTableField }) {
+function EnumCell({ field, query }: { field: AssetTableField; query: string }) {
   if (!field.enum) return <span className="dash" style={{ color: "var(--ink-3)" }}>-</span>;
   if (/\s\/\s/.test(field.enum) && /-/.test(field.enum)) {
     return (
       <div>
         {field.enum.split("/").map((segment, index) => (
-          <span className="ev" key={index}>{segment.trim()}</span>
+          <span className="ev" key={index}><Highlight text={segment.trim()} q={query} /></span>
         ))}
       </div>
     );
   }
-  return <span>{field.enum}</span>;
+  return <Highlight text={field.enum} q={query} />;
 }
 
-interface FieldsViewProps {
-  targetField: AssetTableField | undefined;
-  fields: readonly AssetTableField[];
-}
+const fieldGroups = [
+  { key: "primary", icon: "key", match: (field: AssetTableField) => field.pk },
+  { key: "partition", icon: "layers", match: (field: AssetTableField) => field.part },
+  { key: "nullable", icon: "columns", match: (field: AssetTableField) => field.nullable },
+  { key: "enumerated", icon: "list", match: (field: AssetTableField) => !!field.enum?.trim() },
+] as const;
 
-function FieldsView({ fields, targetField }: FieldsViewProps) {
+type FieldGroup = typeof fieldGroups[number];
+type DetailContentProps = Pick<DetailPageProps, "asset" | "fields" | "targetField" | "tab" | "onTabChange">;
+
+function DetailContent({ asset, fields, targetField, tab, onTabChange }: DetailContentProps) {
   const { t } = useTranslation("warehouse");
+  const [group, setGroup] = React.useState<FieldGroup | null>(null);
   const [fieldQuery, setFieldQuery] = React.useState("");
+  const [fieldType, setFieldType] = React.useState("");
+  const [inspected, setInspected] = React.useState<AssetTableField | null>(null);
+  const inputRef = React.useRef<HTMLInputElement>(null);
   const targetRow = React.useRef<HTMLTableRowElement>(null);
   React.useEffect(() => {
     const row = targetRow.current;
@@ -224,74 +224,148 @@ function FieldsView({ fields, targetField }: FieldsViewProps) {
     return () => window.cancelAnimationFrame(frame);
   }, [targetField]);
   const normalizedQuery = fieldQuery.trim().toLowerCase();
-  const rows = fields.filter(
-    (field) =>
-      !normalizedQuery ||
-      field.name.toLowerCase().includes(normalizedQuery) ||
-      field.cn.toLowerCase().includes(normalizedQuery),
+  const hasFilters = Boolean(normalizedQuery || fieldType || group);
+  const fieldTypes = React.useMemo(() => [...new Set(fields.map(field => field.type).filter(Boolean))], [fields]);
+  const counts = React.useMemo(() => fieldGroups.map(item => fields.filter(item.match).length), [fields]);
+  const rows = fields.map((field, index) => ({ field, index })).filter(({ field }) =>
+    (!group || group.match(field)) && (!fieldType || field.type === fieldType) &&
+    (!normalizedQuery || [field.name, field.cn, field.type, field.enum].some(value =>
+      typeof value === "string" && value.toLowerCase().includes(normalizedQuery))),
   );
+  function resetFilters() {
+    setGroup(null);
+    setFieldQuery("");
+    setFieldType("");
+    inputRef.current?.focus();
+  }
 
   return (
-    <div>
-      <div className="field-toolbar">
-        <div className="ft-search">
-          <span className="ico-search"><Icon name="search" size={14} /></span>
-          <Input
-            aria-label={t("filterFields")}
-            placeholder={t("filterFields")}
-            value={fieldQuery}
-            onChange={(event) => setFieldQuery(event.target.value)}
-          />
-        </div>
-        <span className="ft-info">
-          {t("fieldCountValue", { count: fields.length })}
-          {normalizedQuery ? ` · ${t("fieldMatchCount", { count: rows.length })}` : ""}
-        </span>
-      </div>
-      <div className="field-table-scroll" role="region" aria-label={t("fieldsTab")} tabIndex={0}>
-        <table className="fields">
-          <thead>
-            <tr>
-              <th className="c-idx">#</th>
-              <th>{t("fieldName")}</th>
-              <th>{t("fieldComment")}</th>
-              <th style={{ width: 130 }}>{t("fieldType")}</th>
-              <th style={{ width: 80 }}>{t("nullable")}</th>
-              <th>{t("enumDescription")}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.length ? rows.map((field) => (
-              <tr
-                key={field.fieldId != null ? `field:${field.fieldId}` : field.name}
-                id={field.fieldId != null ? `asset-field-${field.fieldId}` : undefined}
-                ref={field === targetField ? targetRow : undefined}
-                aria-current={field === targetField ? true : undefined}
-                tabIndex={field.fieldId != null ? -1 : undefined}
-              >
-                <td className="c-idx">{fields.findIndex((item) => item.name === field.name) + 1}</td>
-                <td className="c-name">
-                  <Highlight text={field.name} q={fieldQuery} />
-                  {(field.pk || field.part) ? (
-                    <span className="keys">
-                      {field.pk ? <span className="key-tag key-pk">{t("primaryKeyTag")}</span> : null}
-                      {field.part ? <span className="key-tag key-part">{t("partition")}</span> : null}
-                    </span>
-                  ) : null}
-                </td>
-                <td className="c-cn"><Highlight text={field.cn} q={fieldQuery} /></td>
-                <td className="c-type">{field.type}</td>
-                <td className="c-null">{field.nullable ? <span className="null-yes">{t("nullable")}</span> : <span className="null-no">{t("notNullable")}</span>}</td>
-                <td className="c-enum"><EnumCell field={field} /></td>
-              </tr>
-            )) : (
-              <tr className="asset-field-empty-row">
-                <td colSpan={6}>{normalizedQuery ? t("fieldSearchEmpty", { query: fieldQuery }) : t("noFields")}</td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
+    <div className="warehouse-columns">
+      <section className="panel asset-detail-panel">
+        <Tabs
+          aria-label={t("detailTabs")}
+          appearance="line"
+          className="asset-detail-tabs"
+          size="md"
+          value={tab}
+          onValueChange={onTabChange}
+          tabs={[
+            {
+              value: "fields",
+              label: (
+                <span className="asset-detail-tab-label">
+                  <Icon name="table" size={15} />
+                  <span>{t("fieldsTab")}</span>
+                  <span className="asset-detail-tab-count" aria-label={t("fieldCountValue", { count: fields.length })}>{fields.length}</span>
+                </span>
+              ),
+            },
+            {
+              value: "ddl",
+              label: (
+                <span className="asset-detail-tab-label">
+                  <Icon name="code" size={15} />
+                  <span>{t("createTableStatement")}</span>
+                </span>
+              ),
+            },
+          ]}
+        />
+        {tab === "fields" && <>
+          <div className="field-toolbar">
+            <FieldTypeFilter types={fieldTypes} value={fieldType} onChange={setFieldType} />
+            <div className="ft-search">
+              <span className="ico-search"><Icon name="search" size={14} /></span>
+              <Input
+                aria-label={t("filterFields")}
+                ref={inputRef}
+                placeholder={t("detail.searchHint")}
+                value={fieldQuery}
+                onChange={(event) => setFieldQuery(event.target.value)}
+              />
+            </div>
+            <span className="ft-info" aria-live="polite">
+              {group && <span>{t(`detail.groups.${group.key}`)}</span>}
+              {hasFilters && t("fieldMatchCount", { count: rows.length })}
+            </span>
+            {hasFilters && <Button type="button" variant="tertiary" size="sm" onClick={resetFilters}>{t("detail.reset")}</Button>}
+          </div>
+          <div className="field-table-scroll" role="region" aria-label={t("fieldsTab")} tabIndex={0}>
+            <table className="fields">
+              <thead>
+                <tr>
+                  <th className="c-idx">#</th>
+                  <th>{t("fieldName")}</th>
+                  <th>{t("fieldComment")}</th>
+                  <th style={{ width: 130 }}>{t("fieldType")}</th>
+                  <th style={{ width: 80 }}>{t("nullable")}</th>
+                  <th>{t("enumDescription")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.length ? rows.map(({ field, index }) => (
+                  <tr
+                    key={field.fieldId != null ? `field:${field.fieldId}` : field.name}
+                    id={field.fieldId != null ? `asset-field-${field.fieldId}` : undefined}
+                    ref={field === targetField ? targetRow : undefined}
+                    aria-current={field === targetField ? true : undefined}
+                    tabIndex={field.fieldId != null ? -1 : undefined}
+                  >
+                    <td className="c-idx">{index + 1}</td>
+                    <td className="c-name">
+                      <Button className="warehouse-field-open" type="button" size="sm" variant="tertiary"
+                        aria-label={t("detail.openField", { field: field.name })} onClick={() => setInspected(field)}>
+                        <span><Highlight text={field.name} q={normalizedQuery} /></span>
+                        <Icon name="chevron" size={13} />
+                      </Button>
+                      {(field.pk || field.part) ? (
+                        <span className="keys">
+                          {field.pk ? <span className="key-tag key-pk">{t("primaryKeyTag")}</span> : null}
+                          {field.part ? <span className="key-tag key-part">{t("partition")}</span> : null}
+                        </span>
+                      ) : null}
+                    </td>
+                    <td className="c-cn"><Highlight text={field.cn} q={normalizedQuery} /></td>
+                    <td className="c-type"><Highlight text={field.type} q={normalizedQuery} /></td>
+                    <td className="c-null">{field.nullable ? <span className="null-yes">{t("nullable")}</span> : <span className="null-no">{t("notNullable")}</span>}</td>
+                    <td className="c-enum"><EnumCell field={field} query={normalizedQuery} /></td>
+                  </tr>
+                )) : (
+                  <tr className="asset-field-empty-row">
+                    <td colSpan={6}>{normalizedQuery ? t("fieldSearchEmpty", { query: fieldQuery }) : hasFilters ? t("detail.noMatches") : t("noFields")}</td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+          {inspected && <FieldInspector asset={asset} field={inspected} close={() => setInspected(null)} />}
+        </>}
+        <AssetDDL asset={asset} active={tab === "ddl"} />
+      </section>
+      <aside className="warehouse-rail">
+        <section className="warehouse-summary" aria-labelledby="warehouse-summary-title">
+          <h2 id="warehouse-summary-title"><Icon name="columns" size={16} />{t("detail.summary")}</h2>
+          <div className="warehouse-summary-groups">
+            {fieldGroups.map((item, index) => (
+              <Button type="button" variant="tertiary" key={item.key} aria-pressed={group === item && tab === "fields"}
+                disabled={!counts[index]} onClick={() => {
+                  setGroup(group === item && tab === "fields" ? null : item);
+                  if (tab !== "fields") onTabChange("fields");
+                  window.requestAnimationFrame(() => {
+                    const input = inputRef.current;
+                    if (input && input.getBoundingClientRect().top < 0) input.focus();
+                  });
+                }}>
+                <Icon name={item.icon} size={15} />
+                <span>{t(`detail.groups.${item.key}`)}</span>
+                <strong>{counts[index]}</strong>
+                <Icon name="chevron" size={14} />
+              </Button>
+            ))}
+          </div>
+        </section>
+        <AssetRisksPanel assetRisks={Array.isArray(asset["assetRisks"]) ? asset["assetRisks"] : null} />
+      </aside>
     </div>
   );
 }
@@ -317,98 +391,57 @@ export function DetailPage({
   onBackToList,
   onEdit,
 }: DetailPageProps) {
-  const [copied, setCopied] = React.useState(false);
+  const { t } = useTranslation("warehouse");
   const storageTableName = getQualifiedAssetTableName(asset.name, asset.schema);
   const fieldCount = getAssetFieldCount(asset.fieldCount);
 
-  const copyName = async () => {
-    if (navigator.clipboard) {
-      await navigator.clipboard.writeText(storageTableName);
-    }
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 1600);
-  };
-  const assetRisks = asset["assetRisks"];
-  const { t } = useTranslation("warehouse");
-
   return (
     <div className="asset-detail-page">
-      <PageHeader
-        back={{ onClick: onBack, text: t("backToList") }}
-        breadcrumbs={[
-          { label: t("menus.dwm", { ns: "navigation" }), onClick: onBackToList },
-          { label: asset.name },
-        ]}
-      />
-
-      <div className="detail-head">
-        <div className="dh-top">
+      <div className="warehouse-actions">
+        <PageHeader
+          back={{ onClick: onBack, text: t("backToList") }}
+          breadcrumbs={onBack === onBackToList ? [] : [
+            { label: t("menus.dwm", { ns: "navigation" }), onClick: onBackToList },
+            { label: asset.name },
+          ]}
+        />
+        <div className="dh-actions">
+          <AssetPin kind="dwm" title={asset.cn || asset.name} code={asset.name} assetId={asset.assetId} />
+          <CopyValueButton key={storageTableName} value={storageTableName} label={t("copyTableName")} />
+          {onEdit && <Button className="btn" type="button" variant="secondary" onClick={onEdit}>
+            <Icon name="edit" size={15} />{t("editTable")}
+          </Button>}
+          <Button className="btn primary" type="button" variant="primary" onClick={() => onTabChange("ddl")}>
+            <Icon name="code" size={15} />{t("viewDdl")}
+          </Button>
+        </div>
+      </div>
+      <section className="detail-head">
+        <div className="warehouse-identity">
+          <span className="warehouse-icon"><Icon name="table" size={23} /></span>
           <div>
             <div className="dh-title">
-              <Icon name="table" size={22} color="var(--ink-2)" />
-              <h1 className="dh-en">{asset.name}</h1>
-              <DomainBadge domain={getWarehouseDomainLabel(asset.domain, t)} />
-              <LayerBadge layer={asset.layer} />
+              <h1 className={asset.cn ? "dh-cn" : "dh-en"}>{asset.cn || asset.name}</h1>
+              {asset.domain && <DomainBadge domain={getWarehouseDomainLabel(asset.domain, t)} />}
+              {asset.layer && <LayerBadge layer={asset.layer} />}
             </div>
-            <div className="dh-cn">{asset.cn}</div>
-            <div className="dh-desc">{asset.desc}</div>
-          </div>
-          <div className="dh-actions">
-            {onEdit ? <Button className="btn" type="button" variant="secondary" onClick={onEdit}>
-              <Icon name="edit" size={15} />{t("editTable")}
-            </Button> : null}
-            <Button className={`btn${copied ? " copied" : ""}`} type="button" variant="secondary" onClick={() => void copyName()}>
-              <Icon name={copied ? "check" : "copy"} size={15} />{copied ? t("copied") : t("copyTableName")}
-            </Button>
-            <Button className="btn primary" type="button" variant="primary" onClick={() => onTabChange("ddl")}>
-              <Icon name="code" size={15} />{t("viewDdl")}
-            </Button>
+            {asset.cn && <div className="warehouse-identifier">
+              <span>{t("storageTable")}</span>
+              <code>{asset.schema && <span>{asset.schema}.</span>}<span className="dh-en">{asset.name}</span></code>
+            </div>}
           </div>
         </div>
+        {asset.desc && <p className="dh-desc">{asset.desc}</p>}
         <div className="dh-meta">
-          <MetaItem label={t("owner")} value={<><span className="mini-av" style={{ width: 22, height: 22 }}>{initial(asset.owner)}</span>{asset.owner || t("notSpecified")}</>} />
-          <MetaItem label={t("grain")} value={asset.grain || t("notSpecified")} />
-          <MetaItem label={t("updateCycle")} value={<><Icon name="clock" size={14} color="var(--ink-3)" />{asset.cycle || t("notSpecified")}</>} />
-          <MetaItem label={t("fieldCount")} value={fieldCount === null ? t("unknown") : t("fieldCountValue", { count: fieldCount })} mono />
-          <MetaItem label={t("storageTable")} value={storageTableName} mono />
+          <MetaItem label={t("owner")} value={<>{asset.owner && <span className="mini-av" aria-hidden="true">{initial(asset.owner)}</span>}{asset.owner || t("notSpecified")}</>} />
+          <MetaItem label={t("grain")} value={<><Icon name="layers" size={14} />{asset.grain || t("notSpecified")}</>} />
+          <MetaItem label={t("updateCycle")} value={<><Icon name="clock" size={14} />{asset.cycle || t("notSpecified")}</>} />
+          <MetaItem label={t("fieldCount")} value={<><Icon name="columns" size={14} />{fieldCount === null ? t("unknown") : fieldCount}</>} />
+          {!asset.cn && <MetaItem label={t("storageTable")} value={storageTableName} mono />}
         </div>
-      </div>
-
-      <AssetRisksPanel assetRisks={Array.isArray(assetRisks) ? assetRisks : []} />
-
-      <Tabs
-        aria-label={t("detailTabs")}
-        appearance="line"
-        className="asset-detail-tabs"
-        size="md"
-        value={tab}
-        onValueChange={onTabChange}
-        tabs={[
-          {
-            value: "fields",
-            label: (
-              <span className="asset-detail-tab-label">
-                <Icon name="table" size={14} />
-                <span>{t("fieldsTab")}</span>
-                <span className="asset-detail-tab-count" aria-label={t("fieldCountValue", { count: fields.length })}>{fields.length}</span>
-              </span>
-            ),
-          },
-          {
-            value: "ddl",
-            label: (
-              <span className="asset-detail-tab-label">
-                <Icon name="code" size={14} />
-                <span>{t("createTableStatement")}</span>
-              </span>
-            ),
-          },
-        ]}
-      />
-      <div className="panel asset-detail-panel">
-        {tab === "fields" && <FieldsView key={targetField?.fieldId} fields={fields} targetField={targetField} />}
-        <AssetDDL asset={asset} active={tab === "ddl"} />
-      </div>
+      </section>
+      <DetailContent key={JSON.stringify([asset.assetId, asset.name, targetField?.fieldId])}
+        asset={asset} fields={fields} targetField={targetField} tab={tab} onTabChange={onTabChange} />
     </div>
   );
 }

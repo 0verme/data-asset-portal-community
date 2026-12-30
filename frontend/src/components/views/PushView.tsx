@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { DEFAULT_PUSH_FILTER } from "../../config/defaults.ts";
 import { Trans, useTranslation } from "react-i18next";
 import { BusinessOptionParseError, getPushBusinessOptions } from "../../api/businessOptions.ts";
 import { pushErrorMessage, type UsePushModuleResult } from "../../hooks/usePushModule.ts";
@@ -62,6 +63,8 @@ export function PushView({
 }: PushViewProps) {
   const { t } = useTranslation("push");
   const {
+    pushFilter,
+    setPushFilter,
     pushProtocolOptions,
     pushPage,
     pushPageSize,
@@ -206,8 +209,12 @@ export function PushView({
     );
   }
   if (pushRoute.page === "systems") {
+    const departments = pushDepts.map(({ name, value }) => ({ label: name, value }));
+    if (pushFilter.dept && !departments.some(item => item.value === pushFilter.dept)) {
+      departments.push({ value: pushFilter.dept, label: pushFilter.dept });
+    }
     return (
-      <div aria-busy={pushLoading}>
+      <div className="push-directory" aria-busy={pushLoading}>
         <div className="page-head">
           <div>
             <div className="page-title">
@@ -219,6 +226,21 @@ export function PushView({
             </div>
           </div>
           <div className="head-actions">
+            {Object.values(pushFilter).some(Boolean) ? (
+              <Button type="button" variant="tertiary" size="sm" onClick={() => setPushFilter(DEFAULT_PUSH_FILTER)}>
+                {t("system.reset")}
+              </Button>
+            ) : null}
+            {departments.length ? (
+              <Select<string>
+                aria-label={t("system.dept")}
+                className="push-department"
+                size="sm"
+                value={pushFilter.dept || ""}
+                onValueChange={(value) => setPushFilter(previous => ({ ...previous, dept: value || null }))}
+                items={[{ label: t("system.allDepartments"), value: "" }, ...departments]}
+              />
+            ) : null}
             <Select<string>
               aria-label={t("sort.label")}
               className="table-list-sort"

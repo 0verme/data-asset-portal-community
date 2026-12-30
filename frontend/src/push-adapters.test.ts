@@ -11,7 +11,9 @@ const jobDetail = read("./components/push/PushJobDetail.tsx");
 
 test("push views use the frozen DAP adapters", () => {
   assert.match(view, /import \{ Button, Select, TablePagination \} from "\.\.\/\.\.\/ui\/index\.ts"/);
-  assert.equal((view.match(/<Select<string>/g) ?? []).length, 1);
+  assert.equal((view.match(/<Select<string>/g) ?? []).length, 2);
+  assert.match(view, /aria-label=\{t\("system\.dept"\)\}/);
+  assert.match(jobDetail, /<Input type="search" aria-label=\{t\("field\.search"\)\}/);
   assert.match(view, /<TablePagination[\s\S]*?ariaLabel=\{t\("view\.pagination"\)\}/);
   assert.match(view, /aria-label=\{t\("sort\.label"\)\}/);
   assert.match(view, /<Button[\s\S]*?className="btn primary"[\s\S]*?variant="primary"/);

@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { useId } from "react";
 import { useTranslation } from "react-i18next";
 
 import { operationLogOptionKeys, operationLogStatusLabel } from "./operationLogUiLabels.ts";
@@ -20,7 +21,7 @@ import {
   OPERATION_RESULTS,
   OPERATION_TYPES,
 } from "../../data/operationLogs.ts";
-import type { OperationLogFilter as OperationLogFilterState } from "./operationLogQuery.ts";
+import { hasReversedLogRange, type OperationLogFilter as OperationLogFilterState } from "./operationLogQuery.ts";
 import { Icon } from "../ui.tsx";
 import { Button, Input, Select } from "../../ui/index.ts";
 
@@ -53,6 +54,8 @@ export function OperationLogFilter({
   onReset,
 }: OperationLogFilterProps) {
   const { t } = useTranslation("common");
+  const invalid = hasReversedLogRange(filter);
+  const problemId = useId();
   const update = (patch: Partial<OperationLogFilterState>) =>
     onChange({ ...filter, ...patch });
 
@@ -120,6 +123,8 @@ export function OperationLogFilter({
           aria-label={t("operationLogUi.start")}
           className="inp"
           type="datetime-local"
+          aria-invalid={invalid}
+          aria-describedby={invalid ? problemId : undefined}
           value={toLocalInput(filter.startTime)}
           onChange={(event) =>
             update({ startTime: toDateTime(event.target.value, false) })
@@ -136,6 +141,8 @@ export function OperationLogFilter({
           aria-label={t("operationLogUi.end")}
           className="inp"
           type="datetime-local"
+          aria-invalid={invalid}
+          aria-describedby={invalid ? problemId : undefined}
           value={toLocalInput(filter.endTime)}
           onChange={(event) =>
             update({ endTime: toDateTime(event.target.value, true) })
@@ -154,6 +161,7 @@ export function OperationLogFilter({
           {t("operationLogUi.reset")}
         </Button>
       ) : null}
+      {invalid && <p role="alert" id={problemId} className="admin-log-range-error">{t("operationLogUi.invalidRange")}</p>}
     </div>
   );
 }

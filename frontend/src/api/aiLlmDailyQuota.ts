@@ -19,10 +19,12 @@ export interface AiLlmDailyQuota {
   maxTokens: number;
   disableThinking: boolean;
   apiKeyConfigured: boolean;
+  credentialEditable?: boolean;
 }
 
 export interface AiLlmDailyQuotaUpdate {
   dailyLimit?: number;
+  credential?: string | null;
   enabled?: boolean;
   indicatorDevelopmentEnabled?: boolean;
   baseUrl?: string;
@@ -113,6 +115,7 @@ function unwrap(payload: unknown): AiLlmDailyQuota {
     maxTokens,
     disableThinking,
     apiKeyConfigured,
+    credentialEditable: value["credentialEditable"] === true,
   };
 }
 
@@ -131,5 +134,6 @@ export async function updateAiLlmDailyQuota(
   return unwrap(await requestRemote("/system/ai-llm-daily-quota", {
     method: "PUT",
     body,
+    suppressTimeoutPayloadLogging: true, redirect: "error",
   }));
 }

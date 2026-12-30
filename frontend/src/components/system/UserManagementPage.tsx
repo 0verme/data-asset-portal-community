@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { i18n } from "../../i18n/index.ts";
@@ -20,7 +21,7 @@ import type { MockSystemUser } from "../../data/systemUsers.ts";
 import { formatDateTime } from "../../utils/date.ts";
 import { EmptyState, RowActions, StatusBadge, WideTableScroll } from "../common/index.ts";
 import { Highlight, Icon, initial } from "../ui.tsx";
-import { Button, TablePagination } from "../../ui/index.ts";
+import { Button, Dialog, TablePagination } from "../../ui/index.ts";
 
 // 用户账号状态统一为启用/禁用，重置密码和状态切换作为业务动作展示。
 export function buildUserStatusActions(
@@ -94,10 +95,15 @@ export function UserManagementPage({
   onChangeStatus,
 }: UserManagementPageProps) {
   const { t } = useTranslation("common");
+  const [selected, setSelected] = useState<string | null>(null);
+  // Details are limited to the visible, authorized page. Do not fetch edit data.
+  const detail = users.find(user => user.username === selected);
+  const roleName = (role: string) => role === "admin" ? t("adminDirectory.user.admin")
+    : role === "maintainer" ? t("adminDirectory.user.maintainer") : role;
   const filteredUsers = users;
 
   return (
-    <div className="system-page">
+    <div className="system-page admin-directory-page">
       <div className="page-head">
         <div>
           <div className="page-title"><span className="pt-code">{t("adminDirectory.user.pageCode")}</span>{t("adminDirectory.user.title")}</div>
@@ -106,17 +112,17 @@ export function UserManagementPage({
             {query ? t("adminDirectory.matching", { query }) : null}
           </div>
         </div>
-        <div className="head-actions">
+        {canEdit && <div className="head-actions">
           <Button className="btn primary" variant="primary" type="button" onClick={onNew}>
             <Icon name="plus" size={15} />{t("adminDirectory.user.new")}
           </Button>
-        </div>
+        </div>}
       </div>
 
       {!filteredUsers.length ? (
         <EmptyState
           title={t("adminDirectory.user.empty")}
-          desc={t("adminDirectory.user.emptyHint")}
+          desc={canEdit ? t("adminDirectory.user.emptyHint") : null}
           actionText={canEdit ? t("adminDirectory.user.new") : ""}
           onAction={canEdit ? onNew : undefined}
         />
@@ -132,7 +138,7 @@ export function UserManagementPage({
                 <th style={{ width: 176 }}>{t("adminDirectory.user.lastLoginTime")}</th>
                 <th style={{ width: 176 }}>{t("adminDirectory.createdAt")}</th>
                 <th>{t("adminDirectory.remark")}</th>
-                <th style={{ width: 280, textAlign: "right" }}>{t("adminDirectory.actions")}</th>
+                {canEdit && <th style={{ width: 280, textAlign: "right" }}>{t("adminDirectory.actions")}</th>}
               </tr>
             </thead>
             <tbody>
@@ -140,13 +146,17 @@ export function UserManagementPage({
                 <tr key={user.username}>
                   <td data-label="">
                     <div className="system-user-cell">
-                      <span className="system-avatar">{initial(user.displayName || user.username)}</span>
+                      <span className="system-avatar" aria-hidden="true">{initial(user.displayName || user.username)}</span>
                       <div>
-                        <div className="system-user-name mono"><Highlight text={user.username} q={query} /></div>
+                        <Button type="button" variant="tertiary" className="system-user-name mono admin-user-open"
+                          aria-label={t("adminDirectory.user.viewDetails", { name: user.username })}
+                          onClick={() => setSelected(user.username)}>
+                          <Highlight text={user.username} q={query} />
+                        </Button>
                         {user.email.trim() ? (
                           <div className="system-user-sub"><Highlight text={user.email} q={query} /></div>
                         ) : null}
-                        <div className="system-user-sub">{user.role === "admin" ? t("adminDirectory.user.admin") : user.role === "maintainer" ? t("adminDirectory.user.maintainer") : user.role}</div>
+                        <div className="system-user-sub admin-user-role">{roleName(user.role)}</div>
                       </div>
                     </div>
                   </td>
@@ -155,18 +165,36 @@ export function UserManagementPage({
                   <td data-label={t("adminDirectory.user.lastLogin")} className="mono">{formatDateTime(user.lastLoginAt)}</td>
                   <td data-label={t("adminDirectory.createdAt")} className="mono">{formatDateTime(user.createdAt)}</td>
                   <td data-label={t("adminDirectory.remark")}><span className="system-line-clamp"><Highlight text={user.remark || "-"} q={query} /></span></td>
-                  <td data-label="" className="mobile-card-actions" style={{ textAlign: "right" }}>
+                  {canEdit && <td data-label="" className="mobile-card-actions" style={{ textAlign: "right" }}>
                     <RowActions
                       onEdit={() => onEdit(user)}
                       extraActions={buildUserStatusActions(user, onResetPassword, onChangeStatus, t)}
                     />
-                  </td>
+                  </td>}
                 </tr>
               ))}
             </tbody>
             </table>
           </WideTableScroll>
         </div>
+      )}
+      {detail && (
+        <Dialog open title={t("adminDirectory.user.detailTitle")} size="md" className="admin-user-detail"
+          onOpenChange={open => { if (!open) setSelected(null); }}
+          titleAction={<Button type="button" variant="tertiary" size="sm" onClick={() => setSelected(null)}>
+            <Icon name="close" size={15} />{t("action.close")}
+          </Button>}>
+          <dl>
+            <div><dt>{t("adminDirectory.username")}</dt><dd translate="no">{detail.username}</dd></div>
+            <div><dt>{t("adminDirectory.displayName")}</dt><dd translate="no">{detail.displayName || "—"}</dd></div>
+            <div><dt>{t("adminDirectory.accountRole")}</dt><dd>{roleName(detail.role)}</dd></div>
+            <div><dt>{t("adminDirectory.accountStatus")}</dt><dd><StatusBadge status={detail.status} /></dd></div>
+            <div><dt>{t("adminDirectory.user.lastLogin")}</dt><dd>{formatDateTime(detail.lastLoginAt)}</dd></div>
+            <div><dt>{t("adminDirectory.createdAt")}</dt><dd>{formatDateTime(detail.createdAt)}</dd></div>
+            <div><dt>{t("adminDirectory.email")}</dt><dd translate="no">{detail.email || "—"}</dd></div>
+            <div><dt>{t("adminDirectory.remark")}</dt><dd translate="no">{detail.remark || "—"}</dd></div>
+          </dl>
+        </Dialog>
       )}
       <TablePagination
         ariaLabel={t("adminDirectory.user.pagination")}

@@ -1,0 +1,195 @@
+/* The persistent navigation and the business filter tree are independent.
+   Hide only the visual column, so searches, picks and pagination survive. */
+.topbar[data-workbench] .workspace-crumb button.workspace-filter-switch {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px;
+  margin-inline-start: 6px;
+  font-size: 12px;
+  line-height: 18px;
+  border-radius: 8px;
+  color: var(--ink-2);
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+.workspace-crumb button.workspace-filter-switch:is(:hover,[aria-expanded="true"]) {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: transparent;
+}
+.app:has(.workspace-filter-switch) .body[data-workspace-layout] {
+  --workspace-edge: min(32px, var(--workspace-edge-pad));
+  --workspace-rail: clamp(196px, 14.3vw, 236px);
+  --workspace-gap: clamp(16px, 1.3vw, 24px);
+}
+.app:has(.workspace-filter-switch) .body[data-workspace-layout="standard"] { --workspace-max: 1792px; }
+.app:has(.workspace-filter-switch[aria-expanded="false"]) .body[data-workspace-layout] {
+  grid-template-columns: minmax(0, 1fr);
+}
+.app:has(.workspace-filter-switch[aria-expanded="false"]) .sidebar { display: none; }
+.app:has(> [data-workbench="lineage"]) > .body[data-workspace-layout="wide"] {
+  --workspace-max: 100%;
+  --workspace-edge: clamp(16px, 1.4vw, 30px);
+}
+.app:has(> [data-workbench="lineage"]) .main-inner { padding-block: 17px 12px; }
+.app:has(> [data-workbench="system"]) .sidebar-content {
+  display: flex;
+  align-items: stretch;
+  gap: 14px;
+}
+.app:has(> [data-workbench="system"]) .sidebar-content > nav {
+  flex: 1;
+  min-width: 0;
+}
+.app:has(.workspace-filter-switch) .sidebar { padding-block: 24px 0; }
+.app:has(.workspace-filter-switch) .sidebar-panel {
+  padding: 14px 10px;
+  background: var(--surface);
+  border-radius: 14px;
+  backdrop-filter: none;
+  box-shadow: 0 3px 10px #21283d04;
+}
+.app:has(.workspace-filter-switch) .sidebar-content {
+  .side-title { font-size: 12px; font-weight: 580; letter-spacing: .03em; color: var(--ink-2); }
+  .side-item { border-radius: 8px; font-size: 13px; line-height: 1.45; }
+  .side-item .count { font-variant-numeric: tabular-nums; }
+  .side-item.active::before, .side-item[aria-pressed=true]::before { display: none; }
+  .side-item:is(.active,[aria-pressed=true]) { color: var(--accent-soft-color); background: var(--accent-soft); }
+  .side-group + .side-group { padding-top: 14px; margin-top: 14px; }
+}
+.app:has(.workspace-filter-switch) .sidebar-progress {
+  border-top: 1px solid var(--line);
+  padding: 14px 8px 3px;
+}
+
+/* Shared catalogue surfaces. Keep table column sizing, sticky headers,
+   wide-scroll controls and card/list breakpoints with their owners. */
+.app:has(> [data-workbench]) .main-inner {
+  --catalog-shadow: 0 3px 12px #21283d04;
+  --catalog-radius: 14px;
+  --catalog-rule: 1px solid var(--line);
+}
+.app:has(> [data-workbench]) .main-inner :is(.page-head, .editor-head) {
+  align-items: center;
+  gap: 14px;
+}
+.app:has(> [data-workbench]) .main-inner :is(.page-title,.editor-title) {
+  font-size: 22px;
+  font-weight: 640;
+  line-height: 1.4;
+  letter-spacing: .01em;
+  gap: 11px;
+}
+.app:has(.workspace-filter-switch) .main-inner {
+  .page-title > svg:first-child, .page-title > .pt-code:first-child {
+    flex: none;
+    box-sizing: content-box;
+    border-radius: 10px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    padding: 9px;
+  }
+  .page-title > .pt-code:first-child { font: 600 13px/20px var(--mono); }
+  .page-sub { margin-top: 6px; font-size: 13px; color: var(--ink-2); line-height: 1.6; }
+  .page-sub b { color: var(--accent); font-variant-numeric: tabular-nums; }
+  .head-actions { gap: 10px; }
+  .seg { border-radius: 10px; box-shadow: none; padding: 3px; border: var(--catalog-rule); background: var(--surface); }
+  .seg button { font-size: 13px; gap: 6px; padding: 6px 11px; border-radius: 7px; }
+  .seg button.active { background: var(--accent-soft); color: var(--accent); box-shadow: none; }
+  .filter-bar { gap: 8px; row-gap: 10px; }
+  :is(.tbl-wrap,.tcard,.sys-card,.form-card,.detail-head,.group-card,.fm-card,.fm-context-bar,.root-counts) {
+    border: var(--catalog-rule);
+    border-radius: var(--catalog-radius);
+    box-shadow: var(--catalog-shadow);
+    background: var(--surface);
+  }
+  :is(.tcard,.sys-card):is(:focus-visible,:hover) {
+    border-color: var(--accent-line);
+    box-shadow: 0 5px 18px color-mix(in srgb, var(--accent) 9%, transparent);
+    transform: none;
+  }
+  .tcard::before { display: none; }
+  .tcard-cn, .sys-name { font-size: 15px; line-height: 1.5; font-weight: 610; }
+  .tcard-name { color: var(--ink-2); font-size: 12.5px; font-weight: 480; line-height: 1.5; }
+  .tcard-foot { border-color: var(--line); }
+  .tcard-desc { font-size: 13px; }
+  .dt:not(.mobile-edit-table) thead th, .fm-table thead th {
+    background: var(--surface-2);
+    color: var(--ink-2);
+    font-weight: 570;
+    font-size: 12px;
+    border-color: var(--line);
+  }
+  .dt:not(.mobile-edit-table) tbody td, .fm-table tbody td { border-color: var(--line-2); }
+  .dt .t-name { font: 560 13px/1.5 var(--mono); }
+  .dt .mini-av { border-radius: 8px; }
+  .dt .t-cn, .dt .indicator-name { line-height: 1.5; }
+  .dt tbody tr:hover > td { background-color: color-mix(in srgb, var(--surface) 70%, var(--accent-soft)); }
+  .tag { border-radius: 6px; }
+  .stat-card { box-shadow: none; border: var(--catalog-rule); border-radius: 12px; }
+  .stat-card .sv { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .editor-head { align-items: center; }
+  .form-card > .form-grid { row-gap: 18px; }
+}
+@media (max-width: 1420px) {
+  .app:has(> [data-workbench]) .workspace-crumb { gap: 7px; }
+  .app:has(.workspace-filter-switch) .main-inner .page-head { align-items: flex-start; }
+  .app:has(.workspace-filter-switch) .main-inner .seg button { padding-inline: 8px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-effects="off"]) .app:has(.workspace-filter-switch) .main-inner :is(.tcard,.sys-card) {
+    transition: box-shadow .15s, border-color .15s;
+  }
+}
+
+/* Catalogue cards and grouped results share the same keyboard entry points. */
+.main-inner .catalog-kind {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  flex: none;
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.main-inner .catalog-kind:is([data-kind="table"],[data-kind="code"]) { color: light-dark(#276acf, #8bbfff); background: #4489ed18; }
+.main-inner .catalog-kind[data-kind="file"] { color: light-dark(#077969, #63d3b6); background: #00a68917; }
+.main-inner .catalog-kind[data-kind="server"] { color: light-dark(#9a5616, #ffbd83); background: #db7a2417; }
+.main-inner .tcard-badges { flex: 1; flex-wrap: wrap; min-width: 0; overflow-wrap: anywhere; }
+.main-inner .tcard-top > svg { flex: none; }
+.main-inner .tcard:hover .tcard-top > svg { stroke: var(--accent); }
+.main-inner .group-head h3 { width: 100%; min-width: 0; }
+.main-inner .catalog-disclosure,
+.main-inner button.catalog-open {
+  padding: 0;
+  background: none;
+  border: none;
+  color: inherit;
+  text-align: start;
+  font: inherit;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.main-inner .catalog-disclosure {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+}
+.main-inner .catalog-disclosure > svg { flex: none; color: var(--ink-3); }
+.main-inner .catalog-disclosure[aria-expanded=true] > svg { transform: rotate(90deg); }
+.main-inner .group-grid[hidden] { display: none; }
+.main-inner .group-sec:has(.group-grid[hidden]) { margin-bottom: 12px; }
+.main-inner .gcard { min-width: 0; border-radius: 12px; border: 1px solid var(--line); }
+.main-inner .gcard:hover, .main-inner .gcard:focus-within { border-color: var(--accent-line); }
+.main-inner .gcard .gc-cn { flex-wrap: wrap; overflow-wrap: anywhere; }
+.main-inner .gcard .gc-cn .gc-owner { white-space: normal; }
+.main-inner button.catalog-open:is(:hover,:focus-visible), .main-inner .catalog-disclosure:is(:hover,:focus-visible) > svg { color: var(--accent); }
+.main-inner :is(.catalog-disclosure,button.catalog-open):focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+.main-inner .api-list-open .mono { display: block; margin-top: 4px; color: var(--ink-3); font-size: 12px; }
+.main-inner .catalog-method { font-weight: 600; color: var(--accent); }
+.main-inner .catalog-method[data-method="GET"] { color: light-dark(#107166,#67cfb6); }

@@ -36,6 +36,7 @@ class AiLlmDailyQuotaApiTests(unittest.TestCase):
         self.environment = patch.dict(os.environ, {
             "ASSET_DB_CONFIG_PATH": str(self.config_path),
             "ASSET_DB_PROFILE": "primary",
+            "APP_SECRET_KEY": "synthetic-root-for-credential-tests",
         }, clear=False)
         self.environment.start()
         self.addCleanup(self.environment.stop)
@@ -117,7 +118,7 @@ class AiLlmDailyQuotaApiTests(unittest.TestCase):
         url = "/api/system/ai-llm-daily-quota"
         client = self._client({"system:param:read", "system:param:write"})
         env_name = "AI_INDICATOR_DEVELOPMENT_ENABLED"
-        with patch.dict(os.environ, {"AI_LLM_API_KEY": "test-key"}):
+        with patch.dict(os.environ):
             os.environ.pop(env_name, None)
             self.assertFalse(client.get(url).json()["data"]["indicatorDevelopmentEnabled"])
             legacy = {"enabled": True, "baseUrl": "https://example.invalid", "model": "fixture",
@@ -127,6 +128,7 @@ class AiLlmDailyQuotaApiTests(unittest.TestCase):
                 (json.dumps(legacy),),
             )
             self.connection.commit()
+            self.assertEqual(200, client.put(url, json={"baseUrl": legacy["baseUrl"], "credential": "test-key"}).status_code)
             with patch.dict(os.environ, {env_name: "true"}):
                 updated = client.put(url, json={"dailyLimit": 42, "timeoutMs": 5000})
                 self.assertEqual(updated.status_code, 200, updated.text)
@@ -167,6 +169,10 @@ class AiLlmDailyQuotaApiTests(unittest.TestCase):
                 self.assertEqual([], migrate(apply=True))
             for name in legacy:
                 del os.environ[name]
+            self.assertIsNone(get_effective_ai_llm_config())
+            self.service.update_ai_llm_daily_quota({
+                "enabled": True, "baseUrl": legacy["AI_LLM_BASE_URL"], "credential": "synthetic-key",
+            })
             effective = get_effective_ai_llm_config()
             self.assertTrue(effective.enabled)
             self.assertTrue(effective.indicator_development_enabled)
@@ -231,7 +237,7 @@ class AiLlmDailyQuotaApiTests(unittest.TestCase):
 
     def test_llm_settings_persist_hot_reload_and_keep_api_key_server_only(self):
         client = self._client({"system:param:read", "system:param:write"})
-        with patch.dict(os.environ, {"AI_LLM_API_KEY": ""}, clear=False):
+        with patch.dict(os.environ, {"AI_LLM_API_KEY": "ignored-legacy-test-value"}, clear=False):
             initial = client.get("/api/system/ai-llm-daily-quota")
             self.assertEqual(200, initial.status_code, initial.text)
             data = initial.json()["data"]
@@ -241,7 +247,7 @@ class AiLlmDailyQuotaApiTests(unittest.TestCase):
             self.assertEqual(3072, data["maxTokens"])
             self.assertFalse(data["disableThinking"])
 
-            # Enabling without AI_LLM_API_KEY must fail closed.
+            # An environment variable cannot enable an unconfigured provider.
             missing_key = client.put("/api/system/ai-llm-daily-quota", json={
                 "enabled": True,
                 "baseUrl": "https://llm.example.invalid/v1",
@@ -249,7 +255,7 @@ class AiLlmDailyQuotaApiTests(unittest.TestCase):
             })
             self.assertEqual(422, missing_key.status_code, missing_key.text)
 
-        # Reject any secret keys in browser payload.
+        # Reject legacy and ambiguous aliases.
         for secret_field in ("apiKey", "api_key", "token", "authorization"):
             with self.subTest(secret_field=secret_field):
                 rejected = client.put("/api/system/ai-llm-daily-quota", json={
@@ -264,10 +270,11 @@ class AiLlmDailyQuotaApiTests(unittest.TestCase):
         })
         self.assertEqual(422, bad_url.status_code, bad_url.text)
 
-        # Save complete settings with AI_LLM_API_KEY configured in backend env.
-        with patch.dict(os.environ, {"AI_LLM_API_KEY": "sk-test-secret-value"}, clear=False):
+        # Save the write-only credential, with an unrelated old variable still present.
+        with patch.dict(os.environ, {"AI_LLM_API_KEY": "ignored-legacy-test-value"}, clear=False):
             updated = client.put("/api/system/ai-llm-daily-quota", json={
                 "dailyLimit": 88,
+                "credential": "sk-test-secret-value",
                 "enabled": True,
                 "baseUrl": "https://llm.example.invalid/v1/",
                 "model": "deepseek-chat",

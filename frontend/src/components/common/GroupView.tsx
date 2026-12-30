@@ -12,7 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import type { Key, ReactNode } from "react";
+import { useId, useState, type Key, type ReactNode } from "react";
+import { Icon } from "../ui.tsx";
 
 export interface GroupViewProps<T> {
   items: readonly T[];
@@ -22,6 +23,7 @@ export interface GroupViewProps<T> {
   groupOrder?: readonly string[] | undefined;
   renderGroupLabel: (key: string) => ReactNode;
   renderGroupCount: (count: number) => ReactNode;
+  nameButton?: boolean;
   renderCardName: (item: T) => ReactNode;
   renderCardBody: (item: T) => ReactNode;
 }
@@ -38,10 +40,21 @@ export function GroupView<T>({
   groupOrder = [],
   renderGroupLabel,
   renderGroupCount,
+  nameButton,
   renderCardName,
   renderCardBody,
 }: GroupViewProps<T>) {
-  const groups: Record<string, T[]> = {};
+  const prefix = useId();
+  const [closed, setClosed] = useState<ReadonlySet<string>>(() => new Set());
+  function toggle(key: string) {
+    setClosed(previous => {
+      const next = new Set(previous);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }
+  const groups: Record<string, T[]> = Object.create(null);
   items.forEach((item) => {
     const key = groupBy(item);
     (groups[key] ||= []).push(item);
@@ -53,17 +66,25 @@ export function GroupView<T>({
 
   return (
     <div>
-      {keys.map((key) => (
+      {keys.map((key, index) => (
         <div className="group-sec" key={key}>
           <div className="group-head">
-            <h3>{renderGroupLabel(key)}</h3>
-            <span className="gcount">{renderGroupCount(groups[key]?.length || 0)}</span>
-            <span className="gline"></span>
+            <h3>
+              <button type="button" className="catalog-disclosure" onClick={() => toggle(key)}
+                aria-expanded={!closed.has(key)} aria-controls={`${prefix}-group-${index}`}>
+                <Icon name="chevron" size={15} />
+                {renderGroupLabel(key)}
+                <span className="gcount">{renderGroupCount(groups[key]?.length || 0)}</span>
+                <span className="gline" />
+              </button>
+            </h3>
           </div>
-          <div className="group-grid">
+          <div id={`${prefix}-group-${index}`} className="group-grid" hidden={closed.has(key)}>
             {(groups[key] || []).map((item) => (
               <div className="gcard" key={getKey(item)} onClick={() => onItemClick(item)}>
-                <div className="gc-name">{renderCardName(item)}</div>
+                <div className="gc-name">
+                  {nameButton ? <button type="button" className="catalog-open">{renderCardName(item)}</button> : renderCardName(item)}
+                </div>
                 <div className="gc-cn">{renderCardBody(item)}</div>
               </div>
             ))}

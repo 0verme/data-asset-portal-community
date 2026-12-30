@@ -1,3 +1,5 @@
+import "./standardsWorkspace.css";
+import { Table, Link, Clock, SealCheck, CheckCircle, MinusCircle, SquaresFour } from "@phosphor-icons/react";
 import { useTranslation } from "react-i18next";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 
@@ -218,6 +220,8 @@ function CodeTableDetailPage({ module, canEdit, canGovern, canReadMappings, canR
         <div className="field-toolbar">
           <Input aria-label={t("manualCodeTable.entries.search")} className="inp" value={module.codeItemQuery} onChange={(event) => module.setCodeItemQuery(event.target.value)} placeholder={t("manualCodeTable.entries.searchHint")} />
           <Select<string> aria-label={t("manualCodeTable.entries.statusFilter")} className="inp" items={[{ label: t("shared.allStatus", { ns: "common" }), value: "" }, { label: t("shared.enabled", { ns: "common" }), value: "enabled" }, { label: t("shared.disabled", { ns: "common" }), value: "disabled" }]} value={module.codeItemStatus} onValueChange={(value) => module.setCodeItemStatus(value || "")} />
+          {(module.codeItemQuery || module.codeItemStatus) && <Button type="button" variant="tertiary" size="sm"
+            onClick={() => { module.setCodeItemQuery(""); module.setCodeItemStatus(""); }}>{t("workspace.clearEntries")}</Button>}
           {countsReady ? <div className="ft-info" aria-live="polite">{t("manualCodeTable.entries.matches", { total: module.codeItemTotal })}</div> : null}
         </div>
         {module.codeItemLoading ? <LoadingState title={t("manualCodeTable.entries.loading")} desc={t("manualCodeTable.entries.loadingHint")} /> : null}
@@ -294,6 +298,7 @@ export function ManualCodeTablePage({ module, query, canEdit, canExport, canRead
   if (module.loading) return <LoadingState title={t("manualCodeTable.list.loading")} desc={t("manualCodeTable.list.loadingHint")} />;
   if (module.error) return <ErrorState title={t("manualCodeTable.list.loadFailed")} desc={manualCodeTableErrorMessage(module.error.cause, "loadTables", t)} onRetry={module.load} />;
 
+  const symbols = canGovern ? [Link, Clock, SealCheck] : [Table, CheckCircle, MinusCircle, SquaresFour];
   const stats: Array<[string, number]> = canGovern ? [
     [t("manualCodeTable.stats.bound"), module.stats.bound ?? 0], [t("manualCodeTable.stats.legacy"), module.stats.legacy ?? 0], [t("manualCodeTable.stats.standards"), module.stats.standards ?? 0],
   ] : [
@@ -321,7 +326,13 @@ export function ManualCodeTablePage({ module, query, canEdit, canExport, canRead
       </div>
 
       {canGovern && module.formModal.open && module.formModal.mode === "new" ? <GovernanceForm action="register" onClose={module.closeForm} onSaved={() => {module.closeForm(); void module.load();}} /> : null}
-      <div className="stat-row">{stats.map(([label, value]) => <div className="stat-card" key={label}><div className="sv">{value}</div><div className="sl">{label}</div></div>)}</div>
+      <div className="stat-row std-code-stats">{stats.map(([label, value], index) => {
+        const Symbol = symbols[index];
+        return <div className="stat-card" key={label}>
+          {Symbol && <Symbol className="std-symbol" size={19} aria-hidden />}
+          <div className="sv">{value}</div><div className="sl">{label}</div>
+        </div>;
+      })}</div>
 
       <div className="tbl-wrap code-table-list">
         <div className="field-toolbar">
@@ -355,6 +366,8 @@ export function ManualCodeTablePage({ module, query, canEdit, canExport, canRead
                   />
                 </span>
               ) : null}
+              {activeStyleLabel && activeStatusLabel && <Button type="button" variant="tertiary" size="sm"
+                onClick={() => { module.setStyleFilter(""); module.setStatusFilter(""); }}>{t("workspace.clearTables")}</Button>}
             </div>
           ) : null}
           <div className="ft-info">{query ? t("manualCodeTable.list.queryMatches", { query, total: module.total }) : t("manualCodeTable.list.matches", { total: module.total })}</div>
@@ -370,7 +383,11 @@ export function ManualCodeTablePage({ module, query, canEdit, canExport, canRead
               return (
               <tr key={item.id}>
                 <td data-label={codeLabel} className="mono"><Highlight text={gov?.identity?.tableName || item.tableCode} q={query} /></td>
-                <td data-label={nameLabel}><Highlight text={item.tableName} q={query} /></td>
+                <td data-label={nameLabel}>
+                  <Button type="button" size="sm" variant="tertiary" className="std-table-name" onClick={() => module.openDetail(item)}>
+                    <Highlight text={item.tableName} q={query} />
+                  </Button>
+                </td>
                 {canGovern && <td data-label={t("manualCodeTable.list.binding")}><span className="tag tag-neutral">{gov?.bindingState === "UNAVAILABLE" ? t("manualCodeTable.binding.unavailable") : item.bindingState === "BOUND" ? t("manualCodeTable.binding.bound") : item.bindingState === "UNBOUND" ? t("manualCodeTable.binding.unbound") : t("manualCodeTable.binding.legacy")}</span></td>}
                 <td data-label={kindLabel}><span className="tag tag-neutral">{gov?.governanceKind ? kindLabelFor(gov.governanceKind) : styleLabel(item.style)}</span></td>
                 <td data-label={t("manualCodeTable.fields.owner")}><Highlight text={gov?.maintainer || item.owner || "-"} q={query} /></td>

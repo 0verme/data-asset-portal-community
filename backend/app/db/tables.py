@@ -15,6 +15,8 @@ from sqlalchemy import (
 
 from sqlalchemy.dialects.mysql import LONGTEXT
 
+from .account_activity_v1 import account_activity as account_activity
+from .ai_credentials_v1 import ai_credential as ai_credential
 from .governance_todos_v1 import (
     asset as governance_todo_asset,
     event as governance_todo_event,
@@ -41,6 +43,7 @@ admin_user = _table(
     Column("id", BigInteger().with_variant(Integer(), "sqlite"), primary_key=True),
     Column("username", String(128), nullable=False),
     Column("password_hash", Text, nullable=False),
+    Column("session_version", Integer, nullable=False, server_default="0"),
     Column("display_name", String(255)),
     Column("status", String(32)),
     Column("role", String(32)),

@@ -178,10 +178,10 @@ export function AssetRisksPanel({ assetRisks }: AssetRisksPanelProps) {
         >
             <div className="asset-risks-head">
                 <h3 id="asset-risks-title">
-                    <Icon name="inbox" size={15} />
+                    <Icon name="shield" size={16} />
                     {t("risk.title")}
                 </h3>
-                <span className="asset-risks-count mono">{risks.length}</span>
+                {Array.isArray(assetRisks) && <span className="asset-risks-count mono">{risks.length}</span>}
             </div>
 
             {risks.length ? (
@@ -197,7 +197,10 @@ export function AssetRisksPanel({ assetRisks }: AssetRisksPanelProps) {
                     ))}
                 </div>
             ) : (
-                <div className="asset-risks-empty">{t("risk.empty")}</div>
+                <div className="asset-risks-empty">
+                    <Icon name="inbox" size={20} />
+                    {t("risk.empty")}
+                </div>
             )}
         </section>
     );

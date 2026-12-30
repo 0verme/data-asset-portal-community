@@ -1,3 +1,7 @@
+import { AssetPin } from "./app/SessionLibrary.tsx";
+import { ChartBar } from "@phosphor-icons/react";
+import { MetricDefinitionCompare } from "./MetricDefinitionCompare.tsx";
+import "./metricMaintenance.css";
 import type { TFunction } from "i18next";
 import { Trans, useTranslation } from "react-i18next";
 import type { IndicatorDimensionOption, MockIndicatorItem } from "../data/indicators.ts";
@@ -163,13 +167,16 @@ export function MetricDetailDrawer({ indicator, open, onClose, dimensionOptions 
             </div>
             <div className="editor-sub">{t("detail.subtitle")}</div>
           </div>
-          <Button className="btn" variant="secondary" type="button" onClick={onClose} aria-label={t("detail.closeLabel")}>
-            <Icon name="close" size={14} />{t("detail.close")}
-          </Button>
+          <div className="metric-detail-actions">
+            <Button className="btn" variant="secondary" type="button" onClick={onClose} aria-label={t("detail.closeLabel")}>
+              <Icon name="close" size={14} />{t("detail.close")}
+            </Button>
+          </div>
         </div>
 
         <div className="indicator-detail-body" tabIndex={0} role="region" aria-labelledby="indicator-detail-title">
           <div className="form-card">
+            <AssetPin kind="indicator" code={indicator.id} title={indicator.name} />
             <h3><Icon name="hash" size={14} />{t("section.basic")}</h3>
             <div className="indicator-detail-grid">
               <DetailItem label={t("fields.id")} value={indicator.id} type="mono" />
@@ -414,6 +421,7 @@ interface IndicatorCardLayoutProps {
 function IndicatorCardLayout({ indicators, query, dimensionOptions, onView }: IndicatorCardLayoutProps) {
   return (
     <CardGridView
+      icon="columns" titleButton
       items={indicators}
       getKey={(item) => item.id}
       onItemClick={(item) => onView(item.id)}
@@ -450,6 +458,7 @@ function IndicatorGroupLayout({ indicators, query, dimensionOptions, onView }: I
   const { t } = useTranslation("indicator");
   return (
     <GroupView
+      nameButton
       items={indicators}
       getKey={(item) => item.id}
       onItemClick={(item) => onView(item.id)}
@@ -526,10 +535,10 @@ export function IndicatorPage({
   const hasActiveDimension = Boolean(activeDimension && activeDimension.value !== "all");
 
   return (
-    <div className="indicator-page">
+    <div className="indicator-page" data-metric-page="">
       <div className="page-head">
         <div>
-          <div className="page-title"><span className="pt-code">{t("list.badge")}</span>{t("list.title")}</div>
+          <div className="page-title"><span className="pt-code"><ChartBar size={17} aria-hidden />{t("list.badge")}</span>{t("list.title")}</div>
           <div className="page-sub">
             <Trans t={t} i18nKey="list.summary" count={total} components={{ b: <b /> }} />
             {dimensionOptions.length ? <Trans t={t} i18nKey="list.dimensions" count={dimensionOptions.length} components={{ b: <b /> }} /> : null}
@@ -555,6 +564,7 @@ export function IndicatorPage({
         onReset={onResetFilters}
       />
 
+      <MetricDefinitionCompare indicators={indicators} onView={onView} />
       <ActionErrorBanner message={actionError} onClose={onClearActionError} />
 
       {view === "list" ? (

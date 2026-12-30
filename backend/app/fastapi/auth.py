@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -57,6 +58,13 @@ def get_native_session_identity(request: Request):
     payload, legacy = _decode_session(request)
     session_identity = payload.get(SESSION_PAYLOAD_KEY) if payload else None
     identity = identity_from_mapping(session_identity)
+    # Existing signed cookies belong to version zero. Once credentials are
+    # rotated, the repository will no longer accept those cookies.
+    if identity is not None and payload:
+        version = 0 if legacy else payload.get("session_version", 0)
+        if type(version) is not int or not 0 <= version <= 2_147_483_647:
+            return None
+        identity = replace(identity, session_version=version)
     if legacy and identity is not None:
         # The migration middleware re-signs this verified identity with the
         # native codec after a successful response.  It never copies a raw or
@@ -65,10 +73,12 @@ def get_native_session_identity(request: Request):
     return identity
 
 
-def set_native_session_cookie(response: Any, user: dict, remember: bool) -> None:
+def set_native_session_cookie(response: Any, user: dict, remember: bool, *, session_version: int = 0) -> None:
     """Write the native signed session with the deployment cookie policy."""
     identity = identity_for_session(user)
-    payload = {SESSION_PAYLOAD_KEY: identity.as_dict()}
+    payload: dict[str, Any] = {SESSION_PAYLOAD_KEY: identity.as_dict()}
+    if session_version:
+        payload["session_version"] = session_version
     config = get_session_cookie_config()
     expires = None
     if remember:

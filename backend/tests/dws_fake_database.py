@@ -53,6 +53,8 @@ REVISION_ORDER = (
     "0029_push_audit_capacity",
     "0030_catalog_write_capacity",
     "0031_health_reports",
+    "0032_account_activity",
+    "0033_ai_credentials",
 )
 
 OPEN_MODULE_TABLES = (
@@ -584,8 +586,9 @@ class FakeDwsDatabase:
                 nullable=nullable,
                 default=default,
             )
+            initial = int(default) if type_name.upper() == "INTEGER" and default and default.isdecimal() else None
             for row in table.rows:
-                row.setdefault(add_column.group("name"), None)
+                row.setdefault(add_column.group("name"), initial)
             return True
         alter_column = re.match(
             r"ALTER TABLE (?:[\w\"]+\.)?(?P<table>\w+) ALTER COLUMN (?P<name>\w+) "
@@ -826,7 +829,12 @@ def downgrade_to_prefix(database: FakeDwsDatabase, satisfied: Iterable[str]) -> 
 def _reverse_revision(
     database: FakeDwsDatabase, revision: str, satisfied: set[str]
 ) -> None:
-    if revision == "0031_health_reports":
+    if revision == "0033_ai_credentials":
+        database.remove_table("p_ai_credential")
+    elif revision == "0032_account_activity":
+        database.remove_table("p_account_activity")
+        database.remove_column("p_admin_user", "session_version")
+    elif revision == "0031_health_reports":
         for table in ("receipt", "tracking", "finding", "report", "binding"):
             database.remove_table("p_health_" + table)
     elif revision in ("0029_push_audit_capacity", "0030_catalog_write_capacity"):

@@ -75,7 +75,7 @@ export function OperationLogTable({
               <td data-label={t("operationLogUi.module")}>
                 <Highlight text={log.moduleName || "-"} q={query} />
               </td>
-              <td data-label={t("operationLogUi.type")}>{log.operationType || "-"}</td>
+              <td data-label={t("operationLogUi.type")}><span className="admin-log-type">{log.operationType || "-"}</span></td>
               <td data-label={t("operationLogUi.object")} className="mono">
                 <span className="system-line-clamp">
                   <Highlight text={log.operationObject || "-"} q={query} />

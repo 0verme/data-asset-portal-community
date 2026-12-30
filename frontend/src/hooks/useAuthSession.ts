@@ -59,6 +59,7 @@ export interface UseAuthSessionResult {
   ) => Promise<boolean>;
   handleLoginSubmit: (credentials: LoginOptions) => Promise<void>;
   handleLogout: () => Promise<void>;
+  passwordChanged: () => void;
   revalidateSession: (signal: AbortSignal, onChange: () => void) => Promise<void>;
 }
 
@@ -266,6 +267,12 @@ export function useAuthSession(): UseAuthSessionResult {
     runProtectedMutation,
     handleLoginSubmit,
     handleLogout,
+    passwordChanged: () => {
+      endSession();
+      setAuthError('');
+      setAuthBusy(false);
+      setLoginOpen(true);
+    },
     revalidateSession,
   };
 }

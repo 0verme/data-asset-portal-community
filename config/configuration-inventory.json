@@ -269,24 +269,21 @@
     {
       "name": "AI_LLM_API_KEY",
       "kind": "环境",
-      "scope": "后端门户",
-      "lifecycle": "CONDITIONAL",
-      "phase": "启动及请求期",
+      "scope": "历史接口",
+      "lifecycle": "REMOVED",
+      "phase": "升级",
       "default": "无",
-      "required_when": "启用真实模型问答或指标研发",
-      "allowed_values": "去首尾空白后 1–4096 可打印非空格 ASCII",
-      "blank_behavior": "模型不可用",
-      "invalid_behavior": "模型不可用",
-      "precedence": "进程环境（已有空串也占位） > backend/.env.local > backend/.env > 根 .env.local > 根 .env > 代码",
-      "effective_source": "仅后端部署 Secret；缺少或无效时模型不可用",
-      "restart_required": "环境更新需新进程",
+      "required_when": "已退役",
+      "allowed_values": "无",
+      "blank_behavior": "忽略",
+      "invalid_behavior": "忽略",
+      "precedence": "不参与配置",
+      "effective_source": "仅后台 ai.llm.credential",
+      "restart_required": "仅更新凭据无需重启",
       "secret": true,
-      "admin_entry": "无",
-      "consumer_boundary": "本仓源码",
-      "consumers": [
-        "backend/app/services/ai_llm_settings.py",
-        "backend/app/settings.py"
-      ],
+      "admin_entry": "系统管理 → AI 管理",
+      "consumer_boundary": "无运行时或迁移读取",
+      "consumers": [],
       "references": [],
       "documentation": [
         "DEPLOYMENT.md",
@@ -294,12 +291,11 @@
         "docs/configuration.md"
       ],
       "tests": [
-        "backend/tests/test_ai_llm_daily_quota_api.py",
-        "backend/tests/test_ai_llm_provider.py",
-        "backend/tests/test_indicator_development_execution.py"
+        "backend/tests/test_configuration_surface.py"
       ],
-      "limitations": "无专项现场验收要求",
-      "requirement": "conditional"
+      "limitations": "不自动导入旧凭据",
+      "requirement": "retired",
+      "migration": "在「系统管理 → AI 管理」重新填写模型 API Key，移除旧部署赋值。旧环境变量不再生效。"
     },
     {
       "name": "AI_LLM_BASE_URL",
@@ -845,9 +841,9 @@
       "kind": "环境",
       "scope": "后端门户",
       "lifecycle": "REQUIRED",
-      "phase": "启动及会话签名/验证",
+      "phase": "会话签名及 AI 凭据加解密",
       "default": "无",
-      "required_when": "正式门户签名会话",
+      "required_when": "门户会话与 AI 服务凭据保护",
       "allowed_values": "非纯空白字符串",
       "blank_behavior": "RuntimeError",
       "invalid_behavior": "仅验证非空；生产需强随机值",
@@ -858,7 +854,8 @@
       "admin_entry": "无",
       "consumer_boundary": "本仓源码",
       "consumers": [
-        "backend/app/settings.py"
+        "backend/app/settings.py",
+        "backend/app/services/ai_credentials.py"
       ],
       "references": [],
       "documentation": [
@@ -907,7 +904,7 @@
         "frontend/e2e/fixtures/lineage_remote.py",
         "scripts/retail_eval/fixtures.py"
       ],
-      "limitations": "无专项现场验收要求",
+      "limitations": "所有实例共享并保持稳定。轮换后原会话失效，须重新填写 AI 与 RAG 凭据。",
       "requirement": "required"
     },
     {
@@ -5077,23 +5074,21 @@
     {
       "name": "RAG_SEARCH_SERVICE_TOKEN",
       "kind": "环境",
-      "scope": "后端门户",
-      "lifecycle": "CONDITIONAL",
-      "phase": "启动及请求期",
+      "scope": "历史接口",
+      "lifecycle": "REMOVED",
+      "phase": "升级",
       "default": "无",
-      "required_when": "外部检索或启用相关资产推荐",
-      "allowed_values": "去首尾空白后 1–4096 可打印非空格 ASCII",
-      "blank_behavior": "外部鉴权不可用",
-      "invalid_behavior": "视为空，不派发已鉴权请求",
-      "precedence": "进程环境（已有空串也占位） > backend/.env.local > backend/.env > 根 .env.local > 根 .env > 代码",
-      "effective_source": "进程环境（已有空串也占位） > backend/.env.local > backend/.env > 根 .env.local > 根 .env > 代码",
-      "restart_required": "环境更新需新进程",
+      "required_when": "已退役",
+      "allowed_values": "无",
+      "blank_behavior": "忽略",
+      "invalid_behavior": "忽略",
+      "precedence": "不参与配置",
+      "effective_source": "仅后台 rag.credential",
+      "restart_required": "仅更新凭据无需重启",
       "secret": true,
-      "admin_entry": "无",
-      "consumer_boundary": "本仓源码",
-      "consumers": [
-        "backend/app/settings.py"
-      ],
+      "admin_entry": "系统管理 → AI 管理",
+      "consumer_boundary": "无运行时或迁移读取",
+      "consumers": [],
       "references": [],
       "documentation": [
         "DEPLOYMENT.md",
@@ -5103,12 +5098,11 @@
         "docs/modules.md"
       ],
       "tests": [
-        "backend/tests/test_demo_reset_sqlite.py",
-        "backend/tests/test_demo_restore_personal_overrides.py",
-        "backend/tests/test_rag_search_config_storage.py"
+        "backend/tests/test_configuration_surface.py"
       ],
-      "limitations": "无专项现场验收要求",
-      "requirement": "conditional"
+      "limitations": "不自动导入旧凭据",
+      "requirement": "retired",
+      "migration": "在「系统管理 → AI 管理」重新填写 RAG 服务 Token，移除旧部署赋值。旧环境变量不再生效。"
     },
     {
       "name": "RELEASE_TAG",
@@ -5909,7 +5903,7 @@
       "lifecycle": "CONDITIONAL",
       "phase": "请求期",
       "default": "空",
-      "required_when": "启用模型路径：enabled=true，baseUrl 和 model 必需；其他可省",
+      "required_when": "启用问答前填写服务地址、模型和凭据",
       "allowed_values": "合法 HTTPS，或回环 HTTP；≤2048，无凭据、查询及片段",
       "blank_behavior": "字段缺省使用配置契约默认值，空字符串仅可作为未启用时的地址或模型",
       "invalid_behavior": "管理 API 拒绝非法更新；配置损坏或读取失败时停止模型派发",
@@ -5937,9 +5931,48 @@
       "limitations": "NOT VERIFIED 真实付费模型",
       "requirement": "conditional",
       "reset_policy": "新库重置为默认/Seed，恢复已确认基线字段",
-      "artifact_dependency": "启用依赖后端部署 Key 与可用模型服务",
+      "artifact_dependency": "页面配置的模型凭据和可用的模型服务",
       "storage": "p_code_item.ext_json / AI_LLM_QUOTA_CONFIG / AI_LLM_DAILY_LIMIT",
       "value_type": "字符串"
+    },
+    {
+      "name": "ai.llm.credential",
+      "kind": "后台字段",
+      "scope": "后台参数",
+      "lifecycle": "CONDITIONAL",
+      "phase": "请求期",
+      "default": "未配置",
+      "required_when": "启用模型调用",
+      "allowed_values": "1–4096 个不含空格的可打印 ASCII 字符",
+      "blank_behavior": "省略保留，null 移除，空串拒绝",
+      "invalid_behavior": "拒绝写入或阻止该凭据的服务调用",
+      "precedence": "仅使用页面保存且与服务地址绑定的密文",
+      "effective_source": "p_ai_credential / llm",
+      "restart_required": "无需重启",
+      "secret": true,
+      "admin_entry": "系统管理 → AI 管理 · PUT /api/system/ai-llm-daily-quota",
+      "consumer_boundary": "受保护的管理页面只写，后端调用时解密",
+      "consumers": [
+        "backend/app/services/ai_credentials.py",
+        "backend/app/services/system_management_service.py"
+      ],
+      "references": [
+        "backend/alembic/versions/0033_ai_credentials.py"
+      ],
+      "documentation": [
+        "docs/configuration.md",
+        "backend/schema/README.md"
+      ],
+      "tests": [
+        "backend/tests/test_configuration_surface.py",
+        "backend/tests/test_demo_reset_sqlite.py"
+      ],
+      "limitations": "更换应用签名密钥后需重新填写服务凭据",
+      "requirement": "conditional",
+      "reset_policy": "排除在 JSON 基线之外，同库 Demo 重置保留地址绑定的密文",
+      "artifact_dependency": "各实例共享并妥善保护 APP_SECRET_KEY",
+      "storage": "p_ai_credential.ciphertext / llm",
+      "value_type": "敏感字符串"
     },
     {
       "name": "ai.llm.dailyLimit",
@@ -6011,7 +6044,7 @@
       "limitations": "NOT VERIFIED 真实付费模型",
       "requirement": "optional",
       "reset_policy": "新库重置为默认/Seed，恢复已确认基线字段",
-      "artifact_dependency": "启用依赖后端部署 Key 与可用模型服务",
+      "artifact_dependency": "页面配置的模型凭据和可用的模型服务",
       "storage": "p_code_item.ext_json / AI_LLM_QUOTA_CONFIG / AI_LLM_DAILY_LIMIT",
       "value_type": "布尔"
     },
@@ -6022,7 +6055,7 @@
       "lifecycle": "CONDITIONAL",
       "phase": "请求期",
       "default": "false",
-      "required_when": "启用模型路径：enabled=true，baseUrl 和 model 必需；其他可省",
+      "required_when": "启用问答前填写服务地址、模型和凭据",
       "allowed_values": "严格 JSON 布尔",
       "blank_behavior": "缺省使用配置契约默认值，非法空值不生效",
       "invalid_behavior": "无效已存字段停止调用；应急停用保留原值",
@@ -6051,7 +6084,7 @@
       "limitations": "NOT VERIFIED 真实付费模型",
       "requirement": "conditional",
       "reset_policy": "新库重置为默认/Seed，恢复已确认基线字段",
-      "artifact_dependency": "启用依赖后端部署 Key 与可用模型服务",
+      "artifact_dependency": "页面配置的模型凭据和可用的模型服务",
       "storage": "p_code_item.ext_json / AI_LLM_QUOTA_CONFIG / AI_LLM_DAILY_LIMIT",
       "value_type": "布尔"
     },
@@ -6089,7 +6122,7 @@
       "limitations": "NOT VERIFIED 真实付费模型",
       "requirement": "optional",
       "reset_policy": "新库重置为默认/Seed，恢复已确认基线字段",
-      "artifact_dependency": "启用依赖后端部署 Key 与可用模型服务",
+      "artifact_dependency": "页面配置的模型凭据和可用的模型服务",
       "storage": "p_code_item.ext_json / AI_LLM_QUOTA_CONFIG / AI_LLM_DAILY_LIMIT",
       "value_type": "布尔"
     },
@@ -6128,7 +6161,7 @@
       "limitations": "NOT VERIFIED 真实付费模型",
       "requirement": "optional",
       "reset_policy": "新库重置为默认/Seed，恢复已确认基线字段",
-      "artifact_dependency": "启用依赖后端部署 Key 与可用模型服务",
+      "artifact_dependency": "页面配置的模型凭据和可用的模型服务",
       "storage": "p_code_item.ext_json / AI_LLM_QUOTA_CONFIG / AI_LLM_DAILY_LIMIT",
       "value_type": "整数"
     },
@@ -6139,7 +6172,7 @@
       "lifecycle": "CONDITIONAL",
       "phase": "请求期",
       "default": "空",
-      "required_when": "启用模型路径：enabled=true，baseUrl 和 model 必需；其他可省",
+      "required_when": "启用问答前填写服务地址、模型和凭据",
       "allowed_values": "1–128 字符，无控制字符",
       "blank_behavior": "字段缺省使用配置契约默认值，空字符串仅可作为未启用时的地址或模型",
       "invalid_behavior": "管理 API 拒绝非法更新；配置损坏或读取失败时停止模型派发",
@@ -6169,7 +6202,7 @@
       "limitations": "NOT VERIFIED 真实付费模型",
       "requirement": "conditional",
       "reset_policy": "新库重置为默认/Seed，恢复已确认基线字段",
-      "artifact_dependency": "启用依赖后端部署 Key 与可用模型服务",
+      "artifact_dependency": "页面配置的模型凭据和可用的模型服务",
       "storage": "p_code_item.ext_json / AI_LLM_QUOTA_CONFIG / AI_LLM_DAILY_LIMIT",
       "value_type": "字符串"
     },
@@ -6208,7 +6241,7 @@
       "limitations": "NOT VERIFIED 真实付费模型",
       "requirement": "optional",
       "reset_policy": "新库重置为默认/Seed，恢复已确认基线字段",
-      "artifact_dependency": "启用依赖后端部署 Key 与可用模型服务",
+      "artifact_dependency": "页面配置的模型凭据和可用的模型服务",
       "storage": "p_code_item.ext_json / AI_LLM_QUOTA_CONFIG / AI_LLM_DAILY_LIMIT",
       "value_type": "整数（毫秒）"
     },
@@ -7665,6 +7698,45 @@
       "requirement": "optional"
     },
     {
+      "name": "rag.credential",
+      "kind": "后台字段",
+      "scope": "后台参数",
+      "lifecycle": "CONDITIONAL",
+      "phase": "请求期",
+      "default": "未配置",
+      "required_when": "启用外部检索",
+      "allowed_values": "1–4096 个不含空格的可打印 ASCII 字符",
+      "blank_behavior": "省略保留，null 移除，空串拒绝",
+      "invalid_behavior": "拒绝写入或阻止该凭据的服务调用",
+      "precedence": "仅使用页面保存且与服务地址绑定的密文",
+      "effective_source": "p_ai_credential / rag",
+      "restart_required": "无需重启",
+      "secret": true,
+      "admin_entry": "系统管理 → AI 管理 · PUT /api/system/rag-search-config",
+      "consumer_boundary": "受保护的管理页面只写，后端调用时解密",
+      "consumers": [
+        "backend/app/services/ai_credentials.py",
+        "backend/app/services/system_management_service.py"
+      ],
+      "references": [
+        "backend/alembic/versions/0033_ai_credentials.py"
+      ],
+      "documentation": [
+        "docs/configuration.md",
+        "backend/schema/README.md"
+      ],
+      "tests": [
+        "backend/tests/test_configuration_surface.py",
+        "backend/tests/test_demo_reset_sqlite.py"
+      ],
+      "limitations": "更换应用签名密钥后需重新填写服务凭据",
+      "requirement": "conditional",
+      "reset_policy": "排除在 JSON 基线之外，同库 Demo 重置保留地址绑定的密文",
+      "artifact_dependency": "各实例共享并妥善保护 APP_SECRET_KEY",
+      "storage": "p_ai_credential.ciphertext / rag",
+      "value_type": "敏感字符串"
+    },
+    {
       "name": "rag.enabled",
       "kind": "后台字段",
       "scope": "后台参数",
@@ -7698,7 +7770,7 @@
       "limitations": "无专项现场验收要求",
       "requirement": "conditional",
       "reset_policy": "新库重置为默认/Seed，恢复已确认基线字段",
-      "artifact_dependency": "External 依赖后端 Token 与外部检索服务",
+      "artifact_dependency": "页面配置的 RAG 凭据和可用的外部检索服务",
       "storage": "p_code_item.ext_json / RAG_SEARCH_CONFIG / DEFAULT",
       "value_type": "布尔"
     },
@@ -7739,7 +7811,7 @@
       "limitations": "仅限问答索引准入，相关资产推荐独立。旧服务回滚需恢复原配置行。",
       "requirement": "conditional",
       "reset_policy": "新库重置为默认/Seed，恢复已确认基线字段",
-      "artifact_dependency": "External 依赖后端 Token 与外部检索服务",
+      "artifact_dependency": "页面配置的 RAG 凭据和可用的外部检索服务",
       "storage": "p_code_item.ext_json / RAG_SEARCH_CONFIG / DEFAULT",
       "value_type": "布尔"
     },
@@ -7776,7 +7848,7 @@
       "limitations": "无专项现场验收要求",
       "requirement": "conditional",
       "reset_policy": "新库重置为默认/Seed，恢复已确认基线字段",
-      "artifact_dependency": "External 依赖后端 Token 与外部检索服务",
+      "artifact_dependency": "页面配置的 RAG 凭据和可用的外部检索服务",
       "storage": "p_code_item.ext_json / RAG_SEARCH_CONFIG / DEFAULT",
       "value_type": "枚举或历史缺省"
     },
@@ -7814,7 +7886,7 @@
       "limitations": "无专项现场验收要求",
       "requirement": "conditional",
       "reset_policy": "新库重置为默认/Seed，恢复已确认基线字段",
-      "artifact_dependency": "External 依赖后端 Token 与外部检索服务",
+      "artifact_dependency": "页面配置的 RAG 凭据和可用的外部检索服务",
       "storage": "p_code_item.ext_json / RAG_SEARCH_CONFIG / DEFAULT",
       "value_type": "字符串"
     },
@@ -7852,7 +7924,7 @@
       "limitations": "无专项现场验收要求",
       "requirement": "optional",
       "reset_policy": "新库重置为默认/Seed，恢复已确认基线字段",
-      "artifact_dependency": "External 依赖后端 Token 与外部检索服务",
+      "artifact_dependency": "页面配置的 RAG 凭据和可用的外部检索服务",
       "storage": "p_code_item.ext_json / RAG_SEARCH_CONFIG / DEFAULT",
       "value_type": "枚举"
     },
@@ -7889,7 +7961,7 @@
       "limitations": "无专项现场验收要求",
       "requirement": "optional",
       "reset_policy": "新库重置为默认/Seed，恢复已确认基线字段",
-      "artifact_dependency": "External 依赖后端 Token 与外部检索服务",
+      "artifact_dependency": "页面配置的 RAG 凭据和可用的外部检索服务",
       "storage": "p_code_item.ext_json / RAG_SEARCH_CONFIG / DEFAULT",
       "value_type": "整数（毫秒）"
     },
@@ -7927,7 +7999,7 @@
       "limitations": "无专项现场验收要求",
       "requirement": "optional",
       "reset_policy": "新库重置为默认/Seed，恢复已确认基线字段",
-      "artifact_dependency": "External 依赖后端 Token 与外部检索服务",
+      "artifact_dependency": "页面配置的 RAG 凭据和可用的外部检索服务",
       "storage": "p_code_item.ext_json / RAG_SEARCH_CONFIG / DEFAULT",
       "value_type": "整数"
     },
@@ -8225,10 +8297,9 @@
       "build": [],
       "runtime": [
         "APP_SECRET_KEY",
-        "ASSET_DB_PROFILE",
-        "AI_LLM_API_KEY"
+        "ASSET_DB_PROFILE"
       ],
-      "prerequisites": "后台启用主开关并配置模型地址与模型名。旧部署在启动前按迁移手册导入历史 ENV。",
+      "prerequisites": "后台配置模型地址、模型名和 API Key，再启用问答。历史非敏感参数可按迁移手册导入。",
       "test": "backend/tests/test_ai_ask_execution_service.py",
       "verification_scope": "本地检索和合成 Provider 验证授权、配额及错误处理；真实付费模型 NOT VERIFIED。"
     },
@@ -8239,10 +8310,9 @@
       "build": [],
       "runtime": [
         "APP_SECRET_KEY",
-        "ASSET_DB_PROFILE",
-        "RAG_SEARCH_SERVICE_TOKEN"
+        "ASSET_DB_PROFILE"
       ],
-      "prerequisites": "后台选择 external 并配置服务地址；外部问答生成另需模型 Secret 和后台模型配置。",
+      "prerequisites": "后台配置检索地址和 RAG 凭据，启用外部服务。使用问答生成还需配置模型和 API Key。",
       "test": "backend/tests/test_retrieval_provider.py",
       "verification_scope": "合成 HTTP/检索响应和故障路径；现场检索服务、索引、证书 NOT VERIFIED。"
     },
@@ -8254,12 +8324,10 @@
       "runtime": [
         "APP_SECRET_KEY",
         "ASSET_DB_PROFILE",
-        "AI_LLM_API_KEY",
-        "RAG_SEARCH_SERVICE_TOKEN",
         "DAP_SNAPSHOT_CATALOG_ID",
         "DAP_SNAPSHOT_WORKLOAD_ID"
       ],
-      "prerequisites": "配置 External、索引证明和模型。外部服务需匹配的目录和 workload 身份、受信证书。匿名快照导出按策略另加开关。",
+      "prerequisites": "后台配置 External、索引证明、模型和两类凭据。外部服务需匹配目录和 workload 身份，证书须受信。匿名快照导出按策略另加开关。",
       "test": "backend/tests/test_ai_ask_hybrid.py",
       "verification_scope": "合成授权、来源核验、旧配置迁移与阻断。离线 BGE 和 mTLS 需另跑跨仓用例，生产索引 NOT VERIFIED。"
     },
@@ -8270,10 +8338,9 @@
       "build": [],
       "runtime": [
         "APP_SECRET_KEY",
-        "ASSET_DB_PROFILE",
-        "AI_LLM_API_KEY"
+        "ASSET_DB_PROFILE"
       ],
-      "prerequisites": "后台启用 AI 及指标研发子开关并配置模型，使用者须有现有指标目录访问权限。",
+      "prerequisites": "后台配置模型和 API Key，启用问答及指标研发子开关。使用者须有现有指标目录访问权限。",
       "test": "backend/tests/test_indicator_development_execution.py",
       "verification_scope": "验证登录及游客目录授权、公开投影、后台子开关与应急停用。"
     },

@@ -27,6 +27,8 @@ class ConfigurationSurfaceTests(unittest.TestCase):
             ("backend/app/settings.py", 'os.getenv("AI_ASK_ENABLED")'),
             ("backend/scripts/migrate_ai_llm_env.py", 'os.getenv("AI_LLM_MODEL")'),
             ("backend/app/settings.py", 'os.environ["FLASK_SECRET_KEY"]'),
+            ("backend/app/settings.py", 'os.getenv("AI_LLM_API_KEY")'),
+            ("backend/scripts/migrate_ai_llm_env.py", 'os.getenv("RAG_SEARCH_SERVICE_TOKEN")'),
             ("backend/app/db/facade.py", 'def other(): return os.getenv("ASSET_AUTH_DB_PROFILE")'),
             ("backend/app/service.py", 'from app.db.facade import AUTH_PROFILE_ENV as selector\nos.getenv(selector)'),
             ("frontend/vite.config.js", 'env.DAP_NEW_BUILD_FLAG'),
@@ -93,11 +95,14 @@ class ConfigurationSurfaceTests(unittest.TestCase):
         }
         expected = {
             *brand_fields,
+            "ai.llm.credential", "rag.credential",  # write-only, outside stored preferences
             *(f"ai.llm.{key}" for key in AiAskLlmConfigUpdate.model_json_schema()["properties"]),
             *(f"rag.{key}" for key in RagSearchConfigUpdate.model_json_schema()["properties"]),
             *(f"homepage.{key}" for key in (*HOMEPAGE_FIELDS, *RECOMMENDATION_FIELDS)),
         }
         self.assertEqual(actual, expected)
+        secret_fields = {row["name"] for row in rows if row["kind"] == "后台字段" and row["secret"]}
+        self.assertEqual({"ai.llm.credential", "rag.credential"}, secret_fields)
 
     def test_deployment_template_contains_core_only(self):
         template = (ROOT / "backend/.env.example").read_text(encoding="utf-8")

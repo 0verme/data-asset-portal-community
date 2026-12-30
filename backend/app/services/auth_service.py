@@ -17,15 +17,18 @@ from __future__ import annotations
 # pyright: reportMissingImports=false
 
 import logging
+import secrets
 
 from sqlalchemy import func, select, update
 from werkzeug.security import check_password_hash, generate_password_hash
 
+from ..application.identity import Identity
 from ..db.base import DatabaseConnectionError, redact_sensitive_text
-from ..db.facade import resolve_db_profile_name
+from ..db.facade import database_transaction, resolve_db_profile_name
 from ..db.service import CoreAccess
 from ..db.tables import admin_user
 from ..settings import get_runtime_debug, get_runtime_environment
+from .operation_log_service import OPERATION_TYPE_UPDATE
 
 ADMIN_ROLE = "admin"
 MAINTAINER_ROLE = "maintainer"
@@ -140,6 +143,39 @@ class AuthValidationError(AuthError):
     status_code = 401
 
 
+class PasswordChangeError(AuthError):
+    def __init__(self, code: str, message: str, *, status_code: int = 400):
+        self.code = code
+        self.status_code = status_code
+        super().__init__(message)
+
+
+def new_session_version(previous: int = 0) -> int:
+    """Issue a fresh generation even when a deleted username and ID are reused."""
+    version = secrets.randbelow(2_147_483_647) + 1
+    while version == previous:
+        version = secrets.randbelow(2_147_483_647) + 1
+    return version
+
+
+def _password_change_values(payload: object) -> tuple[str, str]:
+    if not isinstance(payload, dict) or set(payload) != {"currentPassword", "newPassword"}:
+        raise PasswordChangeError("INVALID_PASSWORD_CHANGE", "请仅提交当前密码和新密码。")
+    current, new = payload["currentPassword"], payload["newPassword"]
+    if not isinstance(current, str) or not current:
+        raise PasswordChangeError("INVALID_PASSWORD_CHANGE", "请输入当前密码。")
+    if not isinstance(new, str) or not 8 <= len(new) <= 128 or not new.strip():
+        raise PasswordChangeError("INVALID_PASSWORD_CHANGE", "新密码须为 8 至 128 个字符，且不能全为空白。")
+    try:
+        current.encode("utf-8")
+        new.encode("utf-8")
+    except UnicodeEncodeError:
+        raise PasswordChangeError("INVALID_PASSWORD_CHANGE", "密码包含无效字符。") from None
+    if current == new:
+        raise PasswordChangeError("PASSWORD_UNCHANGED", "新密码不能与当前密码相同。")
+    return current, new
+
+
 class AuthDataSourceError(AuthError):
     code = "AUTH_DATA_SOURCE_ERROR"
     status_code = 503
@@ -242,8 +278,10 @@ class AuthService:
     def _fetch_user(self, username: str) -> dict | None:
         statement = (
             select(
+                admin_user.c.id,
                 admin_user.c.username,
                 admin_user.c.password_hash,
+                admin_user.c.session_version,
                 admin_user.c.display_name,
                 admin_user.c.status,
                 admin_user.c.role,
@@ -286,7 +324,65 @@ class AuthService:
             "role": str(user.get("role") or "").strip().lower(),
             "user": account,
             "name": user.get("display_name") or account,
+            # Capture the version of the exact credential that was checked.
+            # Re-reading after a concurrent password change could bless an old login.
+            "_session_version": int(user.get("session_version", 0)),
         }
+
+    def change_password(self, identity: Identity, payload: object, *, operation_logs) -> None:
+        """Change only the caller's credentials; retire every previous cookie."""
+        from .account_activity import record_password_notice
+
+        if not identity.user or identity.session_version is None:
+            raise AuthValidationError("请先登录。")
+        if self._profile() == "public_demo":
+            raise PasswordChangeError(
+                "DEMO_PASSWORD_CHANGE_DISABLED", "公共演示环境不支持修改密码。", status_code=403,
+            )
+        current, new = _password_change_values(payload)
+        row = self._fetch_user(identity.user)
+        if (not row or (row["status"] or "").upper() != "ACTIVE" or row["username"] != identity.user
+                or row["session_version"] != identity.session_version):
+            raise AuthValidationError("当前登录已失效。")
+        if not check_password_hash(row["password_hash"], current):
+            raise PasswordChangeError("CURRENT_PASSWORD_INCORRECT", "当前密码不正确。", status_code=403)
+
+        user_id = int(row["id"])
+        version = new_session_version(identity.session_version)
+        # Hash before the write transaction. Compare the checked row at update
+        # time so concurrent changes and administrator resets cannot be lost.
+        statement = (
+            update(admin_user)
+            .where(
+                admin_user.c.id == user_id,
+                admin_user.c.username == identity.user,
+                admin_user.c.status == row["status"],
+                admin_user.c.session_version == identity.session_version,
+                admin_user.c.password_hash == row["password_hash"],
+            )
+            .values(password_hash=build_password_hash(new), session_version=version,
+                    updated_at=func.current_timestamp())
+        )
+        try:
+            with database_transaction() as transaction, operation_logs.audit(
+                module_name="用户管理",
+                operation_type=OPERATION_TYPE_UPDATE,
+                operation_object=identity.user,
+                operation_desc="自助修改密码",
+                transaction=transaction,
+            ):
+                if self._db.execute(statement) != 1:
+                    raise PasswordChangeError(
+                        "PASSWORD_CHANGE_CONFLICT", "账号状态已变更，请重新登录。", status_code=409,
+                    )
+                record_password_notice(self._db, user_id)
+        except PasswordChangeError:
+            raise
+        except Exception as error:
+            # Driver exception strings may include bound hashes. Never log
+            # the statement, its parameters or the original exception here.
+            LOGGER.error("Password change rolled back: %s", type(error).__name__)
+            raise AuthExecutionError("更新密码失败。", cause_type=type(error).__name__) from None
 
 
 def build_password_hash(password: str) -> str:

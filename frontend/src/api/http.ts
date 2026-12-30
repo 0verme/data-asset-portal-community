@@ -42,6 +42,7 @@ export interface RemoteRequestOptions {
   signal?: AbortSignal | null | undefined;
   headers?: Record<string, string> | undefined;
   cache?: RequestCache | undefined;
+  redirect?: RequestRedirect | undefined;
   /** Keep the original decimal token for catalog keys outside the JS safe integer range. */
   exactCatalogIds?: CatalogIdMode | undefined;
 }
@@ -256,6 +257,7 @@ export async function requestRemote<T = unknown>(path: string, options: RemoteRe
           },
           signal: controller.signal,
           ...(options.cache ? { cache: options.cache } : {}),
+          ...(options.redirect ? { redirect: options.redirect } : {}),
         };
         if (options.body !== undefined) {
           fetchInit.body = isFormData ? options.body as FormData : JSON.stringify(options.body);

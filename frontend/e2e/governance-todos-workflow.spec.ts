@@ -86,3 +86,21 @@ test("Mock: bulk edits on mobile preserve selection scope and export the filtere
   expect(content.trim().split(/\r?\n/)).toHaveLength(4);
   expect(content.match(/urgent/g)).toHaveLength(3);
 });
+
+test("Mock: clear a filter or a selection without resetting the whole view", async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1600, height: 960 });
+  await page.goto("/governance-todos?lang=zh-CN");
+  const rows = page.locator(".todo-table tbody tr");
+  await expect(rows.first()).toBeVisible();
+  await expect(rows.filter({ hasText: "核对销售额与净销售额的退款统计范围" }).locator(".todo-first-asset")).toHaveText("销售额");
+  const before = await rows.count();
+  await page.screenshot({ path: testInfo.outputPath("governance-board.png"), animations: "disabled" });
+  await rows.first().getByRole("checkbox").click();
+  await page.getByRole("button", { name: "取消选择" }).click();
+  await expect(rows.first().getByRole("checkbox")).not.toBeChecked();
+  await page.getByRole("combobox", { name: "优先级" }).click();
+  await page.getByRole("option", { name: "紧急" }).click();
+  await expect(rows.first()).toContainText("紧急");
+  await page.getByRole("button", { name: "移除筛选 紧急" }).click();
+  await expect(rows).toHaveCount(before);
+});

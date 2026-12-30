@@ -91,9 +91,21 @@ Kumo 桥接还定义 --dap-* 语义映射，并把它们映射到 Kumo 的颜色
 
 门户首页、11 个业务工作台和 404 页面统一挂载 [AppHeader.tsx](src/components/app/AppHeader.tsx)，由 [App.tsx](src/App.tsx) 在 [AppShell.tsx](src/components/app/AppShell.tsx) 内提供会话、权限菜单、路由与搜索回调。业务模块不得另建 Header、主导航或复制 `.mainnav`，也不得在模块样式文件中覆盖 `.topbar`、`.brand`、`.mainnav` 或顶栏操作区按钮样式。公共 Header 的视觉规则统一归属 [app.css](src/styles/app.css) 与 [appearance-settings.css](src/appearance/appearance-settings.css)。
 
+#### 宽屏工作空间
+
+可视宽度达到 1200px 后，门户、业务模块和系统管理的共享 Header 启用 [WorkspaceRail](src/components/app/WorkspaceRail.tsx)。导航与账号仍由同一个 Header 渲染。菜单读取当前会话的可见项，保留「全部功能」、品牌、主题、语言与账号操作。侧栏展开宽度为 188px，达到 1400px 后为 206px，折叠宽度为 68px。顶栏高 64px。导航与布局使用 [workspace.css](src/styles/workspace.css)，目录与筛选组件使用 [catalog.css](src/styles/catalog.css)。
+
+- 首页使用动态球体、波纹和权限过滤后的统计与快捷入口。结果页保留输入框与搜索范围，分组内继续使用原资产跳转逻辑。
+- 数仓详情把原来的分层与主题域筛选移至顶栏抽屉。字段筛选仅作用于当前表，DDL、风险和修改操作沿用原有接口和权限。
+- 资产目录将模块导航、业务筛选分开折叠。宽表保留列宽、固定操作列及局部滚动。分组视图可单独收起任一组。折叠操作保留当前数据、过滤条件与分页。
+- 指标研发是门户的子视图。引导字段仅用于补充用户输入，多方案结果支持并排核对。指标维护使用当前可见的登记记录作口径比较，编辑预览不自动保存。
+- 血缘页把业务筛选放入顶栏抽屉。DAP 负责根节点与视图选择、授权数据加载和证据展示。图谱由 Lineage Viewer 1.5.0 的 React 封装渲染，宿主仅通过公开接口设置主题、布局和交互。
+- 系统管理把子导航放在内容上方。检索服务配置与模型额度分别拥有独立的保存和重试操作。窄屏采用单列。
+- 低于 1200px 时恢复常规 Header。跨断点只调整导航和内容布局，不重建业务模块或清空草稿。紧凑宽度下的水平导航沿用下述规范。
+
 #### 共有 Header 视觉不变量（以首页 V2.2 为统一基准）
 
-同一视口、同一主题、同一语言与角色下，所有路由的共有 Header 元素必须保持一致的计算样式与实际几何尺寸：
+同一视口、同一主题、同一语言与角色下，采用常规布局的路由共享以下 Header 样式和尺寸。
 
 - **顶栏外框（`.topbar`）**：桌面端（`>= 769px`）采用 `width: min(1360px, calc(100% - 44px))`、`margin: 0 auto`、`min-height: 68px`、`padding: 0`、`gap: 13px`，透明背景、无底边框；移动端（`< 769px`）采用 `width: 100%`、`min-height: 58px`、`padding: 0 12px`、`gap: 6px`。
 - **品牌区（`.topbar-brand` / `.brand`）**：桌面端 Logo（`.brand-mark`）为 `35px × 35px`、`border-radius: 10px`，品牌名（`.brand-name`）为 `17px`、`font-weight: 600`、`letter-spacing: -0.02em`（`<= 860px` 收敛为 `14px`），英文副标题（`small`）为 `11px`，随品牌槽的实际空间显示或收起；移动端 Logo 为 `32px × 32px`、`border-radius: var(--radius-sm)`，品牌名为 `13px` 并由 `mobile-brand` 容器查询在极窄可用宽度下自动收起。

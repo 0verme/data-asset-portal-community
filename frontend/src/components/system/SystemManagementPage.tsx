@@ -1,3 +1,4 @@
+import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import type { SystemRoute } from "../../routing/types.ts";
 import type { UseRoleModuleResult } from "../../hooks/useRoleModule.ts";
@@ -35,7 +36,18 @@ export function SystemManagementPage({
   onActionHandled,
 }: SystemManagementPageProps) {
   const { t } = useTranslation("common");
-  const systemModule: UseSystemModuleResult = useSystemModule({ page: route.page, query, requireLogin, actionIntent, onActionHandled });
+  // The global default gate checks asset writes. Directory-only operators can
+  // maintain the system resources explicitly granted to their own account.
+  const requireDirectoryWrite = useCallback<SystemManagementPageProps["requireLogin"]>((action, permission) => {
+    if (!canEdit) return false;
+    if (permission) return requireLogin(action, permission);
+    if (route.page === "users") return requireLogin(action, "system:user:write");
+    if (route.page === "param-dicts") return requireLogin(action, "system:param:write");
+    return false;
+  }, [canEdit, requireLogin, route.page]);
+  const systemModule: UseSystemModuleResult = useSystemModule({
+    page: route.page, query, requireLogin: requireDirectoryWrite, actionIntent, onActionHandled,
+  });
   const {
     loading,
     error,
@@ -156,7 +168,7 @@ export function SystemManagementPage({
       )}
 
       <FormModal
-        open={userModal.open}
+        open={canEdit && route.page === "users" && userModal.open}
         title={t(userModal.mode === "edit" ? "systemFeedback.dialog.editUser" : "systemManagement.newUser")}
         subtitle={userModal.mode === "edit" ? t("systemFeedback.dialog.editing", { name: userModal.initial?.username || "-" }) : t("systemFeedback.dialog.newUser")}
         icon="user"
@@ -169,7 +181,7 @@ export function SystemManagementPage({
       </FormModal>
 
       <FormModal
-        open={roleModule.modal.open}
+        open={canEdit && route.page === "roles" && roleModule.modal.open}
         title={t(roleModule.modal.mode === "edit" ? "systemFeedback.dialog.editRole" : "systemManagement.newRole")}
         subtitle={roleModule.modal.mode === "edit" ? t("systemFeedback.dialog.editing", { name: roleModule.modal.initial?.roleCode || "-" }) : t("systemFeedback.dialog.newRole")}
         icon="shield"
@@ -182,7 +194,7 @@ export function SystemManagementPage({
       </FormModal>
 
       <FormModal
-        open={paramModal.open}
+        open={canEdit && route.page === "param-dicts" && paramModal.open}
         title={t(paramModal.mode === "edit" ? "systemFeedback.dialog.editParam" : "systemManagement.newParam")}
         subtitle={paramModal.mode === "edit" ? t("systemFeedback.dialog.editing", { name: paramModal.initial?.code || "-" }) : t("systemFeedback.dialog.newParam")}
         icon="book"

@@ -1,8 +1,10 @@
-import { useCallback, useLayoutEffect, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { CheckCircle, ClockCountdown, ClipboardText, ListChecks, Trash, UserCircle } from "@phosphor-icons/react";
 import { useTranslation } from "react-i18next";
 import {
   exportTodos, getTodos, type Todo, type TodoList, type TodoQuery,
 } from "../../api/governanceTodos.ts";
+import { useHomeTask } from "../app/SessionLibrary.tsx";
 import { useTodoMutation, useTodoResource } from "../../hooks/useTodoResource.ts";
 import type { TodoDestination } from "../../routing/todoAssetTarget.ts";
 import {
@@ -15,7 +17,7 @@ import { assetTypes, priorities, sorts, statuses, views, type TodoAccess } from 
 import { PriorityBadge, StatusBadge, TodoDetail } from "../governanceTodos/TodoDetail.tsx";
 import { TodoBatchDialog, TodoEditor } from "../governanceTodos/TodoEditor.tsx";
 import { AssigneePicker } from "../governanceTodos/TodoPickers.tsx";
-import { Highlight, Icon } from "../ui.tsx";
+import { Highlight, Icon, initial } from "../ui.tsx";
 import "../governanceTodos/todos.css";
 
 interface ViewProps extends TodoAccess {
@@ -25,6 +27,7 @@ interface ViewProps extends TodoAccess {
   onOpenAsset: (asset: TodoDestination) => void;
 }
 
+const viewIcons = { all: ListChecks, mine: UserCircle, overdue: ClockCountdown, review: ClipboardText, completed: CheckCircle, deleted: Trash };
 type Filters = Required<TodoQuery>;
 const defaults: Filters = {
   q: "", status: "", assignee: "", unassigned: false, priority: "", assetType: "", view: "all",
@@ -41,6 +44,14 @@ interface ToolbarProps {
 function Toolbar({ filters, update, reset, onUnavailable }: ToolbarProps) {
   const { t } = useTranslation("governanceTodos");
   const asc = filters.order === "asc";
+  const active: { key: string; label: string; patch: TodoQuery }[] = [];
+  if (filters.status) active.push({ key: "status", label: t(`status.${filters.status}`), patch: { status: "" } });
+  if (filters.priority) active.push({ key: "priority", label: t(`priority.${filters.priority}`), patch: { priority: "" } });
+  if (filters.unassigned || filters.assignee) {
+    active.push({ key: "assignee", label: filters.unassigned ? t("list.unassigned") : filters.assignee,
+      patch: { unassigned: false, assignee: "" } });
+  }
+  if (filters.assetType) active.push({ key: "assetType", label: t(`assetType.${filters.assetType}`), patch: { assetType: "" } });
   return (
     <div className="todo-row todo-filters">
       <Select<Filters["status"]> value={filters.status} aria-label={t("fields.status")}
@@ -62,6 +73,14 @@ function Toolbar({ filters, update, reset, onUnavailable }: ToolbarProps) {
         <IconButton icon={<Icon name={asc ? "up" : "down"} />} aria-label={t(asc ? "list.desc" : "list.asc")}
           onClick={() => update({ order: asc ? "desc" : "asc" })} />
       </div>
+      {active.length > 0 && <div className="todo-row todo-filter-tags">
+        {active.map(({ key, label, patch }) => (
+          <Button key={key} variant="tertiary" size="sm" aria-label={t("list.clearFilter", { filter: label })}
+            onClick={() => update(patch)}>
+            {label}<Icon name="close" size={12} />
+          </Button>
+        ))}
+      </div>}
     </div>
   );
 }
@@ -88,7 +107,10 @@ function TodoRows({ data, filters, access, open, onUnavailable, refresh }: RowsP
           indeterminate={selected.length > 0 && selected.length < data.items.length}
           onCheckedChange={checked => setSelection(checked ? data.items.map(item => item.id) : [])} />
         <Button size="sm" disabled={!selected.length} onClick={() => setBatch(true)}>{t("action.batch")}</Button>
-        {selected.length > 0 && <span>{t("list.selected", { number: selected.length })}</span>}
+        {selected.length > 0 && <>
+          <span role="status">{t("list.selected", { number: selected.length })}</span>
+          <Button size="sm" variant="tertiary" onClick={() => setSelection([])}>{t("list.clearSelection")}</Button>
+        </>}
       </div>}
       <div className="tbl-wrap">
         <WideTableScroll ariaLabel={t("title")}>
@@ -113,15 +135,22 @@ function TodoRows({ data, filters, access, open, onUnavailable, refresh }: RowsP
                           {t(`source.${item.source}`)} · {item.health
                             ? <>{t(`reports.module.${item.health.asset.module}`)} · {item.health.asset.name}</>
                             : item.assets.length ? t("list.assets", { number: item.assets.length }) : t("list.none")}
+                          {!item.health && item.assets[0]?.name && <span className="todo-first-asset" translate="no" title={item.assets[0].name}>
+                            <Highlight text={item.assets[0].name} q={filters.q} />
+                          </span>}
                         </small>
                       </div>
                     </div>
                   </td>
                   <td data-label={t("fields.status")}><span><StatusBadge todo={item} /></span></td>
                   <td data-label={t("fields.priority")}><span><PriorityBadge todo={item} /></span></td>
-                  <td data-label={t("fields.assignee")}>{item.assignee ?? t("list.unassigned")}</td>
+                  <td data-label={t("fields.assignee")}>
+                    {item.assignee ? <span className="todo-assignee">
+                      <span aria-hidden>{initial(item.assignee)}</span>{item.assignee}
+                    </span> : <small>{t("list.unassigned")}</small>}
+                  </td>
                   <td data-label={t("fields.dueDate")}>
-                    <span className={item.overdue ? "todo-late" : ""}>{item.dueDate ?? "—"}
+                    <span className={item.overdue ? "todo-late" : ""}>{item.dueDate ? <time dateTime={item.dueDate}>{item.dueDate}</time> : "—"}
                       {item.overdue && <Badge tone="danger">{t("views.overdue")}</Badge>}
                     </span>
                   </td>
@@ -156,9 +185,20 @@ interface RecordPanel {
 
 export function GovernanceTodosView({ query, setQuery, onOpenAsset, canReadReports, ...access }: ViewProps) {
   const { t } = useTranslation("governanceTodos");
-  const [filters, setFilters] = useState(() => ({ ...defaults, q: query }));
-  const [panel, setPanel] = useState<RecordPanel | "new" | null>(null);
   const [reports, setReports] = useState<ReportSelection | null>(null);
+  const task = useHomeTask();
+  const [filters, setFilters] = useState<Filters>(() => ({ ...defaults, q: query, view: task ? "mine" : "all" }));
+  const [panel, setPanel] = useState<RecordPanel | "new" | null>(() => task?.id ? { id: task.id, edit: false } : null);
+  // The account dialog can also open a notification from this same route.
+  const lastTask = useRef(task);
+  useLayoutEffect(() => {
+    if (task && task !== lastTask.current) {
+      setReports(null);
+      setFilters(current => ({ ...defaults, q: query, view: "mine", pageSize: current.pageSize }));
+      setPanel(task.id ? { id: task.id, edit: false } : null);
+    }
+    lastTask.current = task;
+  }, [task, query]);
   const load = useCallback((signal: AbortSignal) => getTodos(filters, signal), [filters]);
   const { data, error, loading, reload } = useTodoResource(load, undefined, filters.q ? 180 : 0);
 
@@ -200,7 +240,7 @@ export function GovernanceTodosView({ query, setQuery, onOpenAsset, canReadRepor
     <section className="todo-page" aria-labelledby="todo-title">
       <header className="page-head workspace-page-header">
         <div>
-          <h1 id="todo-title" className="page-title"><Icon name="list" size={21} color="var(--ink-2)" />{t("title")}</h1>
+          <h1 id="todo-title" className="page-title"><Icon name="list" size={21} color="var(--accent)" />{t("title")}</h1>
           <div className="page-sub">{query ? t("list.search", { query }) : t("subtitle")}</div>
         </div>
         <div className="head-actions">
@@ -221,13 +261,20 @@ export function GovernanceTodosView({ query, setQuery, onOpenAsset, canReadRepor
       {access.canExport && data && data.total > 2000 && <p>{t("list.exportHint")}</p>}
       {download.error && <p role="alert">{t(`problem.${download.error}`)}</p>}
       <Tabs className="todo-views" appearance="line" aria-label={t("list.views")} value={filters.view}
-        tabs={views.filter(view => view !== "deleted" || access.canDelete).map(value => ({
-          value, label: <span>{t(`views.${value}`)} <b>{data?.counts[value] ?? "—"}</b></span>,
-        }))}
+        tabs={views.filter(view => view !== "deleted" || access.canDelete).map(value => {
+          const ViewIcon = viewIcons[value];
+          return {
+            value,
+            label: <span className="todo-view-label" data-view={value}>
+              <ViewIcon size={16} aria-hidden />{t(`views.${value}`)} <b>{data?.counts[value] ?? "—"}</b>
+            </span>,
+          };
+        })}
         onValueChange={value => {
           const view = views.find(candidate => candidate === value);
           if (view) update({ view });
         }} />
+      <div className="todo-board">
       <Toolbar onUnavailable={unavailable} filters={filters} update={update} reset={reset} />
       {loading && <LoadingState title={t("detail.loading")} desc={null} />}
       {error && <ErrorState title={t("problem.load")} desc={t(`problem.${error}`)} onRetry={reload} />}
@@ -239,6 +286,7 @@ export function GovernanceTodosView({ query, setQuery, onOpenAsset, canReadRepor
         <TablePagination ariaLabel={t("title")} page={data.page} pageSize={data.pageSize} total={data.total}
           onPageChange={page => update({ page })} onPageSizeChange={pageSize => update({ pageSize })} />
       </>}
+      </div>
       {panel === "new" && access.canEdit &&
         <TodoEditor onCancel={() => setPanel(null)} onSaved={saved} onUnavailable={unavailable} />}
       {panel && panel !== "new" &&

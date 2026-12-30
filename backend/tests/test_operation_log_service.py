@@ -64,13 +64,16 @@ class OperationLogServiceUnitTests(unittest.TestCase):
             operation_type="CREATE",
             operation_object="item",
             before={"password": "p", "token": "t", "safe": "kept"},
-            after={"jdbc_url": "jdbc:secret", "connectionString": "secret"},
+            after={"jdbc_url": "jdbc:secret", "connectionString": "secret",
+                   "currentPassword": "former-value", "newPassword": "replacement-value"},
         )
         compiled = statement.compile(dialect=sqlite.dialect())
         params = compiled.params
         self.assertIn("[REDACTED]", params["request_params"])
         self.assertIn("kept", params["request_params"])
         self.assertNotIn("jdbc:secret", params["request_params"])
+        self.assertNotIn("former-value", params["request_params"])
+        self.assertNotIn("replacement-value", params["request_params"])
         self.assertNotIn("'p'", str(compiled))
         self.assertNotIn("'t'", str(compiled))
 

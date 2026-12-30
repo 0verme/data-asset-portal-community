@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import "./standardsWorkspace.css";
 import type { CatalogId } from "../utils/catalogId.ts";
 import { mappingErrorMessage } from "./fieldMapping/mappingErrorMessage.ts";
 import type { TFunction } from "i18next";
@@ -35,6 +36,7 @@ import {
   type FieldMappingTableSummary,
 } from "../api/fieldMapping.ts";
 import { API_MODE } from "../config/apiMode.ts";
+import { MappingInspection, MappingInspectionTrigger } from "./fieldMapping/MappingInspection.tsx";
 import { MappingReferences } from "./fieldMapping/MappingReferences.tsx";
 import { formatFieldMappingLoadMode, hasConfiguredFieldMappingValue, isFieldMappingLoadModeKey, LOAD_MODE_META } from "../api/fieldMappingModel.ts";
 import { DEFAULT_MAPPING_ROUTE } from "../config/defaults.ts";
@@ -315,6 +317,7 @@ export function FieldMappingPage({
   canExport, canReadReferences, canWriteReferences,
 }: FieldMappingPageProps) {
   const { t } = useTranslation("fieldMapping");
+  const [inspectedRow, inspect] = useState<EnrichedFieldMappingRow | null>(null);
   const [selectedField, setSelectedField] = useState<CatalogId | null>(null);
   const routeFilters = useMemo(
     () => ({
@@ -805,6 +808,13 @@ export function FieldMappingPage({
         draftFilters={draftFilters}
         onToggle={() => setFilterOpen((current) => !current)}
         onChange={setDraftValue}
+        onDiscard={() => setDraftFilters(filters)}
+        onRemove={linkedView ? undefined : key => {
+          setPage(1);
+          setFilters(current => ({ ...current, [key]: "" }));
+          // Preserve any unrelated staged edits when clearing an applied filter.
+          setDraftFilters(current => ({ ...current, [key]: "" }));
+        }}
         onReset={handleResetFilters}
         onApply={() => {
           setPage(1);
@@ -907,14 +917,19 @@ export function FieldMappingPage({
                 />
                 <tbody>
                   {tab === "field" ? fieldPageRows.map((row) => (
-                    <tr key={`${row.tablePk ?? fieldMappingTableIdentityKey(row)}-${row.srcField}-${row.targetField || ""}`}>
+                    <tr key={`${row.tablePk ?? fieldMappingTableIdentityKey(row)}-${row.fieldPk ?? row.srcField}-${row.targetField || ""}`}>
                       {FIELD_COLUMNS.map((column) => (
                         <td
                           key={column.key}
+                          aria-label={column.key === "srcField" ? row.srcField || t("cells.notFilled") : undefined}
                           className={column.cellClassName ?? ""}
                           title={column.title?.(row, t)}
                         >
-                          {renderFieldCell(row, column.key, t)}
+                          {column.key === "srcField" ? (
+                            <MappingInspectionTrigger field={row.srcField} onClick={() => inspect(row)}>
+                              {renderFieldCell(row, column.key, t)}
+                            </MappingInspectionTrigger>
+                          ) : renderFieldCell(row, column.key, t)}
                           {column.key === "mappingRule" && API_MODE === "remote" && canReadReferences && row.fieldPk != null &&
                             <Button onClick={() => setSelectedField(row.fieldPk!)}>{t("results.references")}</Button>}
                         </td>
@@ -942,6 +957,13 @@ export function FieldMappingPage({
 
           </>
         )}
+        {inspectedRow && fieldPageRows.includes(inspectedRow) && <MappingInspection
+          row={inspectedRow} close={() => inspect(null)} loadMode={renderLoadMode(inspectedRow.loadMode, t)}
+          references={API_MODE === "remote" && canReadReferences && inspectedRow.fieldPk != null ? () => {
+            setSelectedField(inspectedRow.fieldPk ?? null);
+            inspect(null);
+          } : undefined}
+        />}
         {selectedField != null && canReadReferences && <MappingReferences field={selectedField} canWrite={canWriteReferences} close={() => setSelectedField(null)} />}
         <TablePagination
           ariaLabel={t("results.paginationLabel")}

@@ -1,6 +1,8 @@
+import { useRef, useState } from "react";
+import { Columns } from "@phosphor-icons/react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
-import { Badge } from "../ui/index.ts";
+import { Badge, Button } from "../ui/index.ts";
 import type { AiAskExecutionEvent } from "../api/aiAskExecution.ts";
 import { developmentCounts, type DevelopmentAnswer, type DevelopmentMatch, type IndicatorRegistration } from "../api/indicatorDevelopment.ts";
 import { INDICATOR_AGGREGATION_OPTIONS } from "../data/indicators.ts";
@@ -38,7 +40,7 @@ function MatchDetails({ match, repeated }: { match: DevelopmentMatch; repeated: 
           <dt>{t("development.formula")}</dt><dd><code>{fact.caliberFormula || "—"}</code></dd>
           <dt>{t("development.aggregation")}</dt><dd>{aggregationLabel(fact.aggregation, t)}</dd>
         </dl>
-        <div className="sp-dev-advice">
+        <div className="sp-dev-advice" data-advice={advice.evidence ? advice.kind : "manual"}>
           <strong>{advice.evidence
             ? <>{t("development.adviceTitle")} · {t(`development.advice.${advice.kind}`)}</>
             : t("development.manualReview")}</strong>
@@ -68,6 +70,8 @@ function MatchDetails({ match, repeated }: { match: DevelopmentMatch; repeated: 
 
 export function IndicatorDevelopmentResult({ answer, events }: { answer: DevelopmentAnswer; events: AiAskExecutionEvent[] }) {
   const { t } = useTranslation();
+  const [compare, setCompare] = useState(false);
+  const article = useRef<HTMLElement>(null);
   const result = answer.development;
   const comparison = events.filter(e => e.stepId === "generating" && e.event.startsWith("step_")).at(-1);
   const comparisonNotice = answer.reasonCode === "llm_timeout" ? t("development.comparisonTimeout")
@@ -75,7 +79,7 @@ export function IndicatorDevelopmentResult({ answer, events }: { answer: Develop
   const counts = developmentCounts(result);
   const branches = result.branches;
   const overview = developmentOverview(result);
-  return <article className="sp-development" aria-label={t("development.mode")}>
+  return <article ref={article} data-compare={compare} className="sp-development" aria-label={t("development.mode")}>
     <header>
       <Badge tone={answer.status === "partial_answer" ? "warning" : "info"}>{t(`development.${answer.status}`)}</Badge>
       <h2>{result.target}</h2><p>{result.query}</p>
@@ -93,7 +97,19 @@ export function IndicatorDevelopmentResult({ answer, events }: { answer: Develop
         </dl>
       </details>}
     </header>
-    <section className="sp-dev-overview"><h3>{t("development.overview")}</h3>
+    <div role="group" aria-label={t("metricStudio.jump")} className="ms-result-nav">
+      {(["overview", "targets", "branches", "confirm"] as const).map(key =>
+        <Button type="button" variant="tertiary" size="sm" key={key} onClick={() => {
+          const target = article.current?.querySelector<HTMLElement>(`[data-section="${key}"]`);
+          target?.focus({ preventScroll: true });
+          target?.scrollIntoView({ block: "start" });
+        }}>{t(`development.${key}`)}</Button>)}
+      {branches.length > 1 && <Button type="button" variant="secondary" size="sm" aria-pressed={compare}
+        onClick={() => setCompare(!compare)} className="ms-compare">
+        <Columns size={16} aria-hidden="true" />{t("metricStudio.compare")}
+      </Button>}
+    </div>
+    <section data-section="overview" tabIndex={-1} className="sp-dev-overview"><h3>{t("development.overview")}</h3>
       <div className="sp-dev-coverage">
         <strong>{overview.incomplete
           ? t("development.reviewCoverage", { total: overview.total, incomplete: overview.incomplete })
@@ -105,16 +121,16 @@ export function IndicatorDevelopmentResult({ answer, events }: { answer: Develop
       <p>{t("development.reuseReview", { assets: counts.assets, reviewable: overview.reviewable })}</p>
       <p className="sp-dev-note">{t("development.countDefinition")}</p>
     </section>
-    <section><h3>{t("development.targets")}</h3>
+    <section data-section="targets" tabIndex={-1}><h3>{t("development.targets")}</h3>
       <p className="sp-dev-note" id="sp-dev-leave-notice">{t("development.leaveNotice")}</p>
-      {overview.targets.map(({ b, i, repeated }) => <div key={b.expression}>
+      <div className="ms-alternatives">{overview.targets.map(({ b, i, repeated }) => <div key={b.expression}>
         {branches.length > 1 && <h4>{t("development.branch", { n: i + 1 })} · <code>{b.expression}</code></h4>}
         <MatchDetails match={b.target} repeated={repeated} />
-      </div>)}
+      </div>)}</div>
     </section>
-    <section><h3>{t("development.branches")}</h3>
+    <section data-section="branches" tabIndex={-1}><h3>{t("development.branches")}</h3>
       {overview.conditions.length > 0 && <p>{t("development.conditions")} · {overview.conditions.join(" · ")}</p>}
-      {overview.branches.map(({ b, i, operands }) => <section className="sp-dev-branch" key={b.expression}>
+      <div className="ms-alternatives">{overview.branches.map(({ b, i, operands }) => <section className="sp-dev-branch" key={b.expression}>
         <h4>{t("development.branch", { n: i + 1 })} <code>{b.expression}</code></h4>
         {operands.map(({ key, op, repeated }) => <div className="sp-dev-operand" key={key}>
           <h5><code>{key}</code> {op.label}</h5>
@@ -129,9 +145,9 @@ export function IndicatorDevelopmentResult({ answer, events }: { answer: Develop
             </div>)}
           </aside>}
         </div>)}
-      </section>)}
+      </section>)}</div>
     </section>
-    <section><h3>{t("development.confirm")}</h3>
+    <section data-section="confirm" tabIndex={-1}><h3>{t("development.confirm")}</h3>
       {result.pending.map((k, i) => <p key={i}>{t(`development.pending.${k}`)}</p>)}
       {branches.map((b, i) => {
         const zero = b.zeroDenominator;
