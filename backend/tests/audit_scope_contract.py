@@ -8,6 +8,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.sql import visitors
 from sqlalchemy.sql.selectable import Subquery
 
+from backend.app.db.core import _compile_for_jdbc
 from backend.app.db.facade import database_transaction
 from backend.app.db.reference_candidates import decision, evidence
 from backend.app.db.tables import operation_log
@@ -32,6 +33,15 @@ class AuditScopeContract:
         self.assertEqual(sizes, [size for _, size in results])
         sql = [s for s, _, _ in self.executed_sql if s.lstrip().lower().startswith("select")]
         self.assertEqual(len(sizes), len(sql), sql)
+        if self.provider == "sqlite":
+            for statement, _ in results:
+                jdbc, params, provider = _compile_for_jdbc(
+                    "offline", statement, config={"type": "gaussdb", "schema": "dap"},
+                )
+                self.assertEqual("gaussdb", provider.name)
+                self.assertIn("dap.p_", jdbc)
+                self.assertNotIn(self.prefix, jdbc)
+                self.assertEqual(jdbc.count("?"), len(params))
 
     def _assert_page_keys(self, query, columns):
         pages = {part.element for part in visitors.iterate(query)
@@ -98,6 +108,18 @@ class AuditScopeContract:
             with self.assertRaises(OperationLogNotFoundError):
                 service.get_log_detail(key, scoped_user_id=owner)
 
+        if self.provider == "sqlite":  # Private fixture. Never advance shared sequences.
+            ids = (0, 2**53, 2**53 + 1, 2**63 - 1)
+            service._db.insert_rows(operation_log, [
+                dict(id=value, user_id=owner, module_name=self.prefix, operation_type="update",
+                     result_status="success", cost_time_ms=1) for value in ids
+            ])
+            for value in ids:
+                with self._audit_reads(service._db, [1]):
+                    self.assertEqual(value, service.get_log_detail(value, scoped_user_id=owner)["id"])
+            with self.assertRaises(OperationLogNotFoundError):
+                service.get_log_detail("²", scoped_user_id=owner)
+
     def _history_fixture(self):
         key, owner = self.prefix + "key", self.prefix + "user"
         # Isolate scope selection without replacing the shared pilot configuration.
@@ -159,5 +181,7 @@ class AuditScopeContract:
         for version in (1, 3, 5, 7, 11, 2**31, 2**63 - 1, 2**63, 10**70):
             with self.assertRaisesRegex(review.CandidateMissing, "治理历史不可用"):
                 review.historical_evidence(key, version, 1, 2, **own)
+        with self.assertRaisesRegex(review.CandidateMissing, "治理证据不可用"):
+            review.historical_evidence(key, 12, 1, 2, user=None, read_all=True)
         site = review.historical_evidence(key, 2, 2, 2, user=None, read_all=True)
         self.assertEqual([1, 1], [r["targetAssetId"] for r in site["items"]])

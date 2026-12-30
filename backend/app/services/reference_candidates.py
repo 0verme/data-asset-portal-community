@@ -248,21 +248,22 @@ def _historical_decision(scope_key, key, version, user, read_all):
         raise CandidateMissing("治理历史不可用")
     where = _history_predicates(scope_key, key, user, read_all)
     query = select(*_EVENT_COLUMNS).where(*where, decision.c.version == literal(version, BigInteger()))
+    # The original decision must belong to the same scope even for a site
+    # reader. A left join preserves the two distinct not-found responses.
+    original = decision.alias("original")
+    visible = [
+        original.c.scope_key == decision.c.scope_key,
+        original.c.candidate_key == decision.c.candidate_key,
+        original.c.version == decision.c.evidence_version,
+    ]
     if not read_all:
-        # A revocation may point at another decision. Check both owners in
-        # one statement while retaining the two distinct not-found responses.
-        original = decision.alias("original")
-        query = query.add_columns(original.c.version.label("visible_version")).outerjoin(original, and_(
-            original.c.scope_key == decision.c.scope_key,
-            original.c.candidate_key == decision.c.candidate_key,
-            original.c.version == decision.c.evidence_version,
-            audit_actor_matches(original.c.actor_id, user),
-        ))
+        visible.append(audit_actor_matches(original.c.actor_id, user))
+    query = query.add_columns(original.c.version.label("visible_version")).outerjoin(original, and_(*visible))
     rows = db.fetch_rows(query)
     if not rows:
         raise CandidateMissing("治理历史不可用")
     chosen = rows[0]
-    if not read_all and chosen["visible_version"] is None:
+    if chosen["visible_version"] is None:
         raise CandidateMissing("治理证据不可用")
     return chosen
 
