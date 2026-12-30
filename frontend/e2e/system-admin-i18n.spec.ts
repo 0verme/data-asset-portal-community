@@ -168,6 +168,7 @@ test.describe("Remote system administration", () => {
     }).replace('"log-id"', id);
     const details: string[] = [];
     await page.route(url => url.pathname.startsWith("/api/operation-logs"), async route => {
+      if (route.request().method() !== "GET") return route.fallback();
       const url = new URL(route.request().url());
       if (url.pathname === "/api/operation-logs") {
         return route.fulfill({
