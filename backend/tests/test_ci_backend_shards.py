@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from textwrap import dedent
 from unittest.mock import patch
 
 import yaml
@@ -104,7 +105,19 @@ class BackendPartitionTests(unittest.TestCase):
                 "import unittest\nclass T(unittest.TestCase):\n def test_fails(self): self.fail('expected')\n"
             )
             (tests / "test_open_catalog.py").write_text(
-                "import unittest\nclass T(unittest.TestCase):\n def test_passes(self): pass\n"
+                dedent("""\
+                    import gc
+                    import unittest
+                    import weakref
+
+                    class T(unittest.TestCase):
+                        def test_first(self):
+                            type(self).previous = weakref.ref(self)
+
+                        def test_second(self):
+                            gc.collect()
+                            self.assertIsNone(self.previous(), "completed test case still retained")
+                """)
             )
             failed = invoke("a")
             self.assertNotEqual(failed.returncode, 0)
@@ -112,6 +125,7 @@ class BackendPartitionTests(unittest.TestCase):
             self.assertFalse(out.exists())
             success = invoke("b")
             self.assertEqual(success.returncode, 0, success.stderr)
+            self.assertIn("Ran 2 tests", success.stderr)
             self.assertRegex(out.read_text(), r"^plan=[a-f0-9]{64}\n$")
             out.unlink()
             (tests / "test_open_metric.py").write_text("raise RuntimeError('broken discovery')\n")

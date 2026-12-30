@@ -71,7 +71,11 @@ def main():
         parser.exit(1, f"Backend partition failed: {exc}\n")
     counts = ", ".join(f"{shard}={batch.countTestCases()}" for shard, batch in batches.items())
     print(f"Backend discovery plan {digest}: {counts}; running {args.shard}", flush=True)
-    if not unittest.TextTestRunner(verbosity=2).run(batches[args.shard]).wasSuccessful():
+    # unittest drops each finished case from the running batch. The original
+    # discovery tree would otherwise retain its application and client too.
+    batch = batches[args.shard]
+    del suite, batches
+    if not unittest.TextTestRunner(verbosity=2).run(batch).wasSuccessful():
         return 1
     if output := os.environ.get("GITHUB_OUTPUT"):
         with open(output, "a", encoding="utf-8") as handle:
