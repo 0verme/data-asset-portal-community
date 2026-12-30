@@ -95,6 +95,10 @@ async function installApiFixtures(
       });
       return;
     }
+    if (path === "/api/system/public-config") {
+      await route.fulfill({ json: { data: { site: { show_footer_external_links: true } } } });
+      return;
+    }
     if (path === "/api/public-catalog/config") {
       await route.fulfill({ json: { profile: "internal", exportEnabled: true } });
       return;
@@ -1214,6 +1218,29 @@ test("remote registered reference retains its associated asset and field links w
   }, { modalOpen: true });
 });
 
+test("remote registered reference retains a historical zero field key and excludes missing keys", async ({ page }) => {
+  test.skip(!remoteFixturesEnabled, "Registered references use the remote transport.");
+  const mapping = { tablePk: 31, sourceTable: "SRC", sourceField: "ZERO", targetTable: "T", targetField: "key" };
+  await installApiFixtures(page, {
+    permissions: ["field_mapping:read", "code_table:read", "asset:read", "system:menu:read"],
+    onFields: route => route.fulfill({ json: {
+      items: [{ ...fieldRow, fieldPk: 0, tablePk: 31, srcField: "ZERO" },
+        { ...fieldRow, fieldPk: null, tablePk: 31, srcField: "MISSING" }],
+      page: 1, pageSize: 50, total: 2,
+    } }),
+  });
+  await page.route(url => url.pathname === "/api/field-mappings/fields/0/references", route => route.fulfill({
+    json: { mapping, mappingRevision: "rev", items: [], hasMore: false },
+  }));
+  await page.goto("/field-mapping?tab=field&tablePk=31");
+  await expect(page.getByRole("cell", { name: "MISSING", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "辅助引用" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("SRC.ZERO");
+  await expect(dialog).toContainText("#0");
+  await expect(dialog.getByRole("button", { name: "保存辅助引用" })).toHaveCount(0);
+});
+
 test("remote registered reference retains wide registration, field and edition keys on save", async ({ page }) => {
   test.skip(!remoteFixturesEnabled, "Registered references use the remote transport.");
   const keys: Record<string, string> = {
@@ -1267,9 +1294,6 @@ test("remote registered reference retains wide registration, field and edition k
     return send(route, { assetId: "WIDE_assetId", name: "dim_sku", schema: "shop", page: 1, pageSize: 20, total: 1,
       items: [{ assetId: "WIDE_assetId", fieldId: "WIDE_fieldId", name: "sku_id" }] });
   });
-  await page.route("**/api/system/public-config", route => route.fulfill({
-    json: { data: { site: { show_footer_external_links: true } } },
-  }));
   await page.goto("/field-mapping?tab=table");
   await page.locator(".fm-table-wrap tbody button").first().click();
   await expect(page).toHaveURL(url => url.searchParams.get("tablePk") === keys.tablePk);

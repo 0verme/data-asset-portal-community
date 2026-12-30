@@ -915,7 +915,7 @@ export function FieldMappingPage({
                           title={column.title?.(row, t)}
                         >
                           {renderFieldCell(row, column.key, t)}
-                          {column.key === "mappingRule" && API_MODE === "remote" && canReadReferences && row.fieldPk &&
+                          {column.key === "mappingRule" && API_MODE === "remote" && canReadReferences && row.fieldPk != null &&
                             <Button onClick={() => setSelectedField(row.fieldPk!)}>{t("results.references")}</Button>}
                         </td>
                       ))}
@@ -942,7 +942,7 @@ export function FieldMappingPage({
 
           </>
         )}
-        {selectedField && canReadReferences && <MappingReferences field={selectedField} canWrite={canWriteReferences} close={() => setSelectedField(null)} />}
+        {selectedField != null && canReadReferences && <MappingReferences field={selectedField} canWrite={canWriteReferences} close={() => setSelectedField(null)} />}
         <TablePagination
           ariaLabel={t("results.paginationLabel")}
           page={page}
