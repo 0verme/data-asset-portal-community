@@ -9,7 +9,7 @@
 .lineage-toolbar .page-title { margin: 0; }
 .lineage-page .lineage-toolbar .page-sub { display: flex; align-items: center; gap: 6px; }
 .lineage-toolbar .page-sub svg { flex-shrink: 0; }
-.lineage-toolbar .page-head > div { min-width: 0; }
+.lineage-toolbar .page-head > div { min-width: 0; max-width: 100%; }
 .lineage-page .lineage-toolbar .lineage-snapshot-trigger {
   padding: 0;
   color: var(--ink-2);
@@ -17,6 +17,7 @@
   background: transparent;
   height: auto;
   min-height: 0;
+  min-width: 0;
   max-width: 100%;
   font-size: 12px;
   font-weight: 400;
