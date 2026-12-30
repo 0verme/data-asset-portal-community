@@ -5,7 +5,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import DEFAULT, MagicMock, patch
 
 from fastapi.testclient import TestClient
 
@@ -98,6 +98,24 @@ class BrandingRoutesSqliteTests(unittest.TestCase):
                     "SELECT category_id FROM dwp.p_code_category WHERE category_code = ?", (category,),
                 ).fetchone())
                 self.assertEqual(0, self.connection.execute("SELECT COUNT(*) FROM dwp.p_operation_log").fetchone()[0])
+
+    def test_stale_branding_snapshot_cannot_replace_a_concurrent_save(self):
+        # Interleave a save after the losing writer read the reserved item.
+        # Exercise a first insert as well as a patch of an existing record.
+        url = "/api/system/branding-config"
+        for title in ("First", "Second"):
+            original = self.branding._reserved_rows
+            stale = original()
+            winner = self.admin.put(url, json={"site": {"title": {"en-US": title}}})
+            self.assertEqual(200, winner.status_code, winner.text)
+            current = original()
+            count = self.connection.execute("SELECT COUNT(*) FROM dwp.p_operation_log").fetchone()[0]
+            with patch.object(self.branding, "_reserved_rows", wraps=original, side_effect=[stale, DEFAULT]):
+                loser = self.admin.post(url + "/reset")
+            self.assertEqual(409, loser.status_code, loser.text)
+            self.assertEqual("CONCURRENT_WRITE_CONFLICT", loser.json()["error"]["code"])
+            self.assertEqual(current, original())
+            self.assertEqual(count, self.connection.execute("SELECT COUNT(*) FROM dwp.p_operation_log").fetchone()[0])
 
     def test_public_config_is_anonymous_localized_and_strictly_allowlisted(self):
         response = self.anonymous.get("/api/system/public-config", params={"lang": "en-US"})

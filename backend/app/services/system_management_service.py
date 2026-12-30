@@ -59,7 +59,7 @@ from ..db.tables import (
 from ..utils.catalog_id import decimal_catalog_id
 from .auth_service import build_password_hash
 from .portal_categories import category_payload, headers, ownership_check, portal_categories
-from .write_conflicts import key_write, resolve_write_conflicts
+from .write_conflicts import ConcurrentWriteError, key_write, resolve_write_conflicts
 from .role_options import ENABLED_ROLE_FLAGS, role_options_statement
 from .governance_todos import sync_assignee
 from .ai_llm_daily_quota import DailyLLMQuotaUnavailable, StoredLLMConfigInvalid, daily_llm_quota_service
@@ -692,6 +692,10 @@ class SystemManagementService(AuditActorMixin):
         check = ownership_check(category_code, configured=bool(rows))
         conflict = self._core_fetch(check)[0]["conflict"]
         if conflict:
+            # A concurrent first insert can commit both header and item
+            # between these reads. Do not report its item as a legacy orphan.
+            if initialize and not rows and self._core_fetch(statement):
+                raise ConcurrentWriteError()
             raise SystemValidationError(conflict, [{"field": "categoryCode", "message": conflict}])
         if rows:
             return rows[0]

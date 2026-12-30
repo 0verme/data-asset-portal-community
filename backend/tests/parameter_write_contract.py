@@ -204,6 +204,28 @@ class ParameterWriteContract:
                     self.assertIsNone(options._get_cached_items(code))
                     self.assertIsNone(options._get_cached_items(spelling))
 
+    def test_parameter_write_mixed_option_cache_keeps_order_and_missing_groups(self):
+        with self._parameter_transaction() as service:
+            active, empty, missing = (self.prefix + suffix for suffix in ("ACTIVE", "EMPTY", "MISSING"))
+            _ensure_group(service, active)
+            _ensure_group(service, empty)
+            key = next_pk(self.profile, code_item, code_item.c.item_id)
+            service._core_execute([
+                insert(code_item).values(**{**_value(key, "ONE", active), "is_active": "Y"})
+            ])
+            options = CommonCodeService()
+            options.get_items(active)
+            alias = active.lower()
+            codes = [empty, alias, missing, active]
+            with patch.object(options, "_fetch_rows", wraps=options._fetch_rows) as read:
+                batch = options.get_items_batch(codes)
+                self.assertEqual(batch, options.get_items_batch(codes))
+                read.assert_called_once()
+            found = [alias, active] if self.provider == "mysql" else [active]
+            self.assertEqual([empty, *found], batch["categoryCodes"])
+            self.assertEqual(found, [row["categoryCode"] for row in batch["items"]])
+            self.assertEqual([code for code in codes if code not in [empty, *found]], batch["missingCodes"])
+
     @contextmanager
     def _committed_parameter(self):
         service = SystemManagementService()
@@ -222,6 +244,26 @@ class ParameterWriteContract:
                     service._core_execute([delete(code_category).where(
                         code_category.c.category_id == group_id, code_category.c.category_code == _HOME,
                     )])
+
+    def test_parameter_write_concurrent_first_item_is_not_a_legacy_orphan(self):
+        # Simulate a header miss just before the other transaction committed
+        # both rows. Read the actual item and recheck against the real header.
+        with self._committed_parameter() as (service, key):
+            fetch = service._core_fetch
+            missed = []
+
+            def stale_header(statement):
+                result = fetch(statement)
+                if not missed and result and "category_id" in result[0]:
+                    missed.append(result[0]["category_code"])
+                    return []
+                return result
+
+            with patch.object(service, "_core_fetch", side_effect=stale_header):
+                with self.assertRaises(ConcurrentWriteError):
+                    service.create_param_dict(_body(self.prefix + "NEW"))
+            self.assertEqual([_HOME], missed)
+            self.assertEqual(self.prefix, service._param_item(key, _HOME)["code"])
 
     def test_parameter_write_locks_before_mutation_and_rolls_back_failed_audit(self):
         with self._committed_parameter() as (service, key), patch.object(common_code_service, "invalidate") as clear:
