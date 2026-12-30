@@ -185,7 +185,7 @@ def _internal_label(element, compiler, **kw):
     return compiler.process(case((_needs_mask(value), masked), else_=value), **kw)
 
 
-def asset_match_text(column, profile):
+def _asset_match_text(column, profile):
     # MySQL asset labels are at most VARCHAR(2000), including field_desc
     # (Text in the common model). Give ICU a finite bound without casting
     # or shortening the source value on any database.
@@ -202,7 +202,7 @@ def asset_like(column, profile, patterns, dialect):
         value = folded(expression)
         return or_(*(value.like(pattern, escape=escape) for pattern, escape in patterns))
 
-    projected = asset_match_text(column, profile)
+    projected = _asset_match_text(column, profile)
     if dialect == "postgres" and len(patterns) > 1 and all(escape is None for _, escape in patterns):
         # LIKE ANY evaluates its left operand once. Patterns requiring an
         # explicit escape character must use separate LIKE clauses.

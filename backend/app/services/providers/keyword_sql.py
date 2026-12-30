@@ -48,7 +48,7 @@ class KeywordSQL:
             self.escape if term is None or self.escape in term or "\\" in term else None
             for term in patterns
         )
-        key = expr, escapes, patterns[0] is None
+        key = expr, escapes, tuple(term is None for term in patterns)
         if key not in self.projections:
             provider = {"mysql": mysql, "sqlite": sqlite}.get(self.dialect, postgresql)
             terms = [

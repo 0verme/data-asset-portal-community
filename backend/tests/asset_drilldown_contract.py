@@ -79,7 +79,10 @@ class AssetDrilldownContract:
                     # The select list and JOIN can refer to the same subquery.
                     predicates = {id(node) for node in visitors.iterate(query) if isinstance(node, Exists)}
                     self.assertEqual(1, len(predicates))
-                    self.assertEqual(1, self.executed_sql[-1][0].upper().count("EXISTS"))
+                    statement = self.executed_sql[-1][0].upper()
+                    self.assertEqual(1, statement.count("EXISTS"))
+                    if self.provider == "postgres":
+                        self.assertIn("LIKE ANY", statement)
                     if expected:
                         self.assertEqual(2 if page == 1 else 0, data["items"][0]["fieldCount"])
                         self.assertEqual([], data["items"][0]["fields"])
@@ -156,10 +159,15 @@ class AssetDrilldownContract:
     def test_asset_drilldown_uses_visible_text_for_counts_and_evidence(self):
         self._drilldown_catalog()
         visible, host, path = (self.drill_layer + word for word in ("public", "host", "path"))
+        hidden = self.drill_layer + "account"
         with database_transaction():
             execute_statements_core(self.profile, [
                 update(asset_table).where(asset_table.c.asset_id.in_(self.asset_ids)).values(
-                    table_cn_name="catalog", table_desc=f"{visible} host={host}",
+                    table_cn_name="catalog", table_desc=f"{visible} host={host} https://{hidden}@{host}.invalid",
+                    cycle_desc="salesXamount",
+                ),
+                update(asset_table).where(asset_table.c.asset_id == self.asset_ids[0]).values(
+                    cycle_desc="sales_amount",
                 ),
                 update(asset_field).where(asset_field.c.field_id.in_(self.field_ids)).values(
                     field_cn_name="", field_desc=f"path={path} host=member",
@@ -168,9 +176,22 @@ class AssetDrilldownContract:
                     field_desc=f"{visible} path={path} host=member",
                 ),
             ])
-        service = AssetsService()
+        client = TestClient(create_fastapi_app(
+            assets_service_instance=AssetsService(), identity_resolver=lambda _request: None,
+            authorization_service_instance=AuthorizationService(),
+        ))
+        self.addCleanup(client.close)
+
+        def warehouse(word, profile, **extra):
+            with patch.dict(os.environ, {"PUBLIC_CATALOG_PROFILE": profile}):
+                response = client.get("/api/assets/tables", params={
+                    "layer": self.drill_layer, "keyword": word, "summary": True, **extra,
+                })
+            self.assertEqual(200, response.status_code)
+            return response.json()
+
         for profile in ("strict", "internal"):
-            for word, count in ((host, 0 if profile == "strict" else 2), (path, 0), (visible, 2)):
+            for word, count in ((host, 0 if profile == "strict" else 2), (path, 0), (hidden, 0), (visible, 2)):
                 with self.subTest(profile=profile, word=word, route="search"):
                     result, _ = self._keyword(word, "asset", profile=profile)
                     self.assertEqual(count, result["total"])
@@ -181,8 +202,10 @@ class AssetDrilldownContract:
                         self.assertIn(visible, fields[0]["value"])
                         self.assertNotIn(path, str(item))
                 with self.subTest(profile=profile, word=word, route="warehouse"):
-                    page = service.get_asset_table_page(layer=self.drill_layer, keyword=word, profile=profile)
+                    page = warehouse(word, profile)
                     self.assertEqual(count, page["total"])
+                    self.assertNotIn(hidden, str(page))
+                    self.assertNotIn(path, str(page))
             expected = int(profile == "internal")
             with self.subTest(profile=profile, expanded="search"):
                 result, _ = self._keyword(
@@ -191,7 +214,8 @@ class AssetDrilldownContract:
                 self.assertEqual(expected * 2, result["total"])
                 self.assertNotIn(path, result.get("expandedTerms", []))
             with self.subTest(profile=profile, expanded="warehouse"):
-                page = service.get_asset_table_page(
-                    layer=self.drill_layer, keyword="客户", keyword_mode="expanded", profile=profile,
-                )
-                self.assertEqual(expected, page["total"])
+                self.assertEqual(expected, warehouse("客户", profile, keywordMode="expanded")["total"])
+            with self.subTest(profile=profile, expanded="literal alias"):
+                aliases = warehouse("gmv", profile, keywordMode="expanded")
+                self.assertEqual(1, aliases["total"])
+                self.assertEqual(self.asset_ids[0], aliases["items"][0]["assetId"])
