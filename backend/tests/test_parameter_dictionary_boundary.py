@@ -17,8 +17,16 @@ from backend.app.authorization.repository import DatabaseAuthorizationRepository
 from backend.app.db.core import execute_core, fetch_all_core
 from backend.app.db.tables import admin_user, code_category, code_item, manual_code_table
 from backend.app.fastapi_app import create_fastapi_app
+from backend.app.services.assets_service import AssetsService
+from backend.app.services.branding_service import BrandingService
 from backend.app.services.common_code_service import common_code_service
+from backend.app.services.field_mapping_service import FieldMappingService
+from backend.app.services.indicator_service import IndicatorService
+from backend.app.services.manual_code_table_service import ManualCodeTableService
 from backend.app.services.operation_log_service import operation_log_service
+from backend.app.services.report_service import ReportService
+from backend.app.services.search_hot_keyword_service import SearchHotKeywordService
+from backend.app.services.system_management_service import SystemManagementService
 
 SYSTEM = "/api/system/param-dicts"
 MANUAL = "/api/manual-code-tables"
@@ -44,8 +52,9 @@ class ParameterDictionaryBoundaryTests(unittest.TestCase):
         self.enterContext(patch.dict(os.environ, {
             "ASSET_DB_PROFILE": self.profile, "ASSET_DB_CONFIG_PATH": config,
         }))
-        # Routers and ingestion share the audit instance created at import time.
-        self.enterContext(patch.object(operation_log_service, "_db_profile", self.profile))
+        # Ingestion and routers reuse audit and dictionary instances created at import time.
+        for service in (operation_log_service, common_code_service):
+            self.enterContext(patch.object(service, "_db_profile", self.profile))
         common_code_service.invalidate()
         self.addCleanup(common_code_service.invalidate)
         for number, role in enumerate(("admin", "maintainer"), start=910001):
@@ -71,6 +80,15 @@ class ParameterDictionaryBoundaryTests(unittest.TestCase):
                 if (role := request.headers.get("x-fixture-role")) else None
             ),
             authorization_repository_instance=DatabaseAuthorizationRepository(),
+            # Create these services after selecting the fixture database.
+            assets_service_instance=AssetsService(),
+            branding_service_instance=BrandingService(),
+            field_mapping_service_instance=FieldMappingService(),
+            indicator_service_instance=IndicatorService(),
+            manual_code_table_service_instance=ManualCodeTableService(),
+            report_service_instance=ReportService(),
+            search_hot_keyword_service_instance=SearchHotKeywordService(),
+            system_management_service_instance=SystemManagementService(),
         )
         self.client = self.enterContext(TestClient(app))
         self.client.headers["x-fixture-role"] = "admin"
