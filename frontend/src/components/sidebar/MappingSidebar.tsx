@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { useState } from "react";
 
-import { getFieldMappingSourceSystems } from "../../api/fieldMapping.ts";
+import { decimalMappingSource, getFieldMappingSourceSystems } from "../../api/fieldMapping.ts";
 import { usePagedOptions, type OptionQuery } from "../../hooks/usePagedOptions.ts";
 import type { MappingRoute } from "../../routing/types.ts";
 import { Button, IconButton, Input } from "../../ui/index.ts";
@@ -30,6 +30,7 @@ export function MappingSidebar({ catalogAccessReady, route, setRoute, onSelect }
   });
   const { items, keyword, page, lastPages: pages, lastTotal: total, loading, error: loadError } = options;
   const selectedSourceSystemId = getRouteSourceSystemId(route);
+  const selectedKey = decimalMappingSource(selectedSourceSystemId, !!route.sourceSystemPk);
   const selectSourceSystem = (sourceSystemId: string, label = "") => {
     onSelect(sourceSystemId, label);
     setRoute((current) => {
@@ -113,8 +114,7 @@ export function MappingSidebar({ catalogAccessReady, route, setRoute, onSelect }
               const code = system.systemCode?.trim();
               const name = system.name.trim() || code;
               const label = formatSystemLabel(system);
-              const selected = selectedSourceSystemId === sourceSystemId
-                && (!sourceSystemId.startsWith("-") || !!route.sourceSystemPk);
+              const selected = selectedKey === sourceSystemId;
               return (
                 <button
                   key={sourceSystemId}

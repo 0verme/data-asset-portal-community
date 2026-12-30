@@ -363,6 +363,35 @@ test("mapping navigation can retry malformed ready summaries independently", asy
   expect(requests.stats).toHaveLength(1);
 });
 
+test("mapping navigation carries explicit decimal keys through drill-down and export", async ({ page }) => {
+  const key = "-０２７";
+  const source = { sourceSystemId: -27, upstreamSystemId: -27, srcSystem: "Legacy", systemCode: "LG" };
+  const requests = await installApiFixtures(page, {
+    onTables: route => route.fulfill({ json: {
+      page: 1, pageSize: 50, total: 1, items: [{ ...tableRow("SIGNED"), ...source, tablePk: 123 }],
+    } }),
+    onFields: route => route.fulfill({ json: {
+      page: 1, pageSize: 50, total: 1, items: [{ ...fieldRow, ...source, tablePk: 123 }],
+    } }),
+  });
+  await page.route("**/api/field-mappings/source-systems*", route => route.fulfill({ json: {
+    page: 1, pageSize: 20, total: 1, items: [{ id: -27, name: "Legacy", ...source }],
+  } }));
+  await page.goto("/field-mapping?sourceSystemPk=" + encodeURIComponent(key));
+  await page.getByRole("button", { name: "查看字段映射", exact: true }).click();
+  await expect(page.getByText("FIELD_ON_DEMAND", { exact: true })).toBeVisible();
+  await expect(page).toHaveURL(url => url.searchParams.get("sourceSystemPk") === key);
+  await expect(page.getByRole("button", { name: "Legacy · LG" })).toHaveAttribute("aria-pressed", "true");
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "导出 CSV" }).click();
+  expect(await (await download).failure()).toBeNull();
+  expect(requests.exports).toHaveLength(1);
+  for (const url of [...requests.tables, ...requests.fields, ...requests.stats, ...requests.exports]) {
+    expect(url.searchParams.get("sourceSystemPk")).toBe(key);
+    expect(url.searchParams.has("sourceSystemId")).toBe(false);
+  }
+});
+
 test("mapping navigation keeps one global snapshot and the exact source across linked routes", async ({ page }) => {
   const wide = "9007199254740993";
   const readiness = {
@@ -425,6 +454,11 @@ test("mapping navigation keeps one global snapshot and the exact source across l
   await page.getByRole("button", { name: "查询", exact: true }).click();
   await expect(page.getByRole("heading", { name: "暂无匹配记录" })).toBeVisible();
   await expect(page.locator(".fm-context-title")).toContainText("Zero updated · Z");
+  await page.getByRole("button", { name: "清除源系统筛选" }).click();
+  await expect(page.locator(".fm-context-title")).toHaveCount(0);
+  await page.getByRole("button", { name: "Zero · Z" }).click();
+  await expect(page.getByRole("heading", { name: "暂无匹配记录" })).toBeVisible();
+  await expect(page.locator(".fm-context-title")).toHaveText("当前仅查看：Zero · Z");
   expect(sources.map(url => url.searchParams.get("view"))).toEqual(["options"]);
   expect(standalone).toBe(0);
 });

@@ -309,7 +309,8 @@ function sortMappingRows<T extends MappingRow>(rows: readonly T[], sort: FieldMa
 
 function useSourceLabel(source: string, explicitPk: boolean, row: string, selected: string, loading: boolean) {
   const [lookup, setLookup] = useState<{ key: string; label: string | null } | null>(null);
-  const key = JSON.stringify([source, explicitPk]);
+  const key = JSON.stringify([source, explicitPk, selected]);
+  if (lookup && lookup.key !== key) setLookup(null);
   const resolved = lookup?.key === key ? lookup.label : undefined;
   // Keep the latest observed name if later filters leave this source empty.
   const label = row || resolved || selected;
@@ -685,11 +686,14 @@ export function FieldMappingPage({
   };
 
   const handleViewFieldMapping = (row: FieldMappingTableSummary) => {
+    // Keep explicit keys (including padded Unicode digits) distinct from
+    // old technical IDs. Only infer the type for an unscoped table row.
+    const source = routeSourceSystemId
+      ? { sourceSystemId: route.sourceSystemId, sourceSystemPk: route.sourceSystemPk ?? "", upstreamSystemId: route.upstreamSystemId ?? "" }
+      : mappingSourceRoute(row.sourceSystemId ?? row.upstreamSystemId);
     setRoute({
       tab: "field",
-      ...(routeSourceSystemId && !explicitPk
-        ? { sourceSystemId: routeSourceSystemId }
-        : mappingSourceRoute(routeSourceSystemId || (row.sourceSystemId ?? row.upstreamSystemId))),
+      ...source,
       sourceTable: row.srcTable || "",
       dwfTable: row.targetTable || "",
       tablePk: row.tablePk ?? "",

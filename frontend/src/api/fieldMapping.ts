@@ -482,12 +482,12 @@ function isSourceId(value: unknown): value is string | number {
   return id !== null && String(id) === String(value);
 }
 
-export function matchesMappingSource(source: string, id: unknown, explicitPk = false): boolean {
+export function decimalMappingSource(source: string, explicitPk = false): string | null {
   // Legacy technical identifiers are resolved on the server. Decimal keys can
   // be zero-padded in the URL and must never be compared as floating point.
   const negative = explicitPk && source.startsWith('-');
   const raw = negative ? source.slice(1) : source;
-  if (!/^\p{Decimal_Number}+$/u.test(raw)) return !explicitPk;
+  if (!/^\p{Decimal_Number}+$/u.test(raw)) return null;
   const decimal = raw.replace(/[^\d]/gu, digit => {
     // Decimal digits come in contiguous sets of ten, sometimes adjacent.
     const code = digit.codePointAt(0)!;
@@ -496,7 +496,12 @@ export function matchesMappingSource(source: string, id: unknown, explicitPk = f
     return String((code - start) % 10);
   });
   const key = decimal.replace(/^0+(?=\d)/, '');
-  return (negative && key !== '0' ? '-' + key : key) === String(id);
+  return negative && key !== '0' ? '-' + key : key;
+}
+
+export function matchesMappingSource(source: string, id: unknown, explicitPk = false): boolean {
+  const key = decimalMappingSource(source, explicitPk);
+  return key === null ? !explicitPk : key === String(id);
 }
 
 function validSourceOption(item: unknown): item is FieldMappingSourceSystemOption {
