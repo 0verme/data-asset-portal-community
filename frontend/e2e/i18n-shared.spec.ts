@@ -273,6 +273,61 @@ test("Mock: the detail tab and its original SQL survive a live language switch",
   expect(await sql.textContent()).toBe(original);
 });
 
+test("Remote: search keeps adjacent 64-bit assets and same-name mapping rows distinct", async ({ page }) => {
+  test.skip(!remote, "Checks the raw integer tokens from the HTTP API.");
+  const requests = recordApi(page);
+  const conflicts: string[] = [];
+  page.on("console", message => {
+    if (/same key|unique .?key|duplicate key/i.test(message.text())) conflicts.push(message.text());
+  });
+  const asset = { id: "shared", title: "shared", meta: "", module: "dwm", ref: "shared", type: "asset",
+    category: "资产", matchedFields: [] };
+  const field = { ...asset, id: "shared.key", title: "key", type: "field", module: "mapping", category: "字段" };
+  const group = { type: "asset", label: "资产", module: "dwm", count: 2, hasMore: false };
+  const recommendation = { assetType: "table", name: "shared", description: "", domain: "", layer: "", evidence: [] };
+  // Serialize the integer tokens without rounding them in the test runner.
+  const body = (payload: object) => JSON.stringify(payload).replace(/"(900719925474099[2-5])"/g, "$1");
+  await page.route(url => url.pathname.startsWith("/api/"), route => {
+    switch (new URL(route.request().url()).pathname) {
+      case "/api/auth/me": return route.fulfill({ status: 401, json: {} });
+      case "/api/public-catalog/config": return route.fulfill({ json: { profile: "internal", exportEnabled: false } });
+      case "/api/system/menus": return route.fulfill({ json: { items: [warehouseMenu, { ...warehouseMenu,
+        id: "2", code: "mapping", name: "映射", path: "/mapping" }] } });
+      case "/api/ai/status": return route.fulfill({ json: { enabled: false } });
+      case "/api/search/recommendations": return route.fulfill({ contentType: "application/json", body: body({
+        query: "shared", status: "available", count: 2, elapsedMs: 1, recommendations: [
+          { ...recommendation, assetId: "9007199254740993", displayName: "Already shown" },
+          { ...recommendation, assetId: "9007199254740995", displayName: "Another asset" },
+        ],
+      }) });
+      case "/api/search": return route.fulfill({ contentType: "application/json", body: body({
+        query: "shared", scope: "all", total: 4, groups: [
+          { ...group, items: [
+            { ...asset, assetId: "9007199254740992", subtitle: "Adjacent row" },
+            { ...asset, assetId: "9007199254740993", subtitle: "Exact row" },
+          ] },
+          { ...group, type: "field", label: "字段", module: "mapping",
+            items: [{ ...field, subtitle: "First field" }, { ...field, subtitle: "Second field" }] },
+        ],
+      }) });
+      default: return route.fulfill({ json: { items: [] } });
+    }
+  });
+  await page.goto("/?q=shared&scope=all");
+  const hits = page.locator(".sp-group-stack .sp-hit");
+  await expect(hits).toHaveCount(4);
+  await expect(page.locator(".sp-rag-group")).toContainText("Another asset");
+  await toEnglish(page);
+  await expect(hits.locator(".sp-hit-sub")).toContainText(["Adjacent row", "Exact row", "First field", "Second field"]);
+  await expect(page.locator(".sp-rag-group")).not.toContainText("Already shown");
+  expect(requests.filter(request => request.startsWith("GET /api/search?"))).toHaveLength(1);
+  expect(requests.filter(request => request.startsWith("GET /api/search/recommendations?"))).toHaveLength(1);
+  expect(conflicts).toEqual([]);
+  await hits.filter({ hasText: "Exact row" }).click();
+  await expect(page).toHaveURL(url => url.pathname.startsWith("/data-warehouse")
+    && url.searchParams.get("assetId") === "9007199254740993");
+});
+
 test("Remote: loading, truncated partial results, no matches and failure use fixed keyword copy", async ({ page }) => {
   test.skip(!remote, "Exercises HTTP result and error contracts without a live service.");
   let release = () => {};

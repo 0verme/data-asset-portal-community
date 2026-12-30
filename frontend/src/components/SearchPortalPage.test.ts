@@ -56,7 +56,7 @@ test("clicking the header brand on the portal home resets search state, scope, a
 test("asset search results use stable asset IDs for their rendered keys", async () => {
   const source = await readFile(searchPagePath, "utf8");
 
-  assert.match(source, /key=\{item\.assetId \?\? item\.id\}/);
+  assert.match(source, /key=\{item\.assetId \?\? `\$\{item\.id\}:\$\{index\}`\}/);
 });
 
 test("Portal Search uses only DAP UI adapters for controls and feedback", async () => {

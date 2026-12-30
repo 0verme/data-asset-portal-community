@@ -15,6 +15,7 @@
 
 import { API_MODE } from "../config/apiMode.ts";
 import { requestRemote } from './http.ts';
+import { positiveCatalogId, type CatalogId } from '../utils/catalogId.ts';
 import { LONG_REQUEST_TIMEOUT } from '../config/request.ts';
 import { getMenus } from './menus.ts';
 import { SEARCH_SCOPE_TO_MODULE } from '../config/portalSearch.ts';
@@ -52,7 +53,7 @@ export interface SearchResultItem {
   type: string;
   category: string;
   /** Canonical asset identity when the entity is an asset-backed result. */
-  assetId?: number | null;
+  assetId?: CatalogId | null;
   fieldId?: number | null;
   matchedFields: MatchedFieldItem[];
 }
@@ -89,7 +90,7 @@ export interface SearchResult {
 export type RagRecommendationStatus = 'disabled' | 'available' | 'degraded' | 'unavailable';
 
 export interface RagRelatedTable {
-  assetId: number;
+  assetId: CatalogId;
   name: string;
   displayName: string;
   description: string;
@@ -99,8 +100,8 @@ export interface RagRelatedTable {
 
 export interface RagRecommendation {
   /** Owning DAP table identity for both table and field recommendations. */
-  assetId: number;
-  fieldId?: number | null;
+  assetId: CatalogId;
+  fieldId?: CatalogId | null;
   assetType: 'table' | 'field';
   name: string;
   displayName: string;
@@ -169,10 +170,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+// Accept the exact representation produced by the catalog JSON parser.
+function isCatalogKey(value: unknown): value is CatalogId {
+  return value != null && positiveCatalogId(value) === value;
+}
+
 function isRelatedTable(value: unknown): value is RagRelatedTable {
   return isRecord(value)
-    && Number.isInteger(value['assetId'])
-    && Number(value['assetId']) > 0
+    && isCatalogKey(value['assetId'])
     && ['name', 'displayName', 'description', 'domain', 'layer'].every(
       (key) => typeof value[key] === 'string',
     );
@@ -185,22 +190,20 @@ function isRecommendation(value: unknown): value is RagRecommendation {
   const relatedTable = value['relatedTable'];
   const isField = value['assetType'] === 'field';
   if (
-    !Number.isInteger(assetId)
-    || Number(assetId) <= 0
+    !isCatalogKey(assetId)
     || (value['assetType'] !== 'table' && !isField)
     || !['name', 'displayName', 'description', 'domain', 'layer'].every(
       (key) => typeof value[key] === 'string',
     )
     || !Array.isArray(value['evidence'])
     || !value['evidence'].every((item) => typeof item === 'string')
-    || (fieldId !== undefined && fieldId !== null && (!Number.isInteger(fieldId) || Number(fieldId) <= 0))
+    || (fieldId !== undefined && fieldId !== null && !isCatalogKey(fieldId))
     || (relatedTable !== undefined && relatedTable !== null && !isRelatedTable(relatedTable))
   ) {
     return false;
   }
   if (isField) {
-    return Number.isInteger(fieldId)
-      && Number(fieldId) > 0
+    return isCatalogKey(fieldId)
       && isRelatedTable(relatedTable)
       && relatedTable.assetId === assetId;
   }
@@ -244,6 +247,7 @@ export async function getRagRecommendations(query: string): Promise<RagRecommend
     const response = await requestRemote<unknown>('/search/recommendations', {
       params: { q: keyword },
       timeout: RAG_RECOMMENDATIONS_TIMEOUT_MS,
+      exactCatalogIds: true,
       suppressUnauthorizedEvent: true,
     });
     return parseRagRecommendationsResponse(response, keyword);
@@ -264,6 +268,7 @@ export async function unifiedSearch(
     return requestRemote<SearchResult>('/search', {
       params: { q: keyword, scope: normalizedScope, limit },
       timeout: REMOTE_SEARCH_TIMEOUT_MS,
+      exactCatalogIds: true,
     });
   }
   return mockSearch(keyword, normalizedScope, limit);
@@ -302,11 +307,20 @@ function findFirstMatch<T>(row: T, fields: readonly EntityField<T>[], needle: st
   return null;
 }
 
+interface SearchTerm {
+  text: string;
+  badge?: MatchedFieldItem;
+}
+
 interface SearchEntity {
   type: string;
   label: string;
   module: string;
-  search: (needle: string, limit: number) => { count: number; items: SearchResultItem[] };
+  search: (terms: readonly SearchTerm[], limit: number) => {
+    count: number;
+    items: SearchResultItem[];
+    used: Set<string>;
+  };
 }
 
 function createSearchEntity<T>(
@@ -316,20 +330,36 @@ function createSearchEntity<T>(
   source: () => readonly T[],
   fields: readonly EntityField<T>[],
   map: (row: T, matchedFields: MatchedFieldItem[]) => SearchResultItem,
+  matchChildren?: (row: T, needle: string) => MatchedFieldItem[],
 ): SearchEntity {
   return {
     type,
     label,
     module,
-    search(needle: string, limit: number) {
-      const matched = source().flatMap((row) => {
-        const firstMatch = findFirstMatch(row, fields, needle);
-        return firstMatch ? [{ row, matchedFields: [firstMatch] }] : [];
-      });
-      return {
-        count: matched.length,
-        items: matched.slice(0, limit).map(({ row, matchedFields }) => map(row, matchedFields)),
-      };
+    search(terms, limit) {
+      const rows = source();
+      const used = new Set<string>();
+      const items: SearchResultItem[] = [];
+      // The same display ID can belong to distinct source records. Match
+      // the union against one snapshot, even after the preview is full.
+      const matched = new Set<number>();
+      for (const { text, badge } of terms) {
+        const needle = toSearchString(text);
+        rows.forEach((row, index) => {
+          if (matched.has(index) && used.has(text)) return;
+          const first = findFirstMatch(row, fields, needle);
+          const children = matchChildren?.(row, needle) ?? [];
+          if (!first && !children.length) return;
+          used.add(text);
+          if (matched.has(index)) return;
+          matched.add(index);
+          if (items.length < limit) {
+            const evidence = first ? [first, ...children] : children;
+            items.push(map(row, badge ? [badge, ...evidence] : evidence));
+          }
+        });
+      }
+      return { count: matched.size, items, used };
     },
   };
 }
@@ -392,31 +422,16 @@ function matchAssetFields(row: MockDwmTable, needle: string): MatchedFieldItem[]
   return matches;
 }
 
-const assetSearchEntity: SearchEntity = {
-  type: 'asset',
-  label: '资产',
-  module: 'dwm',
-  search(needle: string, limit: number) {
-    const matched = DWM_TABLES.flatMap((row) => {
-      const tableMatch = findFirstMatch(row, ASSET_TABLE_FIELDS, needle);
-      const fieldMatches = matchAssetFields(row, needle);
-      if (!tableMatch && fieldMatches.length === 0) return [];
-      return [{
-        row,
-        matchedFields: tableMatch ? [tableMatch, ...fieldMatches] : fieldMatches,
-      }];
-    });
-    return {
-      count: matched.length,
-      items: matched
-        .slice(0, limit)
-        .map(({ row, matchedFields }) => mapAssetItem(row, matchedFields)),
-    };
-  },
-};
-
 const MOCK_ENTITIES: readonly SearchEntity[] = [
-  assetSearchEntity,
+  createSearchEntity<MockDwmTable>(
+    'asset',
+    '资产',
+    'dwm',
+    () => DWM_TABLES,
+    ASSET_TABLE_FIELDS,
+    mapAssetItem,
+    matchAssetFields,
+  ),
   createSearchEntity<MockUpstreamSystem>(
     'system',
     '系统',
@@ -728,7 +743,6 @@ export function buildMockSearchResult(
     return { query: '', scope, groups: [], total: 0 };
   }
 
-  const needle = toSearchString(keyword);
   const safeLimit = Math.min(Math.max(Number(limit) || DEFAULT_LIMIT, 1), 50);
   const entities = (
     scope === SCOPE_ALL ? MOCK_ENTITIES : MOCK_ENTITIES.filter((entity) => entity.type === scope)
@@ -737,99 +751,44 @@ export function buildMockSearchResult(
     return enabledMenuCodes.has(moduleKey);
   });
 
-  const groups: SearchResultGroup[] = entities.map((entity) => {
-    const { count, items } = entity.search(needle, safeLimit);
-    return {
-      type: entity.type,
-      label: entity.label,
-      module: entity.module,
-      count,
-      hasMore: count > items.length,
-      items,
-    };
-  });
-
-  let visibleGroups = scope === SCOPE_ALL ? groups.filter((group) => group.count > 0) : groups;
-  let total = visibleGroups.reduce((sum, group) => sum + group.count, 0);
-  let expandedFrom: string | undefined;
-  let expandedTerms: string[] | undefined;
-
-  if (total === 0) {
-    const expansion = expandMockQuery(keyword);
-    if (expansion) {
-      const mergedByType = new Map<string, { group: SearchResultGroup; seen: Set<string> }>();
-      for (const entity of entities) {
-        mergedByType.set(entity.type, {
-          group: {
-            type: entity.type,
-            label: entity.label,
-            module: entity.module,
-            count: 0,
-            hasMore: false,
-            items: [],
-          },
-          seen: new Set<string>(),
-        });
-      }
-      const usedTerms: string[] = [];
-      for (const term of expansion.terms) {
-        let termHit = false;
-        for (const entity of entities) {
-          const { count, items } = entity.search(toSearchString(term), safeLimit);
-          if (count <= 0) continue;
-          termHit = true;
-          const bucket = mergedByType.get(entity.type);
-          if (!bucket) continue;
-          for (const item of items) {
-            const key = `${item.type}:${item.id}`;
-            if (bucket.seen.has(key)) continue;
-            bucket.seen.add(key);
-            if (bucket.group.items.length < safeLimit) {
-              bucket.group.items.push({
-                ...item,
-                matchedFields: [
-                  { label: expansion.label, value: `${keyword} → ${term}` },
-                  ...(item.matchedFields || []),
-                ],
-              });
-            } else {
-              bucket.group.hasMore = true;
-            }
-          }
-          if (count > items.length) bucket.group.hasMore = true;
-          bucket.group.count = Math.max(
-            bucket.seen.size,
-            bucket.group.count + Math.max(0, count - items.length),
-          );
-        }
-        if (termHit && !usedTerms.includes(term)) usedTerms.push(term);
-      }
-      const expandedAllGroups = entities.map((entity) => {
-        const g = mergedByType.get(entity.type)!.group;
-        return { ...g, hasMore: g.hasMore || g.count > g.items.length };
-      });
-      const expandedVisible = scope === SCOPE_ALL
-        ? expandedAllGroups.filter((group) => group.count > 0)
-        : expandedAllGroups;
-      const expandedTotal = expandedVisible.reduce((sum, group) => sum + group.count, 0);
-      if (expandedTotal > 0) {
-        visibleGroups = expandedVisible;
-        total = expandedTotal;
-        expandedFrom = keyword;
-        expandedTerms = usedTerms;
-      }
-    }
+  function collect(terms: readonly SearchTerm[]) {
+    const used = new Set<string>();
+    const groups = entities.map((entity) => {
+      const page = entity.search(terms, safeLimit);
+      for (const term of page.used) used.add(term);
+      return {
+        type: entity.type,
+        label: entity.label,
+        module: entity.module,
+        count: page.count,
+        hasMore: page.count > page.items.length,
+        items: page.items,
+      };
+    }).filter((group) => scope !== SCOPE_ALL || group.count > 0);
+    const total = groups.reduce((sum, group) => sum + group.count, 0);
+    return { groups, total, used };
   }
 
-  const hasMore = visibleGroups.some((group) => group.hasMore);
+  let result = collect([{ text: keyword }]);
+  const expansion = result.total === 0 ? expandMockQuery(keyword) : null;
+  if (expansion) {
+    result = collect(expansion.terms.map((text) => ({
+      text,
+      badge: { label: expansion.label, value: `${keyword} → ${text}` },
+    })));
+  }
 
+  const { groups, total, used } = result;
   return {
     query: keyword,
     scope,
-    groups: visibleGroups,
+    groups,
     total,
     estimatedTotal: total,
-    hasMore,
-    ...(expandedFrom && expandedTerms ? { expandedFrom, expandedTerms } : {}),
+    hasMore: groups.some((group) => group.hasMore),
+    ...(expansion && used.size ? {
+      expandedFrom: keyword,
+      expandedTerms: expansion.terms.filter((term) => used.has(term)),
+    } : {}),
   };
 }
