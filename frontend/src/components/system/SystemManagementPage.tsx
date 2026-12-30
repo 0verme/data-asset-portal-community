@@ -19,6 +19,7 @@ export interface SystemManagementPageProps {
   route: SystemRoute;
   query: string;
   canEdit: boolean;
+  canViewRoles: boolean;
   requireLogin: (action?: () => void, permission?: string) => boolean;
   actionIntent?: string | undefined;
   onActionHandled: () => void;
@@ -28,6 +29,7 @@ export function SystemManagementPage({
   route,
   query,
   canEdit,
+  canViewRoles,
   requireLogin,
   actionIntent,
   onActionHandled,
@@ -99,8 +101,7 @@ export function SystemManagementPage({
     handleDeleteMenu,
   } = systemModule;
   const roleModule: UseRoleModuleResult = useRoleModule({
-    active: route.page === "roles" || route.page === "users",
-    paged: route.page === "roles",
+    active: route.page === "roles",
     query,
     requireLogin,
     actionIntent,
@@ -132,7 +133,7 @@ export function SystemManagementPage({
     <>
       {route.page === "roles" ? (
         <RoleManagementPage
-          roles={roleModule.pageRoles}
+          roles={roleModule.roles}
           total={roleModule.total}
           page={roleModule.page}
           pageSize={roleModule.pageSize}
@@ -164,7 +165,7 @@ export function SystemManagementPage({
         submitText={t(userModal.mode === "edit" ? "systemFeedback.dialog.save" : "systemFeedback.dialog.create")}
         busy={userModal.busy}
       >
-        <UserForm form={userForm} setForm={setUserForm} roles={roleModule.roles} errors={userErrors} focusRevision={userErrorFocusRevision} onFieldChange={clearUserFieldError} mode={userModal.mode} initial={userModal.initial} onDelete={handleDeleteUser} />
+        <UserForm form={userForm} setForm={setUserForm} canViewRoles={canViewRoles && userModal.open && route.page === "users"} errors={userErrors} focusRevision={userErrorFocusRevision} onFieldChange={clearUserFieldError} mode={userModal.mode} initial={userModal.initial} onDelete={handleDeleteUser} />
       </FormModal>
 
       <FormModal

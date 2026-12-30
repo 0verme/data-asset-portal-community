@@ -640,3 +640,60 @@ test("report-options-authority keeps private drafts local and rejects stale or m
   await expect(delayInput).toHaveValue("私人草稿");
   expect(keywords).toEqual(["", "", "old", "new"]);
 });
+
+test("report-options-authority keeps adjacent BIGINT references distinct through selection, navigation and save", async ({ page }) => {
+  const left = "9007199254740992";
+  const right = "9007199254740993";
+  const fieldId = "9223372036854775807";
+  const options = [
+    { assetId: left, tableName: "observations", qualifiedName: "west.observations" },
+    { assetId: right, tableName: "observations", qualifiedName: "east.observations" },
+  ];
+  const report = {
+    code: "RPT_WIDE", name: "Measurements", type: "CLIMATE_SUMMARY", domain: "climate",
+    ownerName: "Observer", ownerDept: "North region", statPeriod: "P7", statCaliber: "source_event",
+    dataDelay: "T+9", status: "enabled", relatedTables: [
+      options[1], { assetId: 55, tableName: "", availability: "unknown" },
+    ], relatedIndicators: [],
+  };
+  // Write integer tokens directly. Converting the fixture to JS numbers would round it before delivery.
+  const wire = (route: Route, payload: unknown) => route.fulfill({
+    contentType: "application/json",
+    body: JSON.stringify(payload).replace(/"(assetId|fieldId)":"(\d+)"/g, '"$1":$2'),
+  });
+  await installBaseRemoteApi(page, route => fulfillJson(route, { options: reportOptions }), undefined, () => report);
+  const writes: SavedReport[] = [];
+  await page.route("**/api/reports/RPT_WIDE", route => {
+    if (route.request().method() === "PUT") writes.push(route.request().postDataJSON());
+    return wire(route, { data: report });
+  });
+  await page.route("**/api/assets/references/tables?*", route =>
+    wire(route, { items: options, total: 2, page: 1, pageSize: 20 }));
+  await page.route("**/api/assets/" + right, route => wire(route, { data: {
+    assetId: right, name: "observations", schema: "east", cn: "Observations", layer: "DWD", fieldCount: 1,
+    fields: [{ assetId: right, fieldId, name: "reading", cn: "Reading", type: "BIGINT" }],
+  } }));
+  await page.goto("/report-assets/RPT_WIDE");
+  const link = page.getByRole("link", { name: "east.observations" });
+  await expect(link).toHaveAttribute("href", "/data-warehouse/observations?assetId=" + right);
+  await expect(page.locator(".report-ref-chip-text").filter({ hasText: "#55" })).toHaveCount(1);
+  await page.goto((await link.getAttribute("href"))! + "&fieldId=" + fieldId);
+  await expect(page.locator("#asset-field-" + fieldId)).toBeVisible();
+
+  await page.goto("/report-assets/RPT_WIDE/edit");
+  const picker = page.locator(".report-picker").filter({ has: page.getByRole("textbox", { name: "搜索关联表" }) });
+  const choices = picker.locator(".report-picker-item");
+  await expect(choices).toHaveCount(2);
+  await expect(choices.nth(1)).toBeDisabled();
+  await choices.first().click();
+  await expect(choices.first()).toBeDisabled();
+  await picker.locator(".report-ref-chip-remove").first().click();
+  await expect(choices.nth(1)).toBeEnabled();
+  await expect(choices.first()).toBeDisabled();
+  await choices.nth(1).click();
+  await page.getByRole("button", { name: "保存修改", exact: true }).click();
+  await expect.poll(() => writes).toHaveLength(1);
+  expect(writes[0]).toMatchObject({
+    relatedTables: [{ assetId: 55, availability: "unknown" }, { assetId: left }, { assetId: right }],
+  });
+});

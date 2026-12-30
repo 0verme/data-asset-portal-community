@@ -72,7 +72,7 @@ export function PushView({
     setPushSort,
     pushLoaded,
     pushDetailLoading,
-    loadPushDetail,
+    jobPagination,
     pushAuthOptions,
     pushDelimiterOptions,
     pushEncodingOptions,
@@ -97,7 +97,6 @@ export function PushView({
     currentJob,
     pushAdminDetail,
     pushAdminDetailLoading,
-    pushIds,
     pushDepts,
   } = push;
   const needsBusinessOptions = ["sysNew", "sysEdit", "jobNew", "jobEdit"].includes(pushRoute.page);
@@ -179,7 +178,7 @@ export function PushView({
         <ErrorState
           title={t("view.loadFailed")}
           desc={pushError}
-          onRetry={() => { void loadPushData(); void loadPushDetail(); }}
+          onRetry={() => { void loadPushData(); }}
         />
         {pushRoute.page === "systems" ? (
           <TablePagination
@@ -277,8 +276,8 @@ export function PushView({
   if (pushRoute.page === "jobs" && currentSystem) {
     return (
       <PushJobList
+        {...jobPagination}
         system={currentSystem}
-        query={query}
         onBack={pushGoList}
         onOpen={(jobId) => pushGoJob(currentSystem.id, jobId)}
         onEditSystem={
@@ -347,7 +346,6 @@ export function PushView({
     return (
       <SystemEditor
         mode="new"
-        existingIds={pushIds}
         depts={editorDepts}
         protocolOptions={editorProtocols}
         authOptions={editorAuthTypes}
@@ -375,7 +373,6 @@ export function PushView({
       <SystemEditor
         mode="edit"
         initial={pushAdminDetail}
-        existingIds={pushIds}
         depts={editorDepts}
         protocolOptions={editorProtocols}
         authOptions={editorAuthTypes}

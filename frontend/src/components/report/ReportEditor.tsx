@@ -144,8 +144,8 @@ function visibleValues(values: string[]) {
 
 /** Stable picker key: same-name assets stay distinguishable via assetId. */
 function tableReferenceKey(item: RelatedTableSummary): string {
-  const assetId = Number(item.assetId);
-  return Number.isInteger(assetId) && assetId > 0
+  const assetId = item.assetId;
+  return assetId != null
     ? `asset:${assetId}`
     : `table:${String(item.tableName || "")}`;
 }

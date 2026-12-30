@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  deleteAssetTable, getAssetDetail, getFieldReferencePage, getSelectedFields,
+  catalogComment, deleteAssetTable, getAssetCatalog, getAssetDetail, getAssetFieldPage, getFieldReferencePage, getSelectedFields,
   getSelectedTables, getTableReferencePage, resetAssetOverrides, saveAssetTable,
 } from "./assets.ts";
 import { getIndicatorReferencePage } from "./indicator.ts";
@@ -46,7 +46,7 @@ test("new Mock tables remain selectable without contaminating other candidates",
   try {
     const result = await getTableReferencePage({ ...query, keyword: name });
     assert.equal(result.total, 1);
-    assert.ok(result.items[0]!.assetId > 0);
+    assert.ok(typeof result.items[0]!.assetId === "number" && result.items[0]!.assetId > 0);
     assert.equal(result.items[0]!.tableName, name);
     const identity = { assetId: result.items[0]!.assetId };
     const renamed = await saveAssetTable({ ...table, name: "renamed_reference_表" }, identity);
@@ -108,16 +108,28 @@ test("Mock fields keep stable IDs across save and rename, without descriptions o
       name: "column_" + n, cn: "字段" + n, type: "string", enum: "large value",
     })),
   });
-  const assetId = table.assetId!;
+  const assetId = table.assetId;
+  assert.ok(typeof assetId === 'number' && Number.isSafeInteger(assetId));
   const signal = new AbortController().signal;
   try {
+    const summary = await getAssetCatalog({ assetId }, signal);
+    assert.equal(summary.fieldCount, 3);
+    assert.equal("fields" in summary, false);
+    const columnPage = await getAssetFieldPage(assetId, "manual", { ...query, page: 2 }, signal);
+    assert.equal(columnPage.total, 3);
+    assert.equal(columnPage.items[0]?.name, "column_3");
+    assert.equal("enum" in columnPage.items[0]!, false);
+    const matched = await getAssetFieldPage(assetId, "lineage", { ...query, keyword: "字段3" }, signal);
+    assert.equal(matched.total, 1);
+    assert.equal(catalogComment(matched.items[0]!), "字段3");
+    assert.equal(catalogComment({ ...matched.items[0]!, description: "额外说明" }), "字段3 · 额外说明");
     const first = await getFieldReferencePage(assetId, query);
     const last = await getFieldReferencePage(assetId, { ...query, page: 2 });
     assert.equal(first.total, 3);
     assert.equal(first.items.length, 2);
     assert.equal(last.items.length, 1);
     const item = last.items[0]!;
-    assert.ok(item.fieldId > 0);
+    assert.ok(typeof item.fieldId === 'number' && item.fieldId > 0);
     assert.deepEqual(item, { assetId, fieldId: table.fields[2]!.fieldId, name: "column_3", cn: "字段3" });
     assert.deepEqual((await getFieldReferencePage(assetId, { ...query, keyword: "字段3" })).items, [item]);
     assert.deepEqual(await getSelectedFields([item, item], signal), [item]);

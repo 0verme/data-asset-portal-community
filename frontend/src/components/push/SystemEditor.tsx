@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 import { VITE_API_MODE } from "../../config/apiMode.ts";
 import React from "react";
 
+import { pushSystemIdExists } from "../../api/push.ts";
 import type { PushSystemItem } from "../../data/pushSystems.ts";
 import { getLegacyAwareOptions, isLegacyDictValue, normalizeDictOptions, type OptionInputItem, type DictOption } from "../../utils/optionUtils.ts";
 import { isValidLatestOutputTime, normalizeLatestOutputTime } from "../../utils/push.ts";
@@ -60,7 +61,6 @@ function createForm(initial: PushSystemItem | null, defaults: { protocol: string
 export interface SystemEditorProps {
   mode: "new" | "edit";
   initial?: PushSystemItem | null | undefined;
-  existingIds: readonly string[];
   depts?: readonly OptionInputItem[] | undefined;
   protocolOptions?: readonly OptionInputItem[] | undefined;
   authOptions?: readonly OptionInputItem[] | undefined;
@@ -75,7 +75,6 @@ export interface SystemEditorProps {
 export function SystemEditor({
   mode,
   initial = null,
-  existingIds,
   depts = [],
   protocolOptions = DEFAULT_PROTOCOL_OPTIONS,
   authOptions = DEFAULT_AUTH_OPTIONS,
@@ -100,21 +99,30 @@ export function SystemEditor({
   const [form, setForm] = React.useState<SystemFormData>(() => createForm(initial, defaults));
   const [touched, setTouched] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
+  const [duplicateId, setDuplicateId] = React.useState("");
+  const [checkFailed, setCheckFailed] = React.useState(false);
+  const pendingCheck = React.useRef<AbortController | null>(null);
   const initialSnapshotRef = React.useRef(JSON.stringify(form));
   const isDirty = initialSnapshotRef.current !== JSON.stringify(form);
   const oldId = initial?.id || "";
+
+  // Any draft edit invalidates the pending save, even if its ID is unchanged.
+  React.useLayoutEffect(() => () => pendingCheck.current?.abort(), [form, oldId]);
 
   React.useEffect(() => {
     const nextForm = createForm(initial, defaults);
     const nextSnapshot = JSON.stringify(nextForm);
     if (nextSnapshot === initialSnapshotRef.current) return;
     setForm(nextForm);
+    setDuplicateId("");
+    setCheckFailed(false);
     setTouched(false);
     setSaving(false);
     initialSnapshotRef.current = nextSnapshot;
   }, [initial, defaultProtocol, defaultAuth, defaultStatus]);
 
-  const errors = touched ? validateSystem(form, existingIds, oldId, t) : [];
+  const errors = touched ? validateSystem(form, duplicateId ? [duplicateId] : [], oldId, t) : [];
+  if (checkFailed) errors.push(t("validation.idCheckFailed"));
   const protocolSelectOptions = normalizeSelectOptions(protocolOptions, form.protocol);
   const authSelectOptions = normalizeSelectOptions(authOptions, form.auth);
   const deptSelectOptions = normalizeSelectOptions(depts, form.dept);
@@ -125,7 +133,16 @@ export function SystemEditor({
   const deleteInitial = isEdit ? initial : null;
 
   const setValue = <K extends keyof SystemFormData>(key: K, value: SystemFormData[K]) => {
+    if (key === "id") {
+      setDuplicateId("");
+      setCheckFailed(false);
+    }
     setForm((prev) => ({ ...prev, [key]: value }));
+  };
+  // The select emits null when a legacy option is removed after choosing
+  // its replacement. These controls have no clear action.
+  const setSelection = (key: "protocol" | "auth" | "dept", value: string | null) => {
+    if (value !== null) setValue(key, value);
   };
   const setImportanceLevel = (value: string) => setForm((prev) => ({
     ...prev,
@@ -134,17 +151,36 @@ export function SystemEditor({
   }));
 
   const save = async (): Promise<void> => {
+    if (saving || pendingCheck.current) return;
     setTouched(true);
-    const nextErrors = validateSystem(form, existingIds, oldId, t);
-    if (nextErrors.length || saving) return;
+    setCheckFailed(false);
+    setDuplicateId("");
+    const id = form.id.trim();
+    const errors = validateSystem(form, [], oldId, t);
+    const checkId = id !== oldId && SYSTEM_ID_RE.test(id);
+    if (!checkId && errors.length) return;
 
     setSaving(true);
+    const request = new AbortController();
+    pendingCheck.current = request;
     try {
+      if (checkId) {
+        let exists: boolean;
+        try {
+          exists = await pushSystemIdExists(id, oldId, request.signal);
+        } catch {
+          if (!request.signal.aborted) setCheckFailed(true);
+          return;
+        }
+        if (request.signal.aborted) return;
+        if (exists) setDuplicateId(id);
+        if (exists || errors.length) return;
+      }
       await onSave(
         {
           ...(initial || {}),
           ...form,
-          id: form.id.trim(),
+          id,
           name: form.name.trim(),
           abbr: form.abbr.trim().toUpperCase(),
           desc: form.desc.trim() || "暂无说明",
@@ -160,6 +196,7 @@ export function SystemEditor({
         oldId || undefined,
       );
     } finally {
+      pendingCheck.current = null;
       setSaving(false);
     }
   };
@@ -203,7 +240,7 @@ export function SystemEditor({
               placeholder={t("system.selectDept")}
               items={[{ label: t("system.selectDept"), value: "" }, ...deptSelectOptions.map((dept) => ({ label: optionLabel(dept), value: dept.value }))]}
               value={form.dept || ""}
-              onValueChange={(value) => setValue("dept", value || "")}
+              onValueChange={(value) => setSelection("dept", value)}
             />
             {deptLegacy ? <div className="editor-sub" style={{ marginTop: 6, color: "var(--warn)" }}>{t("legacy.dept")}</div> : null}
           </div>
@@ -251,7 +288,7 @@ export function SystemEditor({
               className="sel"
               items={protocolSelectOptions.map((item) => ({ label: optionLabel(item), value: item.value }))}
               value={form.protocol || null}
-              onValueChange={(value) => setValue("protocol", value || "")}
+              onValueChange={(value) => setSelection("protocol", value)}
             />
             {protocolLegacy ? <div className="editor-sub" style={{ marginTop: 6, color: "var(--warn)" }}>{t("legacy.protocol")}</div> : null}
           </div>
@@ -262,7 +299,7 @@ export function SystemEditor({
               className="sel"
               items={authSelectOptions.map((item) => ({ label: optionLabel(item), value: item.value }))}
               value={form.auth || null}
-              onValueChange={(value) => setValue("auth", value || "")}
+              onValueChange={(value) => setSelection("auth", value)}
             />
             {authLegacy ? <div className="editor-sub" style={{ marginTop: 6, color: "var(--warn)" }}>{t("legacy.auth")}</div> : null}
           </div>
@@ -323,7 +360,7 @@ export function SystemEditor({
         <ConfirmDialog
           open={deleteOpen}
           danger
-          content={t("system.impact", { total: deleteInitial.jobs.length })}
+          content={t("system.impact", { total: deleteInitial.jobCount ?? deleteInitial.jobs.length })}
           details={[t("system.checkHistory"), t("system.rejection")]}
           confirmKeyword={oldId}
           confirmKeywordLabel={t("system.confirmId")}

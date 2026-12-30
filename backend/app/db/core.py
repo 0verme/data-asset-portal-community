@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from sqlalchemy import func, select
+from sqlalchemy import bindparam, func, select
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.sql.elements import TextClause
 from sqlalchemy.sql.expression import ClauseElement
@@ -326,17 +326,75 @@ def _jdbc_batch_rowcount(cursor, attempted: int) -> int:
     return rowcount if rowcount >= 0 else attempted
 
 
-def execute_many_core(profile: str, statement, rows) -> int:
+def _execute_bound_rows(cursor, precompiled, rows):
+    """Reuse the validated INSERT or primary-key UPDATE on a shared native DB-API connection.
+
+    Only the two bound-row entry points opt in. Fall back before sending
+    any row if defaults or provider-specific binds change the parameter set.
+    Never retry a failed executemany in the same transaction.
+    """
+    sql, compiled, _ = precompiled
+    if not callable(getattr(cursor, "executemany", None)) or compiled.returning:
+        return None
+    if compiled.params.keys() != rows[0].keys():
+        return None
+    params = [compiled.construct_params(row) for row in rows]
+    if compiled.positiontup:
+        params = [tuple(values[key] for key in compiled.positiontup) for values in params]
+    cursor.executemany(sql, params)
+    return _jdbc_batch_rowcount(cursor, len(rows))
+
+
+def update_rows_core(profile: str, table, rows, *, timestamp=None) -> int:
+    """Bind a homogeneous batch by its single primary key, in input order."""
+    payloads = [dict(row) for row in rows]
+    if not payloads:
+        return 0
+    keys = list(table.primary_key.columns)
+    names = payloads[0].keys()
+    if len(keys) != 1 or keys[0].name not in names or len(names) < 2:
+        raise ValueError("A batch update requires one primary key and values")
+    pk = keys[0]
+    if not names <= set(table.c.keys()) or any(
+        row.keys() != names or row[pk.name] is None or any(isinstance(v, ClauseElement) for v in row.values())
+        for row in payloads
+    ):
+        raise ValueError("A batch update requires homogeneous, bound values")
+    values = {name: bindparam(name) for name in names if name != pk.name}
+    if timestamp is not None:
+        if timestamp.table is not table or timestamp.name in names:
+            raise ValueError("Invalid batch timestamp column")
+        values[timestamp.name] = func.current_timestamp()
+    key = "_match_pk"
+    if key in table.c:
+        raise ValueError("Reserved batch bind name")
+    statement = table.update().where(pk == bindparam(key)).values(values)
+    for row in payloads:
+        row[key] = row.pop(pk.name)
+    return _execute_many(profile, statement, payloads, bound_update=True)
+
+
+def execute_many_core(profile: str, statement, rows, *, plain_insert=False) -> int:
     """Execute one Core statement for each parameter mapping on a single connection."""
     statement = _normalize_core_statement(statement)
     payloads = [dict(row) for row in (rows or [])]
     if not payloads:
         return 0
+    if plain_insert:
+        if not getattr(statement, "is_insert", False) or not payloads[0] or any(
+            row.keys() != payloads[0].keys() or any(isinstance(value, ClauseElement) for value in row.values())
+            for row in payloads
+        ):
+            raise ValueError("A batch insert requires homogeneous, bound values")
+    return _execute_many(profile, statement, payloads, plain_insert=plain_insert)
+
+
+def _execute_many(profile, statement, payloads, *, plain_insert=False, bound_update=False):
     config = get_db_profile(profile)
     engine = get_engine(profile, config=config)
-    preflight_statement = (
-        statement.values(**payloads[0]) if hasattr(statement, "values") else statement
-    )
+    preflight_statement = statement
+    if not bound_update and hasattr(statement, "values"):
+        preflight_statement = statement.values(**payloads[0])
     has_writes, target, precompiled = _preflight_core_statement(
         profile, preflight_statement, config, engine.dialect if engine is not None else None
     )
@@ -362,12 +420,22 @@ def execute_many_core(profile: str, statement, rows) -> int:
                 )
                 if affected is not None:
                     return affected
+            elif (plain_insert or bound_update) and shared and has_writes:
+                affected = _execute_bound_rows(cursor, precompiled, payloads)
+                if affected is not None:
+                    return affected
             affected = 0
             for row in payloads:
-                bound = statement.values(**row) if hasattr(statement, "values") else statement
-                sql, params, provider = _compile_for_jdbc(
-                    profile, bound, compile_dialect, config=config
-                )
+                if bound_update:
+                    sql, compiled, provider = precompiled
+                    params = compiled.construct_params(row)
+                    if compiled.positiontup:
+                        params = tuple(params[name] for name in compiled.positiontup)
+                else:
+                    bound = statement.values(**row) if hasattr(statement, "values") else statement
+                    sql, params, provider = _compile_for_jdbc(
+                        profile, bound, compile_dialect, config=config
+                    )
                 cursor.execute(sql, _normalize_jdbc_bind_params(provider, params))
                 affected += int(cursor.rowcount or 0)
             return affected

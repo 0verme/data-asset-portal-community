@@ -224,6 +224,20 @@
     color: var(--ink);
   }
 
+  .push-job-filter {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 16px;
+  }
+
+  .push-job-filter > :first-child {
+    flex: 1 1 190px;
+    min-width: 0;
+    max-width: 390px;
+  }
+
   .push-subtitle {
     font-size: 17px;
   }

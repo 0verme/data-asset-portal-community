@@ -4,8 +4,8 @@ from app.db.governance_todos_v1 import todo
 from app.db.health_reports_v1 import binding, finding, receipt, report, tracking
 from app.migrations.governance_tables import install_governance_tables
 
-revision = "0028_health_reports"
-down_revision = "0027_governance_todos"
+revision = "0031_health_reports"
+down_revision = "0030_catalog_write_capacity"
 branch_labels = None
 depends_on = None
 

@@ -8,7 +8,7 @@ interface MockFailure {
 
 type SaveHandler = (path: string, method: string, payload: unknown, count: number) => Promise<MockFailure | null> | MockFailure | null;
 
-async function mockAdminApi(page: Page, onSave: SaveHandler) {
+async function mockAdminApi(page: Page, onSave: SaveHandler, readRoles = true) {
   const saves: Array<{ path: string; method: string; payload: unknown }> = [];
   await page.route(/^https?:\/\/[^/]+\/api(?:\/|$)/, async (route) => {
     const request = route.request();
@@ -20,7 +20,7 @@ async function mockAdminApi(page: Page, onSave: SaveHandler) {
         role: "admin",
         user: "admin",
         name: "管理员",
-        permissions: ["asset:write", "system:user:read", "system:user:write", "system:menu:read", "system:menu:write", "system:param:read", "system:param:write", "system:role:read", "system:role:write"],
+        permissions: ["asset:write", "system:user:read", "system:user:write", "system:menu:read", "system:menu:write", "system:param:read", "system:param:write", ...(readRoles ? ["system:role:read", "system:role:write"] : [])],
       } } });
       return;
     }
@@ -60,6 +60,11 @@ async function mockAdminApi(page: Page, onSave: SaveHandler) {
     }
     if (path === "/system/users") {
       await route.fulfill({ json: { items: [] } });
+      return;
+    }
+    if (path === "/system/roles/options") {
+      const role = { roleCode: "admin", name: "系统管理员", enabled: "enabled" };
+      await route.fulfill({ json: { items: [role], selected: role, total: 1, page: 1, pageSize: 20 } });
       return;
     }
     if (path === "/system/roles") {
@@ -345,3 +350,157 @@ for (const viewport of [
     await expect(page.locator("body")).not.toContainText("private auth detail");
   });
 }
+
+test("user role picker only loads a page on edit and keeps a selection across filters and retries", async ({ page }) => {
+  const api = await mockAdminApi(page, () => null);
+  const requests: URL[] = [];
+  page.on("request", request => {
+    const url = new URL(request.url());
+    if (url.pathname.startsWith("/api/system/roles") || url.pathname === "/api/system/permissions") requests.push(url);
+  });
+  const roles = Array.from({ length: 22 }, (_, i) => ({
+    roleCode: i === 0 ? "admin" : "group-" + i, name: i === 0 ? "系统管理员" : "业务组 " + i, enabled: "enabled",
+  }));
+  let failOnce = true;
+  await page.route("**/api/system/roles/options?*", async route => {
+    const q = new URL(route.request().url()).searchParams;
+    const keyword = q.get("keyword") || "";
+    const currentPage = Number(q.get("page"));
+    const selected = roles.find(role => role.roleCode === q.get("roleCode")) || null;
+    if (keyword === "%_  9" && failOnce) {
+      failOnce = false;
+      return route.fulfill({ status: 500, json: { error: { message: "internal fixture" } } });
+    }
+    const found = roles.filter(role => role.name.includes(keyword));
+    return route.fulfill({ json: {
+      items: found.slice((currentPage - 1) * 20, currentPage * 20), selected,
+      total: found.length, page: currentPage, pageSize: 20,
+    } });
+  });
+  await openAdminPage(page, "/system-management/users", "用户管理", { width: 1280, height: 860 });
+  expect(requests).toHaveLength(0);
+  await page.locator(".head-actions").getByRole("button", { name: "新增用户" }).click();
+  const form = page.locator("#system-user-form");
+  const picker = form.getByLabel("账号角色", { exact: true });
+  const search = form.getByRole("searchbox", { name: "搜索角色名称或编码" });
+  await form.getByLabel("用户名").fill("demo-user");
+  await form.getByLabel("显示名").fill("新用户");
+  await expect(picker).toContainText("系统管理员");
+  await form.getByRole("button", { name: "下一页角色" }).click();
+  await expect(form.getByRole("button", { name: "上一页角色" })).toBeEnabled();
+  await expect(picker).toContainText("系统管理员");
+  await picker.click();
+  await page.getByRole("option", { name: "业务组 21", exact: true }).click();
+  await expect(picker).toContainText("业务组 21");
+  await search.fill("%_  9");
+  await expect(form.getByRole("alert")).toContainText("角色加载失败");
+  await expect(form).not.toContainText("internal fixture");
+  await expect(picker).toContainText("业务组 21");
+  await form.getByRole("button", { name: "重试" }).click();
+  await expect(form).toContainText("没有匹配的角色");
+  await expect(picker).toContainText("业务组 21");
+  await search.fill("业务组 1");
+  await expect(form).toContainText("共 11 个");
+  await expect(picker).toContainText("业务组 21");
+  expect(requests.map(url => [
+    url.pathname, url.searchParams.get("page"), url.searchParams.get("pageSize"),
+    url.searchParams.get("roleCode"), url.searchParams.get("keyword") || "",
+  ])).toEqual([
+    ["/api/system/roles/options", "1", "20", "admin", ""],
+    ["/api/system/roles/options", "2", "20", "admin", ""],
+    ["/api/system/roles/options", "1", "20", "group-21", "%_  9"],
+    ["/api/system/roles/options", "1", "20", "group-21", "%_  9"],
+    ["/api/system/roles/options", "1", "20", "group-21", "业务组 1"],
+  ]);
+  await page.getByRole("button", { name: "创建", exact: true }).click();
+  await expect(form).toHaveCount(0);
+  expect(api.saves.map(s => s.payload)).toMatchObject([{ username: "demo-user", role: "group-21" }]);
+});
+
+test("user role picker refreshes the last valid page when enabled roles shrink", async ({ page }) => {
+  await mockAdminApi(page, () => null);
+  const requests: number[] = [];
+  const roles = Array.from({ length: 21 }, (_, i) => ({
+    roleCode: i ? "team-" + i : "admin", name: i ? "团队 " + i : "系统管理员", enabled: "enabled",
+  }));
+  await page.route("**/api/system/roles/options?*", route => {
+    const current = Number(new URL(route.request().url()).searchParams.get("page"));
+    requests.push(current);
+    const active = requests.length === 1 ? roles : roles.filter(role => role.roleCode !== "team-1");
+    return route.fulfill({ json: {
+      items: active.slice((current - 1) * 20, current * 20), selected: roles[0],
+      total: active.length, page: current, pageSize: 20,
+    } });
+  });
+  await openAdminPage(page, "/system-management/users", "用户管理", { width: 1280, height: 860 });
+  await page.locator(".head-actions").getByRole("button", { name: "新增用户" }).click();
+  const form = page.locator("#system-user-form");
+  await expect(form).toContainText("共 21 个");
+  const next = form.getByRole("button", { name: "下一页角色" });
+  await next.click();
+  await expect(form).toContainText("共 20 个");
+  await expect(next).toHaveCount(0);
+  const picker = form.getByLabel("账号角色", { exact: true });
+  await expect(picker).toContainText("系统管理员");
+  await picker.click();
+  await expect(page.getByRole("option", { name: "团队 20", exact: true })).toBeVisible();
+  await expect(page.getByRole("option", { name: "团队 1", exact: true })).toHaveCount(0);
+  expect(requests).toEqual([1, 2, 1]);
+});
+
+test("user editor without role read access never requests roles or permissions", async ({ page }) => {
+  await mockAdminApi(page, () => null, false);
+  const reads: string[] = [];
+  page.on("request", request => {
+    if (/\/api\/system\/(roles|permissions)/.test(request.url())) reads.push(request.url());
+  });
+  await openAdminPage(page, "/system-management/users", "用户管理", { width: 390, height: 740 });
+  await page.locator(".head-actions").getByRole("button", { name: "新增用户" }).click();
+  const form = page.locator("#system-user-form");
+  await expect(form.getByRole("searchbox")).toHaveCount(0);
+  await form.getByLabel("账号角色", { exact: true }).click();
+  await expect(page.getByRole("option", { name: "业务维护员", exact: true })).toBeVisible();
+  await expect(page.getByRole("option", { name: "系统管理员", exact: true })).toBeVisible();
+  expect(reads).toEqual([]);
+});
+
+test("user role picker keeps a retired selection and discards delayed role searches", async ({ page }) => {
+  await mockAdminApi(page, () => null);
+  await page.route("**/api/system/users/page?*", route => route.fulfill({ json: {
+    items: [{
+      id: "USR007", username: "fixture", displayName: "历史账号", role: "retired", status: "enabled",
+      email: "", remark: "", lastLoginAt: "", createdAt: "2026-01-01 00:00:00",
+    }],
+    page: 1, pageSize: 20, total: 1,
+  } }));
+  let release!: () => void;
+  const delayed = new Promise<void>(resolve => { release = resolve; });
+  const retired = { roleCode: "retired", name: "历史角色", enabled: "disabled" };
+  await page.route("**/api/system/roles/options?*", async route => {
+    const q = new URL(route.request().url()).searchParams;
+    const keyword = q.get("keyword");
+    if (keyword === "old") await delayed;
+    const name = keyword === "old" ? "旧结果" : "新结果";
+    return route.fulfill({ json: {
+      items: [{ roleCode: "one", name, enabled: "enabled" }], selected: retired,
+      page: 1, pageSize: 20, total: 1,
+    } });
+  });
+  await openAdminPage(page, "/system-management/users", "用户管理", { width: 390, height: 780 });
+  await page.getByRole("row").filter({ hasText: "历史账号" }).getByRole("button", { name: "编辑", exact: true }).click();
+  const form = page.locator("#system-user-form");
+  const picker = form.getByRole("combobox", { name: "账号角色" });
+  await expect(picker).toContainText("历史角色（已停用）");
+  const search = form.getByRole("searchbox");
+  const slow = page.waitForRequest(request => request.url().includes("keyword=old"));
+  await search.fill("old");
+  await slow;
+  await search.fill("new");
+  await expect(picker).toBeEnabled();
+  release();
+  await picker.click();
+  await expect(page.getByRole("option")).toHaveCount(1);
+  await expect(page.getByRole("option", { name: "新结果" })).toBeVisible();
+  await page.getByRole("option", { name: "新结果" }).click();
+  await expect(picker).toContainText("新结果");
+});

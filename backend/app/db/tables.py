@@ -1,6 +1,7 @@
 """Portable Core table declarations for migrated business queries."""
 
 from sqlalchemy import (
+    BigInteger,
     CheckConstraint,
     Column,
     DateTime,
@@ -11,6 +12,8 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
+
+from sqlalchemy.dialects.mysql import LONGTEXT
 
 from .governance_todos_v1 import (
     asset as governance_todo_asset,
@@ -35,7 +38,7 @@ def _table(name, *columns):
 
 admin_user = _table(
     "p_admin_user",
-    Column("id", Integer, primary_key=True),
+    Column("id", BigInteger().with_variant(Integer(), "sqlite"), primary_key=True),
     Column("username", String(128), nullable=False),
     Column("password_hash", Text, nullable=False),
     Column("display_name", String(255)),
@@ -105,7 +108,7 @@ asset_layer = _table(
 
 asset_table = _table(
     "p_asset_table",
-    Column("asset_id", Integer, primary_key=True),
+    Column("asset_id", BigInteger().with_variant(Integer(), "sqlite"), primary_key=True),
     Column("table_name", String(256), nullable=False),
     Column("table_cn_name", String(256)),
     Column("schema_name", String(128), nullable=False),
@@ -131,8 +134,8 @@ asset_table = _table(
 
 asset_field = _table(
     "p_asset_field",
-    Column("field_id", Integer, primary_key=True),
-    Column("asset_id", Integer, nullable=False),
+    Column("field_id", BigInteger().with_variant(Integer(), "sqlite"), primary_key=True),
+    Column("asset_id", BigInteger().with_variant(Integer(), "sqlite"), nullable=False),
     Column("field_name", String(256), nullable=False),
     Column("field_cn_name", String(256)),
     Column("data_type", String(128)),
@@ -229,7 +232,7 @@ data_source = _table(
 
 mapping_table = _table(
     "p_field_mapping_table",
-    Column("table_pk", Integer, primary_key=True),
+    Column("table_pk", BigInteger().with_variant(Integer(), "sqlite"), primary_key=True),
     Column("data_source_id", Integer),
     Column("upstream_system_id", Integer, nullable=False),
     Column("source_table_name", String(128), nullable=False),
@@ -250,8 +253,8 @@ mapping_table = _table(
 
 mapping_field = _table(
     "p_field_mapping_field",
-    Column("field_pk", Integer, primary_key=True),
-    Column("table_pk", Integer, nullable=False),
+    Column("field_pk", BigInteger().with_variant(Integer(), "sqlite"), primary_key=True),
+    Column("table_pk", BigInteger().with_variant(Integer(), "sqlite"), nullable=False),
     Column("source_field_name", String(128), nullable=False),
     Column("source_field_type", String(128)),
     Column("source_field_comment", String(1000)),
@@ -268,7 +271,7 @@ mapping_field = _table(
 
 manual_code_table = _table(
     "p_manual_code_table",
-    Column("table_id", Integer, primary_key=True),
+    Column("table_id", BigInteger().with_variant(Integer(), "sqlite"), primary_key=True),
     Column("table_code", String(64), nullable=False),
     Column("table_name", String(128), nullable=False),
     Column("table_style", String(32), nullable=False),
@@ -284,14 +287,14 @@ manual_code_table = _table(
 
 indicator_item = _table(
     "p_indicator_item",
-    Column("indicator_pk", Integer, primary_key=True),
+    Column("indicator_pk", BigInteger().with_variant(Integer(), "sqlite"), primary_key=True),
     Column("indicator_id", String(64), nullable=False),
     Column("indicator_name", String(256), nullable=False),
     Column("meaning_desc", String(4000)),
     Column("result_table_name", String(256)),
     Column("result_field_name", String(256)),
-    Column("source_asset_id", Integer),
-    Column("result_field_id", Integer),
+    Column("source_asset_id", BigInteger().with_variant(Integer(), "sqlite")),
+    Column("result_field_id", BigInteger().with_variant(Integer(), "sqlite")),
     Column("aggregation_code", String(32)),
     Column("semantic_state", String(32), nullable=False),
     Column("dimension_code", String(16), nullable=False),
@@ -311,22 +314,23 @@ indicator_item = _table(
 
 indicator_source = _table(
     "p_indicator_source",
-    Column("source_pk", Integer, primary_key=True),
-    Column("indicator_pk", Integer, nullable=False),
-    Column("source_asset_id", Integer),
-    Column("source_field_id", Integer),
+    Column("source_pk", BigInteger().with_variant(Integer(), "sqlite"), primary_key=True),
+    Column("indicator_pk", BigInteger().with_variant(Integer(), "sqlite"), nullable=False),
+    Column("source_asset_id", BigInteger().with_variant(Integer(), "sqlite")),
+    Column("source_field_id", BigInteger().with_variant(Integer(), "sqlite")),
     Column("source_order", Integer, nullable=False),
     Column("is_deleted", String(1), nullable=False),
     Column("created_by", String(64), nullable=False),
     Column("created_at", DateTime),
     Column("updated_by", String(64), nullable=False),
     Column("updated_at", DateTime),
+    Index("idx_p_indicator_source_field", "source_asset_id", "source_field_id"),
 )
 
 indicator_change_log = _table(
     "p_indicator_change_log",
-    Column("change_id", Integer, primary_key=True),
-    Column("indicator_pk", Integer),
+    Column("change_id", BigInteger().with_variant(Integer(), "sqlite"), primary_key=True),
+    Column("indicator_pk", BigInteger().with_variant(Integer(), "sqlite")),
     Column("indicator_id", String(64), nullable=False),
     Column("change_type", String(64), nullable=False),
     Column("change_summary", String(512)),
@@ -369,7 +373,7 @@ code_category = _table(
 
 code_item = _table(
     "p_code_item",
-    Column("item_id", Integer, primary_key=True),
+    Column("item_id", BigInteger().with_variant(Integer(), "sqlite"), primary_key=True),
     Column("category_code", String(64), nullable=False),
     Column("item_code", String(64), nullable=False),
     Column("item_name", String(128), nullable=False),
@@ -465,7 +469,7 @@ operation_log = _table(
     Column("operation_desc", String(1024)),
     Column("request_method", String(16)),
     Column("request_url", String(512)),
-    Column("request_params", Text),
+    Column("request_params", Text().with_variant(LONGTEXT(), "mysql")),
     Column("result_status", String(16), nullable=False),
     Column("error_message", Text),
     Column("ip_address", String(64)),
@@ -475,9 +479,14 @@ operation_log = _table(
     Column("created_at", DateTime),
 )
 
+# The physical master ID and API references are BIGINT. PostgreSQL binds
+# explicitly cast to INTEGER would reject existing 64-bit IDs. Keep SQLite's
+# INTEGER PRIMARY KEY semantics for fixtures created from the Core metadata.
+_system_id_type = BigInteger().with_variant(Integer(), "sqlite")
+
 system_table = _table(
     "p_system",
-    Column("system_id", Integer, primary_key=True),
+    Column("system_id", _system_id_type, primary_key=True),
     Column("system_code", String(64), nullable=False),
     Column("system_name", String(256), nullable=False),
     Column("system_abbr", String(32), nullable=False),
@@ -570,8 +579,8 @@ push_change_log = _table(
     Column("object_code", String(128), nullable=False),
     Column("change_type", String(64), nullable=False),
     Column("change_summary", String(1000)),
-    Column("before_json", Text),
-    Column("after_json", Text),
+    Column("before_json", Text().with_variant(LONGTEXT(), "mysql")),
+    Column("after_json", Text().with_variant(LONGTEXT(), "mysql")),
     Column("operator_name", String(64), nullable=False),
     Column("change_time", DateTime),
     Column("trace_id", String(128)),
@@ -585,8 +594,8 @@ api_asset = _table(
     Column("method_code", String(10), nullable=False),
     Column("path_text", String(512), nullable=False),
     Column("version_text", String(64)),
-    Column("system_id", Integer),
-    Column("downstream_system_id", Integer),
+    Column("system_id", _system_id_type),
+    Column("downstream_system_id", _system_id_type),
     Column("api_type", String(64)),
     Column("status_code", String(32), nullable=False),
     Column("owner_dept_name", String(128), nullable=False),
@@ -647,7 +656,7 @@ root_category = _table(
 
 root_item = _table(
     "p_root_item",
-    Column("root_id", Integer, primary_key=True),
+    Column("root_id", BigInteger().with_variant(Integer(), "sqlite"), primary_key=True),
     Column("root_abbr", String(64), nullable=False),
     Column("root_en_name", String(256)),
     Column("root_cn_name", String(256), nullable=False),
@@ -663,8 +672,8 @@ root_item = _table(
 
 root_change_log = _table(
     "p_root_change_log",
-    Column("change_id", Integer, primary_key=True),
-    Column("root_id", Integer),
+    Column("change_id", BigInteger().with_variant(Integer(), "sqlite"), primary_key=True),
+    Column("root_id", BigInteger().with_variant(Integer(), "sqlite")),
     Column("root_abbr", String(64), nullable=False),
     Column("change_type", String(64), nullable=False),
     Column("change_summary", String(512)),
@@ -676,7 +685,7 @@ root_change_log = _table(
 
 report_asset = _table(
     "p_report_asset",
-    Column("report_pk", Integer, primary_key=True),
+    Column("report_pk", BigInteger().with_variant(Integer(), "sqlite"), primary_key=True),
     Column("report_code", String(64), nullable=False),
     Column("report_name", String(256), nullable=False),
     Column("report_alias", String(256)),

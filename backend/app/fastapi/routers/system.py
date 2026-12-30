@@ -545,6 +545,24 @@ def _register_system_management_routes(
             return _system_error_response(error)
         return JSONResponse(content=validate_contract(payload, SystemResponse))
 
+    @router.get("/roles/options", response_model=None)
+    def get_role_options(
+        keyword: str = Query(default=""),
+        role_code: str = Query(default="", alias="roleCode"),
+        page: str | None = Query(default=None),
+        page_size: str | None = Query(default=None, alias="pageSize"),
+        _context: RequestContext = Depends(require_permission("system:role:read")),
+        current_service: Any = Depends(get_service),
+    ):
+        page, page_size = resolve_paging(page, page_size)
+        try:
+            payload = current_service.get_role_options(
+                keyword=keyword, role_code=role_code, page=page, page_size=page_size,
+            )
+        except SystemManagementError as error:
+            return _system_error_response(error)
+        return JSONResponse(content=validate_contract(payload, SystemResponse))
+
     @router.post("/roles", response_model=None, status_code=201)
     def create_role(
         payload: Any = Body(default=None),

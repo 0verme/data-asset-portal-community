@@ -2,15 +2,17 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from .manual_governance import RegistrationKey
+
 
 class MappingReferenceInput(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
-    tableId: int = Field(gt=0, strict=True)
+    tableId: RegistrationKey
     registrationVersion: int = Field(gt=0, strict=True)
-    assetId: int = Field(gt=0, strict=True)
-    fieldId: int | None = Field(default=None, gt=0, strict=True)
-    standardVersionId: int | None = Field(default=None, gt=0, strict=True)
+    assetId: RegistrationKey
+    fieldId: RegistrationKey | None = None
+    standardVersionId: RegistrationKey | None = None
     sourceRole: Literal["AUX_LOOKUP", "PRIMARY_INPUT", "ADDITIONAL_INPUT"]
     joinCondition: str = Field(default="", max_length=8192)
     processingNote: str = Field(min_length=1, max_length=16384)

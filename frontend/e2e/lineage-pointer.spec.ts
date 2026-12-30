@@ -542,7 +542,14 @@ test("only a confirmed catalog identity exposes columns and the target-name mapp
   const name = "DWD_TRADE_ORDER";
   let schema = "other";
   let catalogReads = 0;
-  page.on("request", r => { if (r.url().endsWith("/assets/tables/" + name)) catalogReads++; });
+  const pages: URL[] = [];
+  const expanded: string[] = [];
+  page.on("request", r => {
+    const url = new URL(r.url());
+    if (url.pathname === "/api/assets/tables/" + name + "/catalog") catalogReads++;
+    else if (/^\/api\/assets\/\d+\/catalog$/.test(url.pathname)) pages.push(url);
+    else if (/^\/api\/assets\/(?:tables\/[^/]+|\d+)(?:\/fields)?$/.test(url.pathname)) expanded.push(url.pathname);
+  });
   await page.route("**/api/lineage/initial-view?*", async route => {
     const response = await route.fetch();
     const body = await response.json();
@@ -560,10 +567,14 @@ test("only a confirmed catalog identity exposes columns and the target-name mapp
   await expect(summary).toBeVisible();
   await page.getByRole("button", { name: "刷新", exact: true }).click();
   await expect.poll(() => catalogReads).toBe(3);
+  expect(pages).toHaveLength(0);
+  const title = await summary.innerText();
   await summary.click();
+  await expect(page.locator(".lineage-catalog li").first()).toBeVisible();
   const input = page.locator(".lineage-catalog input");
   await input.fill("NO_SUCH_COLUMN");
   await expect(page.locator(".lineage-catalog")).toContainText("没有匹配的字段");
+  await expect(summary).toHaveText(title);
   await input.fill("ORDER_ID");
   await expect(page.locator(".lineage-catalog li")).toHaveCount(1);
   await expect(page.locator(".lineage-catalog li")).toContainText("order_id");
@@ -572,6 +583,13 @@ test("only a confirmed catalog identity exposes columns and the target-name mapp
   await expect(input).toHaveValue("ORDER_ID");
   await expect(page.locator(".lineage-evidence").first()).toBeFocused();
   expect(catalogReads).toBe(3);
+  expect(expanded).toEqual([]);
+  expect(pages.map(url => url.searchParams.get("keyword") ?? "")).toEqual(["", "NO_SUCH_COLUMN", "ORDER_ID"]);
+  for (const { searchParams } of pages) {
+    expect(searchParams.get("view")).toBe("lineage");
+    expect(searchParams.get("pageSize")).toBe("25");
+    expect(searchParams.get("page")).toBe("1");
+  }
   const mappings = page.waitForResponse(r => new URL(r.url()).pathname === "/api/field-mappings/fields");
   await page.getByRole("link", { name: "按目标表名查登记映射" }).click();
   expect(new URL((await mappings).url()).searchParams.get("targetTable")).toBe(name);
@@ -603,4 +621,46 @@ test("a denied snapshot search clears the visible graph and sidebar, unlike a tr
   await input.press("Enter");
   await expect(page.locator("lineage-viewer, .lineage-detail, .lineage-schema-group, .lineage-snapshot-info dd[title]")).toHaveCount(0);
   await expect(page.getByRole("alert")).toContainText("Fixture failure");
+});
+
+test("field catalog retries from the first page after a changed binding or overlapping append", async ({ page }) => {
+  const asset = { assetId: 42, name: "DIM_EXAMPLE", schema: "sales" };
+  await page.route("**/api/lineage/initial-view?*", async route => {
+    const body = await (await route.fetch()).json();
+    const graph = body.data.graph;
+    graph.nodes[0] = { ...graph.nodes[0], name: asset.name, schema: asset.schema,
+      displayName: asset.name, attributes: { assetId: asset.assetId } };
+    await route.fulfill({ json: body });
+  });
+  const pages: number[] = [];
+  await page.route(url => url.pathname === "/api/assets/42/catalog", route => {
+    const query = new URL(route.request().url()).searchParams;
+    if (!query.has("view")) return route.fulfill({ json: { ...asset, fieldCount: 27 } });
+    const number = Number(query.get("page"));
+    pages.push(number);
+    const items = Array.from({ length: number === 1 ? 25 : 1 }, (_, i) => {
+      const fieldId = number === 1 ? i + 1 : pages.length === 4 ? 25 : 26;
+      return { assetId: 42, fieldId, name: "column_" + fieldId, type: "INTEGER", cn: "", description: "" };
+    });
+    return route.fulfill({ json: {
+      ...asset, schema: pages.length === 2 ? "other" : asset.schema, items, total: 26, pageSize: 25, page: number,
+    } });
+  });
+  await page.goto(location);
+  await page.locator("[aria-controls=lineage-inspector]").click();
+  const catalog = page.locator(".lineage-catalog");
+  await expect(catalog.locator("summary")).toContainText("27");
+  await catalog.locator("summary").click();
+  await expect(catalog.locator("summary")).toContainText("26");
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await expect(catalog.locator("li strong")).toHaveCount(25);
+    await catalog.getByRole("button", { name: "显示更多字段" }).click();
+    await expect(catalog.getByRole("alert")).toContainText("资产目录查询失败");
+    await expect(catalog.locator("li")).toHaveCount(0);
+    await catalog.getByRole("button", { name: "重新加载" }).click();
+  }
+  await catalog.getByRole("button", { name: "显示更多字段" }).click();
+  await expect(catalog.locator("li strong")).toHaveCount(26);
+  await expect(catalog.locator("li strong").last()).toHaveText("column_26");
+  expect(pages).toEqual([1, 2, 1, 2, 1, 2]);
 });

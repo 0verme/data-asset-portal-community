@@ -30,10 +30,14 @@ from backend.app.services.indicator_service import IndicatorNotFoundError, Indic
 from backend.app.services.readiness import incomplete, present
 from backend.app.services.report_service import ReportDataSourceError, ReportNotFoundError, ReportService
 from backend.app.services.root_service import RootService, RootValidationError
+from backend.tests.indicator_write_contract import IndicatorWriteContract
+from backend.tests.manual_write_contract import ManualWriteContract
+from backend.tests.report_write_contract import ReportWriteContract
+from backend.tests.root_write_contract import RootWriteContract
 from backend.tests.test_system_list_pagination_integration import _configured, _RecordingConnection
 
 
-class _CatalogPaginationContract:
+class _CatalogPaginationContract(RootWriteContract, ReportWriteContract, IndicatorWriteContract, ManualWriteContract):
     provider = "sqlite"
     profile_env = ""
     config_env = ""
@@ -341,6 +345,153 @@ class _CatalogPaginationContract:
             filtered = service.get_roots_page(cat=self.prefix, page_size=3)
             self.assertEqual(25, filtered["total"])
             self.assertEqual(result["total"], filtered["stats"]["total"])
+
+    def test_field_catalog_keeps_driver_rows_bounded_as_a_table_grows(self):
+        service = AssetsService()
+        asset_id = self.asset_ids[0]
+        fetch = service._fetch_rows
+        returned = []
+
+        def record(query):
+            rows = fetch(query)
+            returned.append(len(rows))
+            return rows
+
+        def bounded(load):
+            returned.clear()
+            self.executed_sql.clear()
+            with patch.object(service, "_fetch_rows", side_effect=record):
+                result = load()
+            self.assertLessEqual(sum(returned), 4)
+            self.assertLessEqual(len(self.executed_sql), 3)
+            self.assertNotIn("enum", " ".join(q[0].lower() for q in self.executed_sql))
+            return result
+
+        def read(**query):
+            return bounded(lambda: service.get_field_catalog(profile="internal", asset_id=asset_id, **query))
+
+        for count in (3, 51):
+            if count == 51:
+                start = next_pk(self.profile, asset_field, asset_field.c.field_id)
+                extra = list(range(start, start + 48))
+                self.field_ids.extend(extra)
+                execute_statements_core(self.profile, [
+                    insert(asset_field).values(
+                        field_id=key, asset_id=asset_id, field_name=self.prefix + f"wide_{47-i:02}",
+                        field_order=4, nullable_flag="N", pk_flag="N", partition_flag="Y",
+                        is_deleted="N", created_by="dap464", updated_by="dap464",
+                    ) for i, key in enumerate(extra)
+                ])
+            self.assertEqual(count, read()["fieldCount"])
+            self.assertEqual([1, 1], returned)
+            for view in ("lineage", "manual", "mapping"):
+                for page in (1, 2, 17, 18):
+                    result = read(view=view, page=page, page_size=3)
+                    self.assertEqual(count, result["total"])
+                    expected = self.field_ids[:3] + self.field_ids[3:][::-1]
+                    self.assertEqual(expected[(page - 1) * 3:page * 3], [r["fieldId"] for r in result["items"]])
+                    self.assertEqual([1, 3] if result["items"] else [1, 0, 1], returned)
+        with self.assertRaises(AssertionError):
+            bounded(lambda: service.get_asset_fields_by_id(asset_id))
+        self.assertIn(51, returned)
+        self.assertEqual(0, service.get_field_catalog(asset_id=self.asset_ids[1], profile="internal")["fieldCount"])
+
+    def test_lineage_search_uses_displayed_type_even_for_legacy_spacing(self):
+        service = AssetsService()
+        for raw, label in (("decimal(　7 , 3 )", "NUMERIC(7,3)"), ("character varying (\x1c23\t)", "VARCHAR(23)"),
+                           ("decimal(７,３)", "NUMERIC(７,３)")):
+            with self.subTest(raw=raw):
+                execute_statements_core(self.profile, [
+                    update(asset_field).where(asset_field.c.field_id == self.field_ids[0]).values(data_type=raw),
+                ])
+
+                def read(keyword):
+                    return service.get_field_catalog(
+                        asset_id=self.asset_ids[0], profile="internal", view="lineage", keyword=keyword,
+                    )
+
+                self.assertEqual(label, read("")["items"][0]["type"])
+                self.assertEqual(1, read(label)["total"])
+                self.assertEqual(0, read(raw)["total"])
+
+    def test_search_masks_match_public_descriptions_across_database_locales(self):
+        service = AssetsService()
+        for key in ("schema　", "token\x1c", "dİr", "toKen", "ſchema", "urı"):
+            with self.subTest(key=key):
+                execute_statements_core(self.profile, [
+                    update(asset_field).where(asset_field.c.field_id == self.field_ids[0]).values(
+                        field_cn_name="Visible", field_desc=f"{key}=hidden1055　allowed1055",
+                    ),
+                ])
+
+                def catalog(keyword):
+                    return service.get_field_catalog(
+                        asset_id=self.asset_ids[0], profile="strict", view="lineage", keyword=keyword,
+                    )
+
+                self.assertEqual("[已隐藏]　allowed1055", catalog("")["items"][0]["description"])
+                self.assertEqual(0, catalog("hidden1055")["total"])
+                self.assertEqual(1, catalog("allowed1055")["total"])
+
+    def test_lineage_field_names_use_ecmascript_trim_instead_of_python_strip(self):
+        service = AssetsService()
+        first, second, third = self.field_ids
+        execute_statements_core(self.profile, [
+            update(asset_field).where(asset_field.c.field_id == second).values(field_name=" \ufeff\t"),
+            update(asset_field).where(asset_field.c.field_id == third).values(field_name="\x85"),
+        ])
+
+        def read(view):
+            return service.get_field_catalog(asset_id=self.asset_ids[0], profile="internal", view=view)
+
+        self.assertEqual(2, read("summary")["fieldCount"])
+        self.assertEqual([first, third], [r["fieldId"] for r in read("lineage")["items"]])
+        filtered = service.get_field_catalog(
+            asset_id=self.asset_ids[0], profile="internal", view="lineage", keyword="\ufeff\x85 ",
+        )
+        self.assertEqual([third], [r["fieldId"] for r in filtered["items"]])
+        for view in ("manual", "mapping"):
+            self.assertEqual([first, second, third], [r["fieldId"] for r in read(view)["items"]])
+
+    def test_field_catalog_searches_only_displayed_labels_and_retains_registration_rows(self):
+        service = AssetsService()
+        asset_id = self.asset_ids[0]
+        first, second, third = self.field_ids
+        execute_statements_core(self.profile, [
+            update(asset_field).where(asset_field.c.field_id == first).values(
+                field_name="Éco_%~", field_cn_name="ALPHA", field_desc="alpha schema=hidden1055", data_type="int",
+            ),
+            update(asset_field).where(asset_field.c.field_id == second).values(
+                field_name="ecoabc", data_type="decimal( 7 , 3 )", field_desc="token=secret1055",
+            ),
+            update(asset_field).where(asset_field.c.field_id == third).values(field_name=" 	　"),
+        ])
+
+        def read(view="summary", **kwargs):
+            return service.get_field_catalog(asset_id=asset_id, profile="strict", view=view, **kwargs)
+
+        self.assertEqual(2, read()["fieldCount"])
+        self.assertEqual([first], [f["fieldId"] for f in read("mapping", keyword="éco")["items"]])
+        self.assertEqual(0, read("mapping", keyword="hidden1055")["total"])
+        self.assertEqual(0, read("mapping", keyword="integer")["total"])
+        self.assertEqual({"fieldId", "assetId", "name", "cn"}, set(read("mapping")["items"][2]))
+        self.assertEqual(self.field_ids, [f["fieldId"] for f in read("manual")["items"]])
+        for keyword, expected in (
+            ("", [first, second]), ("ALPHA · alpha", [first]), (" _%~ ", [first]), ("éco", [first]),
+            ("eco", [second]), ("integer", [first]), ("numeric(7,3)", [second]), ("decimal", []),
+            ("hidden1055", []), ("secret1055", []),
+        ):
+            with self.subTest(keyword=keyword):
+                result = read("lineage", keyword=keyword)
+                self.assertEqual(len(expected), result["total"])
+                self.assertEqual(expected, [f["fieldId"] for f in result["items"]])
+                self.assertNotIn("hidden1055", str(result["items"]))
+                self.assertNotIn("secret1055", str(result["items"]))
+        execute_statements_core(self.profile, [
+            update(asset_field).where(asset_field.c.field_id == second).values(is_deleted="Y"),
+        ])
+        self.assertEqual(1, read()["fieldCount"])
+        self.assertEqual(2, read("manual")["total"])
 
     def test_reference_pages_and_selection_do_not_expand_children(self):
         service = AssetsService()
@@ -667,6 +818,107 @@ class SQLiteCatalogPaginationTests(_CatalogPaginationContract, unittest.TestCase
             report_service_instance=self.report, authorization_service_instance=AuthorizationService(),
         ))
 
+    def test_root_conflicts_distinguish_occupied_codes_from_surrogate_keys(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        from backend.app.db.tables import operation_log, root_change_log
+        from backend.app.services.operation_log_service import OperationLogService
+        from backend.app.services.root_service import RootAlreadyExistsError
+        from backend.app.services.write_conflicts import ConcurrentWriteError
+
+        service = RootService()
+        execute = service._execute
+        # Commit a rival through another connection after our check and allocation.
+        # A failed INSERT must roll back before rechecking the requested code.
+        for requested, occupied, expected in (
+            ("different", "other", ConcurrentWriteError), ("same", "same", RootAlreadyExistsError),
+        ):
+            def race(statements):
+                with ThreadPoolExecutor(max_workers=1) as pool:
+                    pool.submit(execute_statements_core, self.profile, [
+                        insert(root_item).values(
+                            root_id=root_id, root_abbr=occupied, root_cn_name="并发", category_name="业务",
+                        ),
+                    ]).result(timeout=10)
+                return execute(statements)
+
+            root_id = next_pk(self.profile, root_item, root_item.c.root_id)
+            with patch("backend.app.services.root_service.operation_log_service", OperationLogService()), patch.object(
+                service, "_execute", side_effect=race,
+            ), self.assertRaises(expected):
+                service.create_root({"abbr": requested, "cn": "新", "cat": "业务"})
+            self.assertEqual("并发", service.get_root_detail(occupied)["cn"])
+            self.assertEqual([], service._db.fetch_rows(select(root_change_log.c.change_id)))
+            self.assertEqual([], service._db.fetch_rows(select(operation_log.c.id)))
+
+    def test_root_import_conflicts_and_late_failure_are_atomic(self):
+        from backend.app.db.tables import operation_log, root_change_log
+        from backend.app.services.operation_log_service import AuditLogError, OperationLogService
+        from backend.app.services.root_service import RootAlreadyExistsError
+        from backend.app.services.write_conflicts import ConcurrentWriteError
+
+        service = RootService()
+        audit = OperationLogService()
+        old = {"abbr": "old", "cn": "旧", "cat": "业务"}
+        new = dict(old, abbr="new")
+        change = dict(old, cn="变更")
+
+        def state():
+            return [
+                service._db.fetch_rows(select(table).order_by(key))
+                for table, key in (
+                    (root_item, root_item.c.root_id), (root_change_log, root_change_log.c.change_id),
+                    (operation_log, operation_log.c.id),
+                )
+            ]
+
+        with patch("backend.app.services.root_service.operation_log_service", audit):
+            service.create_root(old)
+            service.create_root(dict(old, abbr="retired"))
+            service.delete_root("retired")
+            before = state()
+            for payload in ([change, new, new], [new, dict(change, abbr="retired")]):
+                with self.assertRaises(RootAlreadyExistsError):
+                    service.import_roots({"items": payload}, summary=True)
+                self.assertEqual(before, state())
+            # Real duplicate primary key on the history table after both business mutations.
+            root_id = next_pk(self.profile, root_item, root_item.c.root_id)
+            with patch.object(service, "_next_id", side_effect=[root_id, before[1][-1]["change_id"]]), self.assertRaises(
+                ConcurrentWriteError,
+            ):
+                service.import_roots({"items": [change, new]}, summary=True)
+            self.assertEqual(before, state())
+            with patch.object(audit, "record_required_batch_audit", side_effect=AuditLogError()), self.assertRaises(
+                AuditLogError,
+            ):
+                service.import_roots({"items": [change, new]}, summary=True)
+            self.assertEqual(before, state())
+
+    def test_root_import_does_not_follow_a_key_renamed_before_lock(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        from backend.app.services.operation_log_service import OperationLogService
+        from backend.app.services.write_conflicts import ConcurrentWriteError
+
+        service = RootService()
+        lock = service._db.for_update
+
+        def rename_before_lock(statement):
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                pool.submit(execute_statements_core, self.profile, [
+                    update(root_item).where(root_item.c.root_abbr == "old").values(root_abbr="moved"),
+                ]).result(timeout=10)
+            return lock(statement)
+
+        row = {"abbr": "old", "cn": "旧", "cat": "业务"}
+        with patch("backend.app.services.root_service.operation_log_service", OperationLogService()):
+            service.create_root(row)
+            with patch.object(service._db, "for_update", side_effect=rename_before_lock), self.assertRaises(
+                ConcurrentWriteError,
+            ):
+                service.import_roots({"items": [dict(row, cn="新"), dict(row, abbr="other")]}, summary=True)
+        self.assertEqual([("moved", "旧")], [(r["abbr"], r["cn"]) for r in service.get_roots()])
+
     def test_root_import_summary_skips_the_final_directory_read_only_when_requested(self):
         from backend.app.services.operation_log_service import OperationLogService
 
@@ -698,6 +950,34 @@ class SQLiteCatalogPaginationTests(_CatalogPaginationContract, unittest.TestCase
             self.assertEqual(client.get("/api/roots").json()["items"], matched.json()["items"])
         for invalid in ("", "bad_code", "x" * 65, ["a"] * 101):
             self.assertEqual(422, client.get(path, params={"abbr": invalid}).status_code)
+
+    def test_field_catalog_http_preserves_identity_access_and_legacy_routes(self):
+        client = self._client()
+        url = f"/api/assets/{self.asset_ids[0]}/catalog"
+        by_name = f"/api/assets/tables/{self.live_name}/catalog"
+        with patch.dict(os.environ, {"PUBLIC_CATALOG_PROFILE": "disabled"}):
+            for path in (url, by_name, url + "?view=manual", url + "?view=lineage", url + "?view=mapping"):
+                self.assertEqual(401, client.get(path).status_code)
+        with patch.dict(os.environ, {"PUBLIC_CATALOG_PROFILE": "strict"}):
+            self.assertEqual(409, client.get(by_name).status_code)
+            self.assertEqual(422, client.get(by_name + "?page=2").status_code)
+            self.assertEqual(422, client.get(by_name + "?view=lineage").status_code)
+            self.assertEqual(404, client.get("/api/assets/tables/catalog").status_code)
+            for params in ({"view": "all"}, {"page": 1}, {"view": "manual", "pageSize": 0}):
+                self.assertEqual(422, client.get(url, params=params).status_code)
+            summary = client.get(url).json()
+            self.assertEqual({"assetId": self.asset_ids[0], "name": self.live_name, "fieldCount": 3}, summary)
+            for view, flags in (("manual", {"nullable", "pk", "part"}), ("lineage", {"description"})):
+                page = client.get(url, params={"view": view, "pageSize": 1}).json()
+                self.assertNotIn("schema", page)
+                self.assertEqual((3, 1), (page["total"], len(page["items"])))
+                self.assertEqual({"assetId", "fieldId", "name", "cn", "type"} | flags, set(page["items"][0]))
+            execute_statements_core(self.profile, [
+                update(asset_table).where(asset_table.c.asset_id == self.asset_ids[0]).values(is_deleted="Y"),
+            ])
+            for view in ("manual", "lineage", "mapping"):
+                self.assertEqual(404, client.get(url, params={"view": view}).status_code)
+            self.assertEqual(self.asset_ids[1], client.get(by_name).json()["assetId"])
 
     def test_reference_http_modes_require_scope_and_enforce_public_projection(self):
         client = self._client()
@@ -794,7 +1074,12 @@ class SQLiteCatalogPaginationTests(_CatalogPaginationContract, unittest.TestCase
             RootService().lookup_roots(["acct", "order", "acct"])
             for kind in ("people", "statCalibers", "dataDelays"):
                 self.report.get_report_reference_values(kind, keyword=self.prefix)
-        self.assertEqual(10, len(statements))
+        from backend.app.services.asset_field_catalog import field_count, field_page
+        field_count(lambda query: statements.append(query) or [{"n": 0}], self.asset_ids[0])
+        for view in ("manual", "lineage", "mapping"):
+            field_page(lambda q: statements.append(q) or [], self.asset_ids[0], view=view, profile="strict",
+                       keyword=self.prefix + "é%_")
+        self.assertEqual(14, len(statements))
         for statement in statements:
             sql, bindings, provider = _compile_for_jdbc(
                 "test", statement, config={"type": "dws", "schema": "editor_test"},

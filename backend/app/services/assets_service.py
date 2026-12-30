@@ -33,6 +33,7 @@ from ..utils.data_types import DEFAULT_DATA_TYPE, normalize_data_type
 from ..utils.ddl_generator import generate_table_ddl, get_ddl_dialect_label, normalize_db_dialect
 from ..utils.service_perf import log_slow_service_call
 from .asset_health import asset_risks
+from .asset_field_catalog import field_count, field_page
 from .reference_options import field_options, table_options
 from .readiness import incomplete
 from .asset_field_match import (
@@ -672,15 +673,19 @@ class AssetsService(AuditActorMixin):
         purpose="asset field list",
         method="_load_field_rows",
     ):
+        rows = self._fetch_field_rows(asset_ids, field_ids=field_ids, purpose=purpose, method=method)
+        return self._group_field_rows(rows)
+
+    def _fetch_field_rows(self, asset_ids, *, field_ids=None, purpose, method):
         if not asset_ids or (field_ids is not None and not field_ids):
-            return {}
+            return []
         clauses = [
             asset_field.c.asset_id.in_([int(asset_id) for asset_id in asset_ids]),
             asset_field.c.is_deleted == "N",
         ]
         if field_ids is not None:
             clauses.append(asset_field.c.field_id.in_([int(field_id) for field_id in field_ids]))
-        rows = self._fetch_rows_logged(
+        return self._fetch_rows_logged(
             select(
                 asset_field.c.field_id,
                 asset_field.c.asset_id,
@@ -699,6 +704,8 @@ class AssetsService(AuditActorMixin):
             purpose=purpose,
             method=method,
         )
+
+    def _group_field_rows(self, rows):
         grouped = {}
         for row in rows:
             grouped.setdefault(int(row["asset_id"]), []).append(
@@ -1000,11 +1007,13 @@ class AssetsService(AuditActorMixin):
             "schema": schema_name,
             "fieldCount": int(active_field_count) if active_field_count is not None else None,
             "_fieldMatch": row.get("field_match") or None,
-            "fields": deepcopy(fields),
+            # Each read builds fresh field dictionaries for this asset. Transfer
+            # that projection directly instead of holding a second full copy.
+            "fields": fields,
         }
 
-    def _with_asset_risks(self, table, *, row=None, viewer=None):
-        risks = asset_risks(row, self._db, viewer) if row is not None else []
+    def _with_asset_risks(self, table, *, row=None, viewer=None, field_rows=()):
+        risks = asset_risks(row, self._db, viewer, field_rows) if row is not None else []
         return {**table, "assetRisks": risks}
 
     def _build_metadata_ddl(self, table):
@@ -1016,8 +1025,9 @@ class AssetsService(AuditActorMixin):
             "ddlDialectLabel": get_ddl_dialect_label(dialect),
         }
 
-    def _asset_row_columns(self):
-        """Canonical asset row projection shared by every read path."""
+    def _asset_row_columns(self, *, count_fields):
+        """A metadata projection needs a count only when the fields are omitted."""
+        count = (self._active_field_count_expression(),) if count_fields else ()
         return (
             asset_table.c.asset_id,
             asset_table.c.table_name,
@@ -1033,7 +1043,7 @@ class AssetsService(AuditActorMixin):
             asset_table.c.grain_desc,
             asset_table.c.cycle_desc,
             asset_table.c.table_desc,
-            self._active_field_count_expression(),
+            *count,
             asset_table.c.created_at,
             asset_table.c.updated_at,
         )
@@ -1073,10 +1083,10 @@ class AssetsService(AuditActorMixin):
             )
         return self._decorate_asset_row(rows[0])
 
-    def _load_asset_row_by_id(self, asset_id):
+    def _load_asset_row_by_id(self, asset_id, *, count_fields=False):
         """Canonical identity lookup: ``asset_id`` is the primary key."""
         rows = self._fetch_rows_logged(
-            select(*self._asset_row_columns()).where(
+            select(*self._asset_row_columns(count_fields=count_fields)).where(
                 asset_table.c.asset_id == self._coerce_asset_id(asset_id),
                 asset_table.c.is_deleted == "N",
             ),
@@ -1087,9 +1097,9 @@ class AssetsService(AuditActorMixin):
             raise AssetNotFoundError(asset_id)
         return self._decorate_asset_row(rows[0])
 
-    def _load_asset_rows_by_table_name(self, table_name, schema_name=None):
+    def _load_asset_rows_by_table_name(self, table_name, schema_name=None, *, count_fields=False):
         """Compatibility lookup: table_name may match zero, one, or many assets."""
-        statement = select(*self._asset_row_columns()).where(
+        statement = select(*self._asset_row_columns(count_fields=count_fields)).where(
             asset_table.c.table_name == self._ensure_safe_name(table_name, "table_name"),
             asset_table.c.is_deleted == "N",
         )
@@ -1102,31 +1112,39 @@ class AssetsService(AuditActorMixin):
         )
 
     def get_table_by_id(self, table_id):
-        return self._load_asset_row_by_id(table_id)
+        return self._load_asset_row_by_id(table_id, count_fields=True)
 
     def get_table_by_name(self, schema_name, table_name):
-        rows = self._load_asset_rows_by_table_name(table_name, schema_name)
+        rows = self._load_asset_rows_by_table_name(table_name, schema_name, count_fields=True)
         return self._resolve_single_asset_row(rows, table_name=table_name)
 
     def get_table_fields(self, table_id):
-        return deepcopy(
-            self._load_field_rows([table_id], purpose="asset detail fields", method="get_table_fields").get(int(table_id), [])
-        )
+        groups = self._load_field_rows([table_id], purpose="asset detail fields", method="get_table_fields")
+        return groups.get(int(table_id), [])
 
     def get_table_detail(self, table_id):
-        row = self.get_table_by_id(table_id)
-        return self._to_asset_table(row, self.get_table_fields(table_id))
+        return self._asset_detail_from_row(self._load_asset_row_by_id(table_id), method="get_table_fields")
 
     def get_table_ddl_metadata(self, table_id):
         return self._build_metadata_ddl(self.get_table_detail(table_id))
 
+    def _table_from_field_rows(self, row, field_rows):
+        fields = self._group_field_rows(field_rows).get(int(row["asset_id"]), [])
+        return self._to_asset_table({**row, "active_field_count": len(fields)}, fields)
+
     def _asset_detail_from_row(self, row, *, method="_get_db_asset_detail"):
-        fields = self._load_field_rows(
-            [row["asset_id"]],
-            purpose="asset detail fields",
-            method=method,
-        ).get(int(row["asset_id"]), [])
-        return self._to_asset_table(row, fields)
+        rows = self._fetch_field_rows([row["asset_id"]], purpose="asset detail fields", method=method)
+        return self._table_from_field_rows(row, rows)
+
+    def _read_asset_detail(self, load_row, identity, viewer):
+        with database_transaction():
+            row = load_row(identity)
+            rows = self._fetch_field_rows(
+                [row["asset_id"]], purpose="asset detail fields", method="_get_db_asset_detail",
+            )
+        # Optional diagnostics remain isolated from the required detail read.
+        table = self._table_from_field_rows(row, rows)
+        return self._with_asset_risks(table, row=row, viewer=viewer, field_rows=rows)
 
     def _get_db_asset_detail_row(self, table_name):
         rows = self._load_asset_rows_by_table_name(
@@ -1535,6 +1553,29 @@ class AssetsService(AuditActorMixin):
             )
             raise
 
+    def get_field_catalog(self, *, profile, asset_id=None, table_name=None, view="summary", **query):
+        t = asset_table.c
+        identity = (t.asset_id == self._coerce_asset_id(asset_id) if asset_id is not None
+                    else t.table_name == self._ensure_safe_name(table_name, "table_name"))
+        with database_transaction():
+            # Two rows are enough to reject a legacy name as ambiguous. Never
+            # choose a first match or disclose other schemas in this lookup.
+            rows = self._fetch_rows(
+                select(t.asset_id, t.table_name, t.schema_name, t.layer_code)
+                .where(identity, t.is_deleted == "N").limit(2)
+            )
+            if not rows:
+                raise AssetNotFoundError(table_name or asset_id)
+            if len(rows) != 1:
+                raise AssetAmbiguousError(table_name, rows)
+            row = rows[0]
+            key = int(row["asset_id"])
+            schema = (row["schema_name"] or "").strip() or self._normalize_layer_schema(row["layer_code"])
+            parent = {"assetId": key, "name": row["table_name"], "schema": schema}
+            if view == "summary":
+                return {**parent, "fieldCount": field_count(self._fetch_rows, key)}
+            return {**parent, **field_page(self._fetch_rows, key, view=view, profile=profile, **query)}
+
     def get_table_references(self, *, profile, **query):
         return table_options(self._fetch_rows, profile=profile, schema_prefix=self._default_schema_prefix, **query)
 
@@ -1613,25 +1654,19 @@ class AssetsService(AuditActorMixin):
 
     def get_asset_detail(self, table_name, *, viewer=None):
         """Compatibility read by table_name; ambiguous matches raise AssetAmbiguousError."""
-        with database_transaction():
-            row = self._get_db_asset_detail_row(table_name)
-            table = self._asset_detail_from_row(row)
-        return self._with_asset_risks(table, row=row, viewer=viewer)
+        return self._read_asset_detail(self._get_db_asset_detail_row, table_name, viewer)
 
     def get_asset_detail_by_id(self, asset_id, *, viewer=None):
         """Canonical read by asset_id."""
-        with database_transaction():
-            row = self._get_db_asset_detail_row_by_id(asset_id)
-            table = self._asset_detail_from_row(row)
-        return self._with_asset_risks(table, row=row, viewer=viewer)
+        return self._read_asset_detail(self._get_db_asset_detail_row_by_id, asset_id, viewer)
 
     def get_asset_fields(self, table_name):
         with database_transaction():
-            return deepcopy(self._get_db_asset_detail(table_name)["fields"])
+            return self._get_db_asset_detail(table_name)["fields"]
 
     def get_asset_fields_by_id(self, asset_id):
         with database_transaction():
-            return deepcopy(self._get_db_asset_detail_by_id(asset_id)["fields"])
+            return self._get_db_asset_detail_by_id(asset_id)["fields"]
 
     def get_asset_ddl(self, table_name):
         with database_transaction():

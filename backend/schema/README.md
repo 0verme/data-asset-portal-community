@@ -26,7 +26,7 @@ PostgreSQL 与 GaussDB(DWS) fresh initialization 均要求显式 Profile `schema
 
 迁移可补齐缺失的表和普通索引。遇到同名索引定义冲突时先排查差异，保留原表和迁移记录。按[部署手册](../../DEPLOYMENT.md#5-database-migration)执行升级与应用回退。DWS 另见[增量兼容说明](../alembic/DWS_MIGRATION_COMPATIBILITY.md#0027_governance_todos)。
 
-`0028_health_reports` 在 `0027_governance_todos` 后增设五张表。资产身份绑定使用独立标识，报告与发现明细保留检查时的证据。明细的 `checked_at` 与报告在同一事务内写入相同的检查时间。按问题键查询最新发现时，`idx_health_finding(finding_key, checked_at, report_id)` 支持按检查时间和报告 ID 倒序取首条，避免扫描该问题的全部历史。问题跟踪表以问题键为主键，对已有待办 ID 施加唯一约束。回执以请求键为主键，保存载荷摘要和结果。MySQL 回执使用 `MEDIUMTEXT`，五张表沿用原待办表的 InnoDB 和字符集设置。SQLite、PostgreSQL 和 MySQL 对新增的六条外键关系限制物理删除。DWS 采用[逻辑关系约束](../alembic/DWS_MIGRATION_COMPATIBILITY.md#0028_health_reports)。
+`0031_health_reports` 在 `0030_catalog_write_capacity` 后增设五张表。资产身份绑定使用独立标识，报告与发现明细保留检查时的证据。明细的 `checked_at` 与报告在同一事务内写入相同的检查时间。按问题键查询最新发现时，`idx_health_finding(finding_key, checked_at, report_id)` 支持按检查时间和报告 ID 倒序取首条，避免扫描该问题的全部历史。问题跟踪表以问题键为主键，对已有待办 ID 施加唯一约束。回执以请求键为主键，保存载荷摘要和结果。MySQL 回执使用 `MEDIUMTEXT`，五张表沿用原待办表的 InnoDB 和字符集设置。SQLite、PostgreSQL 和 MySQL 对新增的六条外键关系限制物理删除。DWS 采用[逻辑关系约束](../alembic/DWS_MIGRATION_COMPATIBILITY.md#0031_health_reports)。
 
 升级不会改写原有待办、登记资产身份或开启机器写权限。机器写入仅供显式配置的隔离 SQLite 环境验证。身份保护触发器由单独的登记步骤安装。恢复旧版本前按[部署手册](../../DEPLOYMENT.md#5-database-migration)核对备份和可见范围。
 
@@ -39,7 +39,7 @@ python backend/scripts/schema_migrate.py baseline --profile <profile> --dry-run
 python backend/scripts/schema_migrate.py baseline --profile <profile>
 ```
 
-SQLite 早期库由 `0017_indicator_source_lineage` 创建 `p_indicator_source` 时保留五处历史列声明。`is_deleted` 的 `VARCHAR(1)`、两个审计人列的 `VARCHAR(64)` 和基线的 `TEXT` 均为 TEXT affinity。两个审计时间列的 `DATETIME` 与基线的 `TIMESTAMP` 均为 NUMERIC affinity。数据库已到包内 head、源表及其索引的建表定义符合 0017、结构校验只发现这五处已知差异时，在线 `verify` 输出 `verify=ok` 和 `compatibility=sqlite_0017_indicator_source_types`。这行提示表示数据库仍保留历史声明。基线采纳的 `baseline --dry-run` 和 `baseline` 对这五处差异继续报错。升级前先备份并验证可还原性，再在恢复副本上验收。参见 [#809](https://github.com/0verme/data-asset-portal-community/issues/809)。
+SQLite 早期库由 `0017_indicator_source_lineage` 创建 `p_indicator_source` 时保留五处历史列声明。`is_deleted` 的 `VARCHAR(1)`、两个审计人列的 `VARCHAR(64)` 和基线的 `TEXT` 均为 TEXT affinity。两个审计时间列的 `DATETIME` 与基线的 `TIMESTAMP` 均为 NUMERIC affinity。数据库已到包内 head、除一个已校验通过的 0028 来源字段索引外，源表及原索引的定义与 0017 完全相同、结构校验只发现这五处已知差异时，在线 `verify` 输出 `verify=ok` 和 `compatibility=sqlite_0017_indicator_source_types`。这行提示表示数据库仍保留历史声明。基线采纳的 `baseline --dry-run` 和 `baseline` 对这五处差异继续报错。升级前先备份并验证可还原性，再在恢复副本上验收。参见 [#809](https://github.com/0verme/data-asset-portal-community/issues/809)。
 
 离线检查四类基线：
 
@@ -60,6 +60,35 @@ DWS logical relationship inventory 由测试层的显式 contract 守护：逐�
 - 同名对象须与非唯一索引的列和顺序一致。异名普通非唯一 B-tree 的前两列相同即可复用，包括后接 `field_order` 的索引。部分、表达式、不可见或不可用的索引不能替代完整查找。历史 PG 和 DWS 独立脚本中的 `(asset_id, field_name)`、`(asset_id, field_order)` 保留原用途，均缺少删除标记。
 - 遇到同名冲突时停止升级并核对定义，不覆盖现存对象。即使存在异名可用索引，也检查同名索引所属表（MySQL 按表区分索引名）及唯一性。DWS 走 JDBC 检查、创建或采纳并复核。上线前在目标实例验证系统目录查询和实际执行计划。
 - 回退应用时保留索引和 ledger。若需恢复原物理结构，在停写后按升级前的备份恢复并核对版本。不要删除复用的自有索引或手工改写 ledger。
+
+### 指标来源字段反查索引
+
+`0028_indicator_source_field` 接在 `0027_governance_todos` 之后，在四种基线和增量路径增加非唯一索引 `idx_p_indicator_source_field`，键为 `p_indicator_source(source_asset_id, source_field_id)`。详情诊断按表和已删除字段逐对判断是否仍被启用的指标引用。同一张表可能有大量来源，仅用表 ID 无法缩小到目标字段。原有 `idx_p_indicator_source_lookup` 按指标读取有序来源，继续保留。
+
+沿用[资产字段查询索引](#资产字段查询索引)的备份、维护窗口、同名冲突、异名前缀复用与回退步骤。已有索引须以这两列依次开头，可含额外尾列。规范名称只接受精确的非唯一双列定义。重复执行应无新增 DDL。检查新增索引的写入成本，并用同一字段同时作为结果和来源的样例确认只计一次。SQLite 历史 0017 的兼容范围仍严格限定，额外索引或触发器会阻断该例外。DWS 见[增量兼容说明](../alembic/DWS_MIGRATION_COMPATIBILITY.md#0028_indicator_source_field)。
+
+### 下游审计容量
+
+`0029_push_audit_capacity` 接在 `0028_indicator_source_field` 之后。旧系统整批 PUT 需写入整份变更前后值，操作日志还会保存脱敏后的双份快照。MySQL 8 的 `TEXT` 最多保存 65,535 字节，多字节字段会更早超限。新库和增量都将 `p_push_change_log.before_json`、`after_json` 及 `p_operation_log.request_params` 设为可空 `LONGTEXT`，保留完整审计记录。仍须核对客户端和服务端的 `max_allowed_packet`、请求大小及可用空间。门户只改系统信息时使用 `/metadata`，审计不含未改动的作业集合。
+
+- 升级前在恢复副本验证数据和备份。MySQL 会隐式提交 DDL，变更可能重建大日志表并等待锁，须预留磁盘和维护窗口。先检查两表三列，再按表合并修改，保留字符集与排序规则。接受无默认值、注释和额外属性的可空 `TEXT`、`MEDIUMTEXT`、`LONGTEXT`。遇到缺列或不兼容定义会停止，人工核实差异后重试。兼容的部分完成状态只扩宽剩余各列。
+- SQLite、PostgreSQL 无物理变更。DWS 通过 [JDBC 适配器](../alembic/DWS_MIGRATION_COMPATIBILITY.md#0029_push_audit_capacity)核验原有可空 `TEXT`。执行 `apply`、`verify`，再重复执行，核对原有内容与新增多字节快照。回退应用保留扩宽列和迁移记录，禁止直接缩列导致审计丢失。如必须恢复数据库，用已验证的备份并先处理期间新增的审计记录。
+
+### 报表引用和指标写入容量
+
+`0030_catalog_write_capacity` 接在 `0029_push_audit_capacity` 之后。报表保存完整的表和指标引用，指标保存计算口径以及变更前后的来源快照。按字符校验通过的内容在多字节编码下可能超过旧列的字节上限。升级不改变接口校验、权限或审计范围。
+
+| 数据库 | 预期结构和处理 |
+| --- | --- |
+| MySQL 8 | 将 `p_report_asset.related_tables_json`、`related_indicators_json` 扩为非空 `LONGTEXT`，将 `p_indicator_item.caliber_sql`、`p_indicator_change_log.before_json`、`after_json` 扩为可空 `LONGTEXT`。沿用各列字符集和排序规则。 |
+| PostgreSQL | 新装和常规基线已是 `TEXT`。只有早期增量 `0003` 建表产生的两列报表引用需要从 `VARCHAR(4000)` 扩为 `TEXT`。保留 `NOT NULL` 和空数组默认值。主键序列和编号生成方式不变。 |
+| SQLite | 沿用 `TEXT`，无需物理变更。 |
+| GaussDB/DWS | [适配器](../alembic/DWS_MIGRATION_COMPATIBILITY.md#0030_catalog_write_capacity)核对五列的类型、可空性和默认值。 |
+
+1. 备份并在恢复副本核对 `status`、`plan` 和物理结构。先用原版本核验已登记库，另查历史增量生成的非预期差异，例如主键的序列默认值。区分上述两处旧列宽与其他偏差，逐项核实后再部署。不要为消除核验差异直接删除序列、改写账本或强行登记。
+2. 预留维护窗口、锁等待时间和重建大表的空间。MySQL 会隐式提交 DDL，执行前会检查三表所有目标列，按表合并修改。如列缺失，或类型、可空性、默认值、注释或额外属性与预期不符，先处理冲突。这五列可以混用 `TEXT`、`MEDIUMTEXT`、`LONGTEXT`，重试将跳过已完成列。相邻的 `caliber_formula` 必须保持可空 `TEXT`，预检只检查它，不修改。PostgreSQL 只转换匹配历史定义的列，使用显式非默认排序规则或自定义域的旧列需单独核实。
+3. 执行 `apply`、`verify` 并重复执行。逐项比较迁移前后的报表、指标和历史记录，在副本上验证大批量引用和多字节口径的新增、编辑与审计。MySQL 传输仍受 `max_allowed_packet` 及部署请求大小约束。
+4. 若能独立回退应用进程，须先在副本验证旧代码读写大记录及审计均兼容，确认启动时不会调用旧版迁移工具。保留宽列和迁移记录，用新版 CLI 核验。只认识 `0029` 的 CLI 会拒绝 `0030` 账本。[Compose 升级与回滚](../../DEPLOYMENT.md#compose-升级与回滚)需将镜像和数据库一起考虑。如需恢复旧库，先核对备份后新增数据并演练恢复。禁止直接缩窄、截断或回写旧版本号。
 
 ### GaussDB(DWS) 8.1.3 fresh-baseline compatibility
 

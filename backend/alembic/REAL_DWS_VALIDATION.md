@@ -52,6 +52,18 @@ On a disposable copy, confirm the metadata preflight includes `relation names`. 
 
 Test an absent index, a valid non-unique B-tree with the same leading keys under another name, and a conflicting canonical name separately. The first case should build `idx_p_asset_field_active`, the second should reuse the existing index and the third should stop before advancing the ledger. Compare active field counts and the plan for a deep summary page. Repeat the apply and confirm no additional DDL.
 
+## `0028_indicator_source_field` preflight
+
+Repeat the preceding metadata, backup, locking and adoption checks for `idx_p_indicator_source_field` on `p_indicator_source(source_asset_id, source_field_id)`. Test upgrading from 0027 and an older database without the source table. Confirm the source order index survives. Compare the plan and counts for deleted fields when many source rows share an asset. Check that multiple references to a single field produce one diagnostic count. Measure per-node index space and write cost. Record the server build, transaction results and repeat application before deployment.
+
+## `0029_push_audit_capacity` preflight
+
+On a restored copy, verify that both JSON columns of `p_push_change_log` and `p_operation_log.request_params` are nullable `TEXT`. Require adoption without physical DDL and a clean repeat. Confirm a multibyte push replacement larger than 64 KiB retains complete changes and a redacted operation audit. Verify that a failed batch rolls back both data and audit changes.
+
+## `0030_catalog_write_capacity` preflight
+
+On a restored copy, confirm both report reference columns are non-null `TEXT` with an empty array default. Check `p_indicator_item.caliber_sql` and both JSON columns in `p_indicator_change_log` are nullable `TEXT` without defaults. Require adoption with no physical DDL. Compare existing values, rerun apply and verify, then test a multi-source update and read both history snapshots. A missing or incompatible column must stop adoption before the ledger advances.
+
 ## GaussDB timestamp default normalization check
 
 1. Use a restorable non-production validation copy with a valid DWS baseline and ledger. Confirm the profile's physical schema is the intended `dap` schema; do not probe other business schemas.

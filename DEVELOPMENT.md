@@ -204,6 +204,8 @@ python demo/seed_postgres.py --dialect postgres --schema dap
 
 MySQL 8.0 先执行 `pip install -r backend/requirements-mysql.txt`，再使用 `community_mysql` profile 执行 `schema_migrate.py apply`；真实 CRUD、分页、唯一约束、中文/emoji、NULL 和 rollback 由 CI MySQL 8 integration job 验证。既有数据库先 `verify`，只有与 baseline 契约一致时才允许 `baseline` stamp；后续结构变更只走 Alembic forward revision。
 
+`backend.tests.test_mysql_integration` 只可指向专用、可丢弃的集成测试库。容量迁移测试会还原旧列定义和旧账本，再用 CLI 升级与核验。请保留 CI 的空报表、指标和变更历史表条件，三表有数据时会跳过这项测试。
+
 GaussDB/DWS 提供方言基线、JDBC 增量执行器和离线结构校验。在线目标环境须单独验收，验证等级见[数据库支持矩阵](./docs/database-support.md)。初始化与增量机制见 [Schema 指南](./backend/schema/README.md#初始化与增量执行)。
 
 ### 方言参考 / external dependency 路径

@@ -69,6 +69,7 @@
     "idDesc": "ID descending"
   },
   "job": {
+    "search": "Search by job or file name",
     "create": "Add interface",
     "edit": "Edit interface",
     "newTitle": "Add push interface",
@@ -151,6 +152,7 @@
     "systemName": "Enter a system name.",
     "systemId": "Enter a system ID.",
     "idFormat": "Use only letters, digits and underscores in the system ID.",
+    "idCheckFailed": "Could not check the system ID. Save again to retry.",
     "duplicateId": "System ID {{id}} already exists.",
     "abbr": "Enter a system abbreviation.",
     "host": "Enter a server address.",

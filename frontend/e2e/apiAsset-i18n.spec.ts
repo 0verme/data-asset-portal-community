@@ -37,20 +37,23 @@ for (const detailsOnly of [false, true]) test(`Remote: API detail retains ${deta
   const diagnostic = "API 资产详情接口返回格式无效";
   let releaseCatalog = () => {};
   const catalogResponse = new Promise<void>(resolve => { releaseCatalog = resolve; });
-  let listReleased = false;
+  let readinessCalls = 0;
   await page.route(url => url.pathname.startsWith("/api/"), async route => {
     switch (new URL(route.request().url()).pathname) {
       case "/api/auth/me":
         return route.fulfill({ json: { data: { role: "admin", user: "tester", permissions: ["api_asset:read"] } } });
       case "/api/public-catalog/config":
         return route.fulfill({ json: { profile: "internal", exportEnabled: false } });
+      case "/api/api-assets/systems":
+        return route.fulfill({ json: { items: [], selected: null, page: 1, pageSize: 20, total: 0 } });
       case "/api/api-assets/page":
         await catalogResponse;
         return route.fulfill({ json: { items: [], total: 0, page: 1, pageSize: 20, stats: { total: 0 },
           facets: { status: {}, method: {}, downstreamSystemId: {} } } });
       case "/api/portal/readiness":
+        readinessCalls += 1;
         return route.fulfill({ json: { status: "ready", numerator: 0, denominator: 1,
-          definition: listReleased ? "Catalog fixture settled" : "Catalog fixture loading" } });
+          definition: "Catalog readiness" } });
       case "/api/api-assets/ORDERS":
         return route.fulfill({ status: 503, json: { error: detailsOnly ? { details: [diagnostic] } : { message: diagnostic } } });
       default:
@@ -63,34 +66,37 @@ for (const detailsOnly of [false, true]) test(`Remote: API detail retains ${deta
   const readiness = page.locator('.module-readiness[data-module="apiAsset"]');
   try {
     await expect(alert).toContainText("API 资产详情加载失败");
-    // Network quiescence alone can precede the list's readiness refresh in WebKit.
-    await expect(readiness).toContainText("Catalog fixture loading");
+    await expect(readiness).toContainText("Catalog readiness");
   } finally {
-    listReleased = true;
     releaseCatalog();
   }
-  await expect(readiness).toContainText("Catalog fixture settled");
+  await page.waitForLoadState("networkidle");
+  expect(readinessCalls).toBe(1);
   await switchLocale("en-US", async () => {
     await expect(alert).toContainText("Could not load API asset details");
     await expect(alert.getByText(diagnostic, { exact: true })).toBeVisible();
   });
+  expect(readinessCalls).toBe(1);
 });
 
 test("Remote: translating an API list transport failure does not refresh readiness", async ({ page }) => {
   test.skip(!remote, "Uses intercepted Remote API responses.");
   let releaseCatalog = () => {};
   const catalogResponse = new Promise<void>(resolve => { releaseCatalog = resolve; });
-  let listReleased = false;
+  let readinessCalls = 0;
   await page.route(url => url.pathname.startsWith("/api/"), async route => {
     switch (new URL(route.request().url()).pathname) {
       case "/api/public-catalog/config":
         return route.fulfill({ json: { profile: "internal", exportEnabled: false } });
+      case "/api/api-assets/systems":
+        return route.fulfill({ json: { items: [], selected: null, page: 1, pageSize: 20, total: 0 } });
       case "/api/api-assets/page":
         await catalogResponse;
         return route.fulfill({ contentType: "text/html", body: "<html></html>" });
       case "/api/portal/readiness":
+        readinessCalls += 1;
         return route.fulfill({ json: { status: "ready", numerator: 0, denominator: 1,
-          definition: listReleased ? "Catalog failure settled" : "Catalog fixture loading" } });
+          definition: "Catalog readiness" } });
       default:
         return route.fulfill({ json: { items: [] } });
     }
@@ -99,18 +105,18 @@ test("Remote: translating an API list transport failure does not refresh readine
   const readiness = page.locator('.module-readiness[data-module="apiAsset"]');
   try {
     await page.goto("/api-assets");
-    await expect(readiness).toContainText("Catalog fixture loading");
+    await expect(readiness).toContainText("Catalog readiness");
   } finally {
-    listReleased = true;
     releaseCatalog();
   }
   const alert = page.getByRole("alert").filter({ hasText: "HTML" });
   await expect(alert).toContainText("接口返回的是 HTML 页面而不是 JSON");
-  // Wait for the refresh caused by the failed catalog load, not just nominal network idle.
-  await expect(readiness).toContainText("Catalog failure settled");
+  await page.waitForLoadState("networkidle");
+  expect(readinessCalls).toBe(1);
   await switchLocale("en-US", async () => {
     await expect(alert).toContainText("The API returned HTML instead of JSON");
   });
+  expect(readinessCalls).toBe(1);
 });
 
 for (const malformedItem of [false, true]) test(`Remote: API editor ${malformedItem ? "reference contract" : "reference transport"} error switches language and keeps the draft`, async ({ page }) => {
@@ -123,6 +129,8 @@ for (const malformedItem of [false, true]) test(`Remote: API editor ${malformedI
         return route.fulfill({ json: { data: { role: "admin", user: "tester", permissions: ["api_asset:read", "api_asset:write", "asset:read", "indicator:read"] } } });
       case "/api/public-catalog/config":
         return route.fulfill({ json: { profile: "internal", exportEnabled: false } });
+      case "/api/api-assets/systems":
+        return route.fulfill({ json: { items: [], selected: null, page: 1, pageSize: 20, total: 0 } });
       case "/api/api-assets/page":
         return route.fulfill({ json: { items: [], total: 0, page: 1, pageSize: 20, stats: { total: 0 },
           facets: { status: {}, method: {}, downstreamSystemId: {} } } });

@@ -1,11 +1,11 @@
 import { useTranslation } from "react-i18next";
-import type { CSSProperties } from "react";
+import { useState, type CSSProperties } from "react";
 
 import type { PublicPushJob, PublicPushSystem } from "../../api/push.ts";
 import { getSystemBadgeText } from "../../utils/push.ts";
 import { EmptyState, MetaItem, RowActions, StatusBadge, WideTableScroll } from "../common/index.ts";
 import { Highlight, Icon } from "../ui.tsx";
-import { Button } from "../../ui/index.ts";
+import { Button, Input, TablePagination } from "../../ui/index.ts";
 import { ProtocolTag } from "./PushSystemList.tsx";
 import { PUSH_JOB_TABLE_COLUMNS, type PushJobTableColumn, type PushJobTableColumnKey, type PushJobTableValues, getPushJobTableValues } from "./pushJobTable.ts";
 import { isRenameJob } from "./pushUtils.ts";
@@ -55,7 +55,13 @@ function getColumnStyle(column: PushJobTableColumn): CSSProperties {
 
 export interface PushJobListProps {
   system: PublicPushSystem;
+  page: number;
+  pageSize: number;
+  total: number;
+  onPageChange: (page: number) => void;
+  onPageSizeChange: (size: number) => void;
   query: string;
+  onSearch: (term: string) => void;
   onBack: () => void;
   onOpen: (jobId: string) => void;
   onEditSystem?: (() => void) | undefined;
@@ -66,7 +72,9 @@ export interface PushJobListProps {
 
 export function PushJobList({
   system,
+  page, pageSize, total, onPageChange, onPageSizeChange,
   query,
+  onSearch,
   onBack,
   onOpen,
   onEditSystem,
@@ -76,16 +84,9 @@ export function PushJobList({
 }: PushJobListProps) {
   const { t } = useTranslation(["push", "common"]);
   const badgeText = getSystemBadgeText(system.abbr);
-  const normalizedQuery = (query || "").trim().toLowerCase();
-  const jobs = system.jobs.filter((job) => {
-    if (!normalizedQuery) return true;
-
-    return (
-      job.cn.toLowerCase().includes(normalizedQuery) ||
-      job.sourceFileName.toLowerCase().includes(normalizedQuery) ||
-      job.targetFileName.toLowerCase().includes(normalizedQuery)
-    );
-  });
+  const jobs = system.jobs;
+  const [draft, setDraft] = useState(query);
+  const searchLabel = t("job.search");
 
   return (
     <div>
@@ -123,11 +124,31 @@ export function PushJobList({
         <div className="page-title push-subtitle">
           <Icon name="upload" size={19} color="var(--ink-2)" />
           {t("job.list")}
-          <span className="sub-count">{t("job.total", { count: jobs.length })}</span>
+          <span className="sub-count">{t("job.total", { count: total })}</span>
         </div>
         {canEdit && onNewJob ? <Button className="btn primary" variant="primary" type="button" onClick={onNewJob}><Icon name="plus" size={15} />{t("job.create")}</Button> : null}
       </div>
 
+      <form
+        className="push-job-filter"
+        role="search"
+        aria-label={searchLabel}
+        onSubmit={(event) => { event.preventDefault(); onSearch(draft); }}
+      >
+        <Input
+          type="search"
+          aria-label={searchLabel}
+          placeholder={searchLabel}
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+        />
+        <Button variant="secondary" type="submit">{t("common:action.search")}</Button>
+        {query || draft ? (
+          <Button variant="secondary" type="button" onClick={() => { setDraft(""); onSearch(""); }}>
+            {t("common:action.clear")}
+          </Button>
+        ) : null}
+      </form>
       {!jobs.length ? (
         <EmptyState title={t("job.empty")} desc={t("job.emptyHint")} />
       ) : (
@@ -165,6 +186,14 @@ export function PushJobList({
           </WideTableScroll>
         </div>
       )}
+      <TablePagination
+        ariaLabel={t("job.list")}
+        page={page}
+        pageSize={pageSize}
+        total={total}
+        onPageChange={onPageChange}
+        onPageSizeChange={onPageSizeChange}
+      />
     </div>
   );
 }

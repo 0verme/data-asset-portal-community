@@ -23,7 +23,11 @@ DEFAULT_DATA_TYPE = "VARCHAR(64)"
 _DECIMAL_RE = re.compile(r"^(?:decimal|numeric)\s*\(\s*(\d+)\s*,\s*(\d+)\s*\)$", re.IGNORECASE)
 _VARCHAR_RE = re.compile(r"^(?:varchar|character varying)\s*\(\s*(\d+)\s*\)$", re.IGNORECASE)
 
-_LEGACY_TYPE_MAP = {
+DATA_TYPE_ALIASES = {
+    "": DEFAULT_DATA_TYPE,
+    "varchar": DEFAULT_DATA_TYPE,
+    "decimal": "NUMERIC(18,2)",
+    "numeric": "NUMERIC(18,2)",
     "string": DEFAULT_DATA_TYPE,
     "text": "TEXT",
     "int": "INTEGER",
@@ -52,13 +56,7 @@ def normalize_data_type(raw_type: str | None) -> str:
     if varchar_match:
         return f"VARCHAR({varchar_match.group(1)})"
 
-    if normalized == "varchar":
-        return DEFAULT_DATA_TYPE
-
-    if normalized in {"decimal", "numeric"}:
-        return "NUMERIC(18,2)"
-
-    if normalized in _LEGACY_TYPE_MAP:
-        return _LEGACY_TYPE_MAP[normalized]
+    if normalized in DATA_TYPE_ALIASES:
+        return DATA_TYPE_ALIASES[normalized]
 
     return value.upper()

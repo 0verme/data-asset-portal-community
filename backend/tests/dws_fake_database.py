@@ -49,7 +49,10 @@ REVISION_ORDER = (
     "0025_mapping_reference",
     "0026_asset_field_lookup",
     "0027_governance_todos",
-    "0028_health_reports",
+    "0028_indicator_source_field",
+    "0029_push_audit_capacity",
+    "0030_catalog_write_capacity",
+    "0031_health_reports",
 )
 
 OPEN_MODULE_TABLES = (
@@ -646,6 +649,8 @@ class FakeDwsDatabase:
         if spec is None:
             raise AssertionError(f"unknown canonical table: {name}")
         table = self._table_from_spec(name, spec)
+        # Explicit indexes become visible only when CREATE INDEX runs.
+        table.indexes.clear()
         for check in re.finditer(r"CHECK\s*\((?P<expression>[^()]*)\)", sql, re.I):
             expression = check.group("expression").strip()
             if "status_code" in expression:
@@ -821,9 +826,13 @@ def downgrade_to_prefix(database: FakeDwsDatabase, satisfied: Iterable[str]) -> 
 def _reverse_revision(
     database: FakeDwsDatabase, revision: str, satisfied: set[str]
 ) -> None:
-    if revision == "0028_health_reports":
+    if revision == "0031_health_reports":
         for table in ("receipt", "tracking", "finding", "report", "binding"):
             database.remove_table("p_health_" + table)
+    elif revision in ("0029_push_audit_capacity", "0030_catalog_write_capacity"):
+        return  # No physical change on DWS
+    elif revision == "0028_indicator_source_field":
+        database.remove_index("p_indicator_source", "idx_p_indicator_source_field")
     elif revision == "0027_governance_todos":
         for table in ("p_governance_todo_asset", "p_governance_todo_event", "p_governance_todo"):
             database.remove_table(table)

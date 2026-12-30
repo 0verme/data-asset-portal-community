@@ -40,6 +40,7 @@ class ReportCoreCrudTests(unittest.TestCase):
             "remark": "remark",
         }
         self.row = {
+            "report_pk": 7,
             "report_code": "RPT_PAY_DAILY",
             "report_name": "Payment daily report",
             "report_alias": "",
@@ -63,10 +64,8 @@ class ReportCoreCrudTests(unittest.TestCase):
                 "UPSTREAM_DEPT": {"运营管理部"},
             }.get(category, set(fallback))
         )
-        self.service._legacy_values = MagicMock(return_value=set())
-        self.service._domain_names = MagicMock(return_value={"支付"})
-        self.service._asset_lookup = MagicMock(return_value=({}, {}))
-        self.service._indicator_lookup = MagicMock(return_value={})
+        self.service._domain_exists = MagicMock(return_value=True)
+        self.service._db.for_update = MagicMock(side_effect=lambda statement: statement.with_for_update())
 
     def _assert_portable(self, statement):
         for dialect in (sqlite.dialect(), postgresql.dialect(), mysql.dialect()):
@@ -107,21 +106,45 @@ class ReportCoreCrudTests(unittest.TestCase):
     def test_update_excludes_current_code_but_rejects_another_report_code(self):
         current = {"code": "RPT_PAY_DAILY"}
         self.service.get_report_detail = MagicMock(return_value=current)
-        self.service.get_reports = MagicMock(return_value=[current])
-        self.service._fetch_rows = MagicMock(return_value=[{"report_pk": 7}])
+        self.service.get_reports = MagicMock(side_effect=AssertionError("Unexpected directory read"))
+        self.service._fetch_rows = MagicMock(side_effect=[[self.row], [self.row], [{"report_pk": 8}]])
         self.service._execute = MagicMock()
 
         self.service._update_report("RPT_PAY_DAILY", self.item)
         self.service.get_reports.assert_not_called()
         self.service._execute.assert_called_once()
 
-        self.service.get_reports.return_value = [current, {"code": "RPT_OTHER"}]
         with self.assertRaises(ReportAlreadyExistsError):
             self.service._update_report("RPT_PAY_DAILY", {**self.item, "code": "RPT_OTHER"})
         self.assertEqual(self.service._execute.call_count, 1)
+        lookup = self.service._fetch_rows.call_args.args[0]
+        self._assert_portable(lookup)
+        self.assertEqual({7, "RPT_OTHER"}, set(lookup.compile().params.values()))
+
+    def test_dws_reference_queries_bind_batches_and_keep_all_matching_sources(self):
+        from backend.app.db.core import _compile_for_jdbc
+
+        statements = []
+        self.service._db.fetch_rows = MagicMock(side_effect=lambda query: statements.append(query) or [])
+        names = ["legacy_" + str(i) for i in range(401)]
+        self.service._legacy_asset_lookup(names)
+        self.service._asset_lookup([2**40])
+        self.service._indicator_source_rows(names)
+        self.service._field_lookup([2**40])
+        self.assertEqual(6, len(statements))
+        for statement in statements:
+            sql, params, provider = _compile_for_jdbc(
+                "fixture", statement, config={"type": "dws", "schema": "report_fixture"},
+            )
+            self.assertEqual("gaussdb", provider.name)
+            self.assertIn("report_fixture.p_", sql)
+            self.assertNotIn("legacy_0", sql)
+            self.assertNotIn("utf8mb4", sql)
+            self.assertEqual(sql.count("?"), len(params))
+            self.assertLessEqual(len(params), 402)
 
     def test_update_and_delete_use_core_mutations(self):
-        self.service._db.fetch_rows = MagicMock(side_effect=[[self.row], [{"report_pk": 7}], [self.row]])
+        self.service._db.fetch_rows = MagicMock(side_effect=[[self.row], [self.row]])
         self.service._db.execute_statements = MagicMock()
 
         current, updated = self.service._update_report(
@@ -134,7 +157,7 @@ class ReportCoreCrudTests(unittest.TestCase):
         self._assert_portable(update_statement)
         self.assertIn("updated_at", str(update_statement.compile(dialect=sqlite.dialect())))
 
-        self.service._db.fetch_rows = MagicMock(side_effect=[[{"report_pk": 7}], [self.row]])
+        self.service._db.fetch_rows = MagicMock(side_effect=[[self.row]])
         self.service._db.execute_statements.reset_mock()
         self.service._delete_report("RPT_PAY_DAILY")
         delete_statement = self.service._db.execute_statements.call_args.args[0][0]

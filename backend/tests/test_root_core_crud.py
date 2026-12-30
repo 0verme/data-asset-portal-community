@@ -114,12 +114,8 @@ class RootCoreCrudTests(unittest.TestCase):
     @patch("backend.app.services.root_service.operation_log_service.audit")
     def test_update_and_delete_use_core_mutations(self, audit):
         audit.return_value.__enter__.return_value = MagicMock()
-        self.service._db.fetch_rows = MagicMock(side_effect=[
-            [{"root_id": 7}],
-            [self.row],
-            [{"root_id": 7}],
-            [self.row],
-        ])
+        self.service._db.fetch_rows = MagicMock(side_effect=[[self.row], [self.row]])
+        self.service._db.for_update = MagicMock(side_effect=lambda query: query.with_for_update())
         self.service._db.next_pk = MagicMock(side_effect=[11, 12])
         self.service._db.execute_statements = MagicMock()
 
@@ -129,6 +125,8 @@ class RootCoreCrudTests(unittest.TestCase):
         self.assertIn("UPDATE", str(update_statements[0].compile(dialect=sqlite.dialect())))
 
         self.service.delete_root("customer")
+        self.assertEqual(2, self.service._db.for_update.call_count)
+        self.assertEqual(2, self.service._db.fetch_rows.call_count)
         delete_statements = self.service._db.execute_statements.call_args.args[0]
         self._assert_portable(delete_statements[0])
         self.assertIn("UPDATE", str(delete_statements[0].compile(dialect=sqlite.dialect())))

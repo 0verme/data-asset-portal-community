@@ -98,6 +98,19 @@ def _register_push_routes(app: FastAPI, service: Any) -> None:
             return _service_error_response(error, 503)
         return JSONResponse(content=catalog)
 
+    @router.get("/system-id", response_model=None)
+    def check_system_id(
+        system_id: str = Query(alias="systemId"),
+        exclude_id: str | None = Query(default=None, alias="excludeId"),
+        _context: RequestContext = Depends(require_permission("push:write")),
+        current_service: Any = Depends(get_service),
+    ):
+        try:
+            exists = current_service.system_id_exists(system_id, exclude_id)
+        except Exception as error:
+            return _push_error_response(error)
+        return JSONResponse(content={"exists": exists})
+
     @router.get("/systems", response_model=None)
     def get_systems(
         status: str | None = Query(default=None),
@@ -110,16 +123,21 @@ def _register_push_routes(app: FastAPI, service: Any) -> None:
         importance_level: str | None = Query(default=None, alias="importanceLevel"),
         sort_key: str | None = Query(default=None, alias="sortKey"),
         sort_direction: str | None = Query(default=None, alias="sortDirection"),
+        include_system_ids: bool = Query(default=True, alias="includeSystemIds"),
+        view: str | None = Query(default=None),
         current_service: Any = Depends(get_service),
         context: Any = Depends(get_request_context),
         authorization: Any = Depends(get_authorization_service),
     ):
         try:
-            if page is not None or page_size is not None or limit is not None:
+            if view == "navigation":
+                result = current_service.get_push_navigation()
+            elif page is not None or page_size is not None or limit is not None:
                 result = current_service.get_push_system_page(
                     status=status, protocol=protocol, dept=dept, keyword=keyword,
                     page=page, page_size=page_size if page_size is not None else limit,
                     importance_level=importance_level, sort_key=sort_key, sort_direction=sort_direction,
+                    include_system_ids=include_system_ids,
                 )
             else:
                 filters = {"importance_level": importance_level} if importance_level else {}
@@ -137,11 +155,16 @@ def _register_push_routes(app: FastAPI, service: Any) -> None:
     @router.get("/systems/{system_id}/admin-detail", response_model=None)
     def get_system_admin_detail(
         system_id: str,
+        view: str | None = Query(default=None),
+        job_id: str | None = Query(default=None, alias="jobId"),
         _context: RequestContext = Depends(require_permission("push:read")),
         current_service: Any = Depends(get_service),
     ):
         try:
-            data = current_service.get_push_system_admin_detail(system_id)
+            if view is None:
+                data = current_service.get_push_system_admin_detail(system_id)
+            else:
+                data = current_service.get_push_system_view(system_id, view, admin=True, job_id=job_id)
         except Exception as error:
             return _push_error_response(error)
         return JSONResponse(content={"data": data})
@@ -149,13 +172,23 @@ def _register_push_routes(app: FastAPI, service: Any) -> None:
     @router.get("/systems/{system_id}", response_model=None)
     def get_system_detail(
         system_id: str,
+        view: str | None = Query(default=None),
+        job_id: str | None = Query(default=None, alias="jobId"),
+        keyword: str | None = Query(default=None),
+        page: str | None = Query(default=None),
+        page_size: str | None = Query(default=None, alias="pageSize"),
         current_service: Any = Depends(get_service),
         context: Any = Depends(get_request_context),
         authorization: Any = Depends(get_authorization_service),
     ):
         try:
-            data = current_service.get_push_system_detail(system_id)
             profile = profile_for_request(context, authorization)
+            if view is None:
+                data = current_service.get_push_system_detail(system_id)
+            else:
+                data = current_service.get_push_system_view(
+                    system_id, view, job_id=job_id, keyword=keyword, page=page, page_size=page_size, profile=profile,
+                )
             data = redact_public_push_system(data, profile=profile)
         except Exception as error:
             return _push_error_response(error)
@@ -184,6 +217,19 @@ def _register_push_routes(app: FastAPI, service: Any) -> None:
     ):
         try:
             data = current_service.update_push_system(system_id, payload)
+        except Exception as error:
+            return _push_error_response(error)
+        return JSONResponse(content={"message": "下游系统更新成功", "data": data})
+
+    @router.put("/systems/{system_id}/metadata", response_model=None)
+    def update_system_metadata(
+        system_id: str,
+        payload: Any = Body(default=None),
+        _context: RequestContext = Depends(require_permission("push:write")),
+        current_service: Any = Depends(get_service),
+    ):
+        try:
+            data = current_service.update_push_system(system_id, payload, metadata_only=True)
         except Exception as error:
             return _push_error_response(error)
         return JSONResponse(content={"message": "下游系统更新成功", "data": data})

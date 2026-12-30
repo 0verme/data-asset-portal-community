@@ -2,10 +2,11 @@ import { useTranslation } from "react-i18next";
 import { useLayoutEffect, useMemo, useRef, type Dispatch, type SetStateAction } from "react";
 
 import type { MockSystemUser } from "../../data/systemUsers.ts";
-import type { RoleFormData } from "../../hooks/useRoleModule.ts";
+import { getRoleOptions, type RoleOption } from "../../api/systemRoles.ts";
+import { usePagedOptions } from "../../hooks/usePagedOptions.ts";
 import type { UserFormData, SystemFormFieldError } from "../../hooks/useSystemModule.ts";
 import { BinaryStatusToggle, confirmDeleteAction, DangerZone, FormSection } from "../common/index.ts";
-import { FormErrorSummary, FormField, focusFirstFormError } from "../../ui/index.ts";
+import { Button, FormErrorSummary, FormField, focusFirstFormError } from "../../ui/index.ts";
 import { Input, Select, Textarea } from "../../ui/index.ts";
 import { formFieldErrorEntries } from "../../utils/formFieldErrorMapping.ts";
 
@@ -15,12 +16,10 @@ function normalizeStatus(value: string | boolean): string {
   return typeof value === "boolean" ? (value ? "enabled" : "disabled") : value;
 }
 
-type UserRoleOption = Pick<RoleFormData, "roleCode" | "name"> & { enabled?: string | undefined };
-
 export interface UserFormProps {
   form: UserFormData;
   setForm: Dispatch<SetStateAction<UserFormData>>;
-  roles?: readonly UserRoleOption[] | undefined;
+  canViewRoles: boolean;
   errors?: readonly SystemFormFieldError[] | undefined;
   focusRevision?: number | undefined;
   onFieldChange?: ((field: string) => void) | undefined;
@@ -32,7 +31,7 @@ export interface UserFormProps {
 export function UserForm({
   form,
   setForm,
-  roles = [],
+  canViewRoles,
   errors = [],
   focusRevision = 0,
   onFieldChange,
@@ -59,10 +58,15 @@ export function UserForm({
     focusFirstFormError(formRef.current, fieldErrors, "auto");
   }, [fieldErrors, focusRevision]);
   const clearField = (field: string) => onFieldChange?.(field);
-  const roleOptions: readonly UserRoleOption[] = roles.length ? roles : [
-    { roleCode: "admin", name: t("adminDirectory.user.admin") },
-    { roleCode: "maintainer", name: t("adminDirectory.user.maintainer") },
+  const choices = usePagedOptions({
+    active: canViewRoles, selectedId: form.role, load: getRoleOptions, identify: role => role.roleCode,
+  });
+  const roleOptions: readonly RoleOption[] = canViewRoles ? choices.items : [
+    { roleCode: "admin", name: t("adminDirectory.user.admin"), enabled: "enabled" },
+    { roleCode: "maintainer", name: t("adminDirectory.user.maintainer"), enabled: "enabled" },
   ];
+  const retired = choices.chosen?.enabled === "disabled" ? choices.chosen : null;
+  const { page, pages, total, loading, failed } = choices;
 
   return (
     <div id={USER_FORM_ID} ref={formRef}>
@@ -125,15 +129,49 @@ export function UserForm({
               }} />
             </div>
           </FormField>
+          {canViewRoles && (
+            <div className="user-role-search">
+              <FormField className="fl" formId={USER_FORM_ID} name="roleQuery" label={t("adminDirectory.user.searchRoles")}>
+                <Input type="search" className="inp" aria-label={t("adminDirectory.user.searchRoles")}
+                  value={choices.keyword} onChange={event => choices.search(event.target.value)}
+                  placeholder={t("adminDirectory.user.roleSearchHint")} />
+              </FormField>
+              {failed ? (
+                <div className="user-role-page" role="alert">
+                  <span>{t("adminDirectory.user.roleLoadFailed")}</span>
+                  <Button type="button" variant="tertiary" size="sm" onClick={choices.retry}>{t("action.retry")}</Button>
+                </div>
+              ) : (
+                <div className="user-role-page">
+                  {pages > 1 && <Button type="button" variant="tertiary" size="sm" disabled={page <= 1}
+                    aria-label={t("adminDirectory.user.previousRoles")} onClick={() => choices.setPage(page - 1)}>
+                    {t("pagination.previous")}
+                  </Button>}
+                  <span role="status">{loading ? t("action.loading") : total
+                    ? t("adminDirectory.user.rolePage", { page, pages, total })
+                    : t("adminDirectory.user.noRoles")}</span>
+                  {pages > 1 && <Button type="button" variant="tertiary" size="sm" disabled={page >= pages}
+                    aria-label={t("adminDirectory.user.nextRoles")} onClick={() => choices.setPage(page + 1)}>
+                    {t("pagination.next")}
+                  </Button>}
+                </div>
+              )}
+            </div>
+          )}
           <FormField className="fl" formId={USER_FORM_ID} name="role" label={t("adminDirectory.accountRole")} error={fieldErrors["role"]}>
             <Select<string>
               aria-label={t("adminDirectory.accountRole")}
               className="sel"
               items={roleOptions.filter((role) => role.enabled !== "disabled").map((role) => ({ label: role.name || role.roleCode, value: role.roleCode }))}
-              value={form.role || null}
+              disabled={loading || failed || (canViewRoles && !total)}
+              {...(retired ? { placeholder: t("adminDirectory.user.retiredRole", { name: retired.name || retired.roleCode }) } : {})}
+              value={retired ? null : form.role || null}
               onValueChange={(value) => {
+                // Paging the menu can remove a mounted option. A role is
+                // required, so only an explicit choice may change the form.
+                if (!value) return;
                 clearField("role");
-                setForm((prev) => ({ ...prev, role: value || "" }));
+                setForm((prev) => ({ ...prev, role: value }));
               }}
             />
           </FormField>

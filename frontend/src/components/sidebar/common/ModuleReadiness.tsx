@@ -7,9 +7,10 @@ import {
   type ReadinessModuleId,
 } from "./moduleReadiness.ts";
 
-export function ModuleReadiness({ result, title, filter }: {
+export function ModuleReadiness({ result, title, filter, onRetry }: {
   result: ModuleReadinessResult;
   title?: string;
+  onRetry?: (() => void) | undefined;
   filter?: { incomplete: boolean; setIncomplete: (value: boolean) => void } | null;
 }) {
   const { t, i18n } = useTranslation("common");
@@ -55,6 +56,11 @@ export function ModuleReadiness({ result, title, filter }: {
       ) : null}
       {updated && Number.isFinite(updated.getTime()) && (
         <small>{t("readiness.updated")} <time dateTime={updated.toISOString()}>{updated.toLocaleString(i18n.language)}</time></small>
+      )}
+      {status === "unavailable" && onRetry && (
+        <button type="button" className="readiness-drilldown" onClick={onRetry}>
+          {t("readiness.retry")}
+        </button>
       )}
       {filter && percentage !== null && result.denominator !== null && result.numerator !== null && (
         <button type="button" className="readiness-drilldown" onClick={() => filter.setIncomplete(!filter.incomplete)}>

@@ -4,6 +4,8 @@ import { RemoteDiagnosticError } from "../api/http.ts";
 import { i18n } from "../i18n/index.ts";
 import { remoteDiagnosticMessage } from "../utils/remoteDiagnosticMessage.ts";
 import { getErrorMessage } from "../utils/ui.ts";
+import type { IndicatorSource } from "../data/indicators.ts";
+import { positiveCatalogId } from "../utils/catalogId.ts";
 import type { FormFieldErrors } from "../ui/formErrors.ts";
 
 export interface IndicatorFormValidationValues {
@@ -12,9 +14,21 @@ export interface IndicatorFormValidationValues {
   registrar: string;
   registeredAt: string;
   path: string;
+  sources?: IndicatorSource[];
 }
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+export function invalidIndicatorSource(sources: IndicatorSource[] = []) {
+  for (const [index, source] of sources.entries()) {
+    const asset = positiveCatalogId(source.assetId);
+    if (!asset && (source.assetId != null || source.fieldId == null)) {
+      return { index, table: true };
+    }
+    if (source.fieldId != null && !positiveCatalogId(source.fieldId)) return { index, table: !asset };
+  }
+  return undefined;
+}
 
 /** Keep local IndicatorEditor validation keyed to the rendered field paths. */
 export function validateIndicatorForm(form: IndicatorFormValidationValues, t = i18n.getFixedT(null, "indicator")): FormFieldErrors {
@@ -23,6 +37,8 @@ export function validateIndicatorForm(form: IndicatorFormValidationValues, t = i
   if (!form.name.trim()) errors["name"] = t("validation.name");
   if (!form.registrar.trim()) errors["registrar"] = t("validation.registrar");
   if (!DATE_RE.test(form.registeredAt.trim())) errors["registeredAt"] = t("validation.registeredAt");
+  const invalid = invalidIndicatorSource(form.sources);
+  if (invalid) errors["sources"] = t("validation.sources", { number: invalid.index + 1 });
   if (!form.path.trim()) errors["path"] = t("validation.path");
   return errors;
 }

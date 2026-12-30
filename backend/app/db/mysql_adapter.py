@@ -4,6 +4,26 @@ from __future__ import annotations
 
 import re
 
+from sqlalchemy import Text
+from sqlalchemy.dialects import mysql
+
+
+class _MediumText(mysql.MEDIUMTEXT, Text):
+    """Keep the MySQL storage type and expose the generic text contract."""
+
+
+class _LongText(mysql.LONGTEXT, Text):
+    """Keep the MySQL storage type and expose the generic text contract."""
+
+
+def configure_text_reflection(dialect):
+    # Unlike mysql.TEXT, these dialect types only inherit String. Migration
+    # 0017 checks for Text when replaying against a pre-created baseline.
+    # Copy the registry so other engines still use their own reflection rules.
+    dialect.ischema_names = {
+        **dialect.ischema_names, "mediumtext": _MediumText, "longtext": _LongText,
+    }
+
 
 def _positive_int(value, key: str) -> int:
     try:

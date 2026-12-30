@@ -134,3 +134,63 @@ test('requestRemote sends FormData without overriding the multipart boundary', a
     globalThis.fetch = originalFetch;
   }
 });
+
+test("exact catalog reads share only identical decoding and retain integer wire tokens", async () => {
+  const originalFetch = globalThis.fetch;
+  const wire = '{"items":[{"assetId":9007199254740992},{"assetId":9007199254740993,' +
+    '"fieldId":9223372036854775807,"name":"assetId:9007199254740993","relationId":11}],"total":2}';
+  let count = 0;
+  globalThis.fetch = async () => {
+    count += 1;
+    return new Response(wire, { headers: { "Content-Type": "application/json" } });
+  };
+  try {
+    const exact = () => requestRemote("/reports", { exactCatalogIds: true });
+    const [ordinary, first, second] = await Promise.all([requestRemote("/reports"), exact(), exact()]);
+    assert.equal(count, 2);
+    assert.deepEqual(ordinary, JSON.parse(wire));
+    assert.deepEqual(first, second);
+    assert.deepEqual(first, { items: [
+      { assetId: "9007199254740992" },
+      { assetId: "9007199254740993", fieldId: "9223372036854775807", name: "assetId:9007199254740993", relationId: 11 },
+    ], total: 2 });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("engines without JSON source context can read exact catalog IDs after a committed write", async t => {
+  const parse = JSON.parse;
+  t.mock.method(JSON, "parse", (text: string, reviver?: (key: string, value: unknown) => unknown) =>
+    parse(text, reviver ? (key, value: unknown) => reviver(key, value) : undefined));
+  const label = 'verbatim \\ "assetId":9007199254740993, {"fieldId":12345678901234567}';
+  const wire = '{"data":{"label":' + JSON.stringify(label) + ',"sources":[{"assetId":42, ' +
+    '"field\\u0049d" : 9007199254740993 , "relationId":-9007199254740995}],"total":9007199254740992}}';
+  const methods: string[] = [];
+  t.mock.method(globalThis, "fetch", async (_input: unknown, init: RequestInit) => {
+    methods.push(init.method!);
+    return new Response(wire, { status: init.method === "POST" ? 201 : 200, headers: { "Content-Type": "application/json" } });
+  });
+  for (const method of ["POST", "PUT", "GET"]) {
+    const payload = await requestRemote("/reports", { method, exactCatalogIds: true });
+    assert.deepEqual(payload, { data: {
+      label, sources: [{ assetId: 42, fieldId: "9007199254740993", relationId: "-9007199254740995" }],
+      total: 9007199254740992,
+    } });
+  }
+  assert.deepEqual(methods, ["POST", "PUT", "GET"]);
+});
+
+test("edition reads preserve numeric id tokens without changing other in-flight decoders", async t => {
+  const wire = '{"items":[{"id":9007199254740993,"tableId":9223372036854775807,"version":1}]}';
+  const fetch = t.mock.method(globalThis, "fetch", async () =>
+    new Response(wire, { headers: { "Content-Type": "application/json" } }));
+  const path = "/manual-code-tables/registrations/7/standards";
+  const [normal, editions] = await Promise.all([
+    requestRemote(path, { exactCatalogIds: true }),
+    requestRemote(path, { exactCatalogIds: "withId" }),
+  ]);
+  assert.equal(fetch.mock.callCount(), 2);
+  assert.deepEqual(normal, { items: [{ id: 2 ** 53, tableId: "9223372036854775807", version: 1 }] });
+  assert.deepEqual(editions, { items: [{ id: "9007199254740993", tableId: "9223372036854775807", version: 1 }] });
+});

@@ -266,7 +266,7 @@ class SchemaMigrateCliContractTests(unittest.TestCase):
             )
             options = ["--profile", "test", "--config", str(config)]
             profile = {"type": "sqlite", "database": str(database)}
-            previous = "0027_governance_todos"
+            previous = "0030_catalog_write_capacity"
             with closing(connect(profile)) as db:
                 initialize(db, profile, "sqlite", initial_revision=previous)
                 db.executescript("""
@@ -395,10 +395,24 @@ class SchemaMigrateCliContractTests(unittest.TestCase):
                 )
                 self.assertEqual(before_verify, database.read_bytes())
 
-                ddl, index = (
+                ddl, index, lookup = (
                     connection.execute("SELECT sql FROM sqlite_schema WHERE name = ?", (name,)).fetchone()[0]
-                    for name in ("p_indicator_source", "idx_p_indicator_source_lookup")
+                    for name in ("p_indicator_source", "idx_p_indicator_source_lookup", "idx_p_indicator_source_field")
                 )
+                connection.execute("DROP INDEX idx_p_indicator_source_field")
+                connection.execute(
+                    "CREATE INDEX LegacyPair ON p_indicator_source (source_asset_id,source_field_id,indicator_pk)"
+                )
+                connection.commit()
+                adopted = _run_cli(["verify", *profile_args])
+                self.assertEqual(0, adopted.returncode, adopted.stderr)
+                self.assertEqual(verified.stdout, adopted.stdout)
+                connection.execute("CREATE INDEX extra ON p_indicator_source (source_order)")
+                connection.commit()
+                rejected = _run_cli(["verify", *profile_args])
+                self.assertEqual(1, rejected.returncode, rejected.stderr)
+                self.assertIn("type drift", rejected.stderr)
+
                 for changed_ddl, changed_index, error in (
                     (ddl.replace("DATETIME", "DATE", 1), index, "actual: 'DATE'"),
                     (ddl.replace("DATETIME", "DATETIME BLOB", 1), index, "type drift"),
@@ -411,6 +425,7 @@ class SchemaMigrateCliContractTests(unittest.TestCase):
                     with self.subTest(ddl=changed_ddl, index=changed_index):
                         connection.execute("DROP TABLE p_indicator_source")
                         connection.execute(changed_ddl)
+                        connection.execute(lookup)
                         if changed_index is not None:
                             connection.execute(changed_index)
                         connection.commit()

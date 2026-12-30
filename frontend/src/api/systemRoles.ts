@@ -194,6 +194,46 @@ export async function getRolesPage(query: SystemManagementPageQuery): Promise<Sy
   return sliceSystemManagementPage(filtered, query.page, query.pageSize);
 }
 
+export type RoleOption = Pick<SystemRoleItem, 'roleCode' | 'name' | 'enabled'>;
+type RoleOptionQuery = SystemManagementPageQuery & { selectedId: string };
+
+export function normalizeRoleOptions(payload: unknown, query: RoleOptionQuery) {
+  const page = normalizeSystemManagementPage<RoleOption>(payload, '角色候选');
+  const { selected } = payload as { selected: RoleOption | null };
+  const valid = (role: RoleOption) => !!role && typeof role.roleCode === 'string' && !!role.roleCode
+    && typeof role.name === 'string' && (role.enabled === 'enabled' || role.enabled === 'disabled');
+  const remaining = Math.max(0, page.total - (page.page - 1) * page.pageSize);
+  if (page.page !== query.page || page.pageSize > query.pageSize
+    || page.items.length !== Math.min(page.pageSize, remaining)
+    || !page.items.every(role => valid(role) && role.enabled === 'enabled')
+    || new Set(page.items.map(role => role.roleCode)).size !== page.items.length
+    || (selected !== null && (!valid(selected) || selected.roleCode !== query.selectedId))) {
+    throw new Error('Invalid role options page');
+  }
+  return { ...page, selected };
+}
+
+export async function getRoleOptions(query: RoleOptionQuery, signal: AbortSignal) {
+  const { page, pageSize, selectedId, keyword = '' } = query;
+  if (API_MODE === 'remote') {
+    const result = await requestRemote('/system/roles/options', {
+      params: { page, pageSize, keyword, roleCode: selectedId || undefined }, signal,
+    });
+    return normalizeRoleOptions(result, query);
+  }
+  const roles = [...localRoles]
+    .sort((a, b) => Number(b.builtin) - Number(a.builtin)
+      || (a.roleCode < b.roleCode ? -1 : a.roleCode > b.roleCode ? 1 : 0))
+    .map(({ roleCode, name, enabled }) => ({ roleCode, name, enabled }));
+  const term = keyword.toLowerCase();
+  const matches = roles.filter(role => role.enabled === 'enabled' &&
+    [role.roleCode, role.name].some(value => value.toLowerCase().includes(term)));
+  return {
+    ...sliceSystemManagementPage(matches, page, pageSize),
+    selected: roles.find(role => role.roleCode === selectedId) ?? null,
+  };
+}
+
 export async function createRole(payload: SystemRolePayload): Promise<SystemRoleItem> {
   if (API_MODE === 'remote') {
     return normalizeDetail<SystemRoleItem>(await requestRemote('/system/roles', { method: 'POST', body: payload }));

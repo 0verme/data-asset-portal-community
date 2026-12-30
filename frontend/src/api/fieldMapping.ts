@@ -16,6 +16,7 @@
 import defaultMessages from "../i18n/locales/zh-CN/fieldMapping.json" with { type: "json" };
 import { API_MODE } from "../config/apiMode.ts";
 import { requestRemote } from './http.ts';
+import type { CatalogId } from '../utils/catalogId.ts';
 import { LONG_REQUEST_TIMEOUT } from '../config/request.ts';
 import { FIELD_MAPPING_ROWS, type FieldMappingRow } from '../data/fieldMappings.ts';
 import {
@@ -118,7 +119,7 @@ function compareByOrder<T>(left: T, right: T, resolvers: readonly Resolver<T>[])
 }
 
 export interface EnrichedFieldMappingRow {
-  fieldPk?: number | null;
+  fieldPk?: CatalogId | null;
   tablePk?: string | number | null | undefined;
   sourceSystemId?: string | number | undefined;
   upstreamSystemId?: string | number | undefined;
@@ -524,6 +525,7 @@ export async function getFieldMappings(
   if (API_MODE === 'remote') {
     const payload = await requestRemote('/field-mappings/fields', {
       params,
+      exactCatalogIds: true,
       timeout: LONG_REQUEST_TIMEOUT,
     });
     return normalizePaged<EnrichedFieldMappingRow>(payload);
@@ -561,6 +563,7 @@ export async function getFieldMappingTables(
   if (API_MODE === 'remote') {
     const payload = await requestRemote('/field-mappings/tables', {
       params,
+      exactCatalogIds: true,
       timeout: LONG_REQUEST_TIMEOUT,
     });
     return normalizePaged<FieldMappingTableSummary>(payload);

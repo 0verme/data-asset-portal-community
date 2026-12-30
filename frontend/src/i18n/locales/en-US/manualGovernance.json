@@ -74,6 +74,7 @@
     "fieldsHint": "Field definitions come from the warehouse catalog and are read-only here.",
     "retired": "(retired)",
     "history": "Governance maintenance history",
+    "version": "v{{version}}",
     "newer": "Newer records",
     "older": "Older records",
     "fields_one": "Table structure · {{count}} field"

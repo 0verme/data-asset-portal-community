@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
+import { warehouseReferencePath } from "../../utils/catalogId.ts";
 import { roles, states } from "../../api/mappingReferences.ts";
 import { i18n, i18nReady } from "../../i18n/index.ts";
 
@@ -27,8 +28,12 @@ test("reference controls translate every wire role and status and retain the reg
 test("field reference links retain the authorized asset and field identity across locales", () => {
   const references = read("./MappingReferences.tsx");
   const view = read("../views/AssetView.tsx");
-  assert.match(references, /encodeURIComponent\(item\.assetName \?\? ""\)\s*\+\s*"\?assetId="\s*\+\s*item\.assetId\s*\+\s*\(item\.fieldId \? "&fieldId=" \+ item\.fieldId : ""\)/);
-  assert.match(references, /item\.assetAvailable && item\.assetName \? <a href=\{link\}>\{asset\}<\/a> : asset/);
+  assert.match(references, /const link = item\.assetAvailable \? warehouseReferencePath\(item\.assetName, item\.assetId, item\.fieldId\) : null/);
+  assert.match(references, /link \? <a href=\{link\}>\{asset\}<\/a> : asset/);
+  assert.equal(warehouseReferencePath("orders/sku", 42, 99), "/data-warehouse/orders%2Fsku?assetId=42&fieldId=99");
+  assert.equal(warehouseReferencePath("orders", 42, null), "/data-warehouse/orders?assetId=42");
+  assert.equal(warehouseReferencePath(null, 42, 99), null);
+  assert.equal(warehouseReferencePath("orders", 42, 2 ** 53), null);
   assert.match(view, /detailAsset\.assetId === route\.assetId[\s\S]*?field\.fieldId === route\.fieldId && field\.assetId === route\.assetId/);
   assert.match(view, /if \(route\.fieldId != null && !targetField\)[\s\S]*?title=\{t\("fieldUnavailableTitle"\)\}[\s\S]*?desc=\{t\("fieldUnavailableDescription"\)\}/);
 });

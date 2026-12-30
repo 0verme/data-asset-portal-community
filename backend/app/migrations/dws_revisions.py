@@ -201,7 +201,9 @@ def _baseline_statements(ctx: DwsRevisionContext, tables: Sequence[str]) -> list
         _render_schema_qualified_identifiers(
             statement, CANONICAL_BASELINE_SCHEMAS, ctx.schema
         )
-        for statement in baseline_table_statements("dws", list(tables), ctx.root)
+        # A missing table at an earlier revision must not create later lookups
+        # before their own conflict and adoption checks have run.
+        for statement in baseline_table_statements("dws", list(tables), ctx.root, defer_lookups=True)
     ]
 
 
@@ -2185,8 +2187,64 @@ class GovernanceTodos(ManualGovernance):
     tables = ("p_governance_todo", "p_governance_todo_asset", "p_governance_todo_event")
 
 
+class IndicatorSourceFieldLookup(OrderedLookupIndex):
+    revision = "0028_indicator_source_field"
+    table = "p_indicator_source"
+    index = "idx_p_indicator_source_field"
+    columns = ("source_asset_id", "source_field_id")
+
+
+class PushAuditCapacity(DwsRevisionAdapter):
+    revision = "0029_push_audit_capacity"
+
+    def inspect(self, ctx: DwsRevisionContext) -> RevisionInspection:
+        for name, columns in (("p_push_change_log", ("before_json", "after_json")),
+                              ("p_operation_log", ("request_params",))):
+            table = ctx.table(name)
+            for column in columns:
+                spec = table.columns.get(column) if table else None
+                if not spec or _canonical_column_type(spec.type_name) != "TEXT" or not spec.nullable:
+                    return RevisionInspection(
+                        self.revision, RevisionState.CONFLICT, f"incompatible audit column {name}.{column}",
+                    )
+        return RevisionInspection(self.revision, RevisionState.APPLIED, "audit columns already use nullable TEXT")
+
+    def apply(self, ctx: DwsRevisionContext) -> None:
+        # Only MySQL needs a physical alteration.
+        result = self.inspect(ctx)
+        if result.state is RevisionState.CONFLICT:
+            raise DwsMigrationError(self.revision, observed=result.summary, reason="manual audit column repair required")
+
+
+class CatalogWriteCapacity(DwsRevisionAdapter):
+    revision = "0030_catalog_write_capacity"
+
+    def inspect(self, ctx: DwsRevisionContext) -> RevisionInspection:
+        for name, columns, nullable, default in (
+            ("p_report_asset", ("related_tables_json", "related_indicators_json"), False, "[]"),
+            ("p_indicator_item", ("caliber_sql",), True, None),
+            ("p_indicator_change_log", ("before_json", "after_json"), True, None),
+        ):
+            table = ctx.table(name)
+            for column in columns:
+                spec = table.columns.get(column) if table else None
+                if (
+                    not spec or _canonical_column_type(spec.type_name) != "TEXT"
+                    or spec.nullable != nullable or spec.default != default
+                ):
+                    return RevisionInspection(
+                        self.revision, RevisionState.CONFLICT, f"incompatible catalog column {name}.{column}",
+                    )
+        return RevisionInspection(self.revision, RevisionState.APPLIED, "catalog columns already use TEXT")
+
+    def apply(self, ctx: DwsRevisionContext) -> None:
+        result = self.inspect(ctx)
+        if result.state is RevisionState.CONFLICT:
+            raise DwsMigrationError(self.revision, observed=result.summary, reason="manual catalog column repair required")
+
+
 class HealthReports(ManualGovernance):
-    revision = "0028_health_reports"
+    revision = "0031_health_reports"
     tables = (
         "p_health_binding", "p_health_report", "p_health_finding",
         "p_health_tracking", "p_health_receipt",
@@ -2233,6 +2291,9 @@ ADAPTERS: tuple[DwsRevisionAdapter, ...] = (
     MappingReference(),
     AssetFieldLookup(),
     GovernanceTodos(),
+    IndicatorSourceFieldLookup(),
+    PushAuditCapacity(),
+    CatalogWriteCapacity(),
     HealthReports(),
 )
 

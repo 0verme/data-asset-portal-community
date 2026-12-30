@@ -1,7 +1,10 @@
 import "./mappingReferences.css";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
-import { getAssetFields, type AssetTableField } from "../../api/assets.ts";
+import { type CatalogId, warehouseReferencePath } from "../../utils/catalogId.ts";
+import { getAssetFieldPage, type FieldOption } from "../../api/assets.ts";
+import { ReferencePageError, type ReferenceQuery } from "../../api/referenceOptions.ts";
+import { useReferencePage } from "../../hooks/useReferencePage.ts";
 import { editions, type Edition, type Registration } from "../../api/manualGovernance.ts";
 import {
   getReferences,
@@ -37,17 +40,12 @@ function ReferenceRow({ item, onRevoke }: { item: Reference; onRevoke?: (r: Refe
   const { t } = useTranslation("fieldMapping");
   const { mapping } = item;
   const asset = [item.sourceKey, item.schema, item.assetName, item.fieldName].filter(Boolean).join(" / ");
-  const link =
-    "/data-warehouse/" +
-    encodeURIComponent(item.assetName ?? "") +
-    "?assetId=" +
-    item.assetId +
-    (item.fieldId ? "&fieldId=" + item.fieldId : "");
+  const link = item.assetAvailable ? warehouseReferencePath(item.assetName, item.assetId, item.fieldId) : null;
   return (
     <article className="mapping-reference-row">
       <strong>{t(`references.roles.${item.sourceRole}`)}</strong> · {t(`references.states.${item.status}`)}
       <p>
-        {item.assetAvailable && item.assetName ? <a href={link}>{asset}</a> : asset}{" "}
+        {link ? <a href={link}>{asset}</a> : asset}{" "}
         {item.fieldId
           ? t("references.assetAndFieldIds", { assetId: item.assetId, fieldId: item.fieldId })
           : t("references.assetId", { assetId: item.assetId })}
@@ -157,14 +155,59 @@ function CollectedFacts({ table }: { table: string }) {
   );
 }
 
-function ReferenceForm({ field, revision, saved }: { field: number; revision: string; saved: () => void }) {
+function AuxiliaryFields({ assetId, value, change, setReady }: {
+  assetId: CatalogId;
+  value: FieldOption<CatalogId> | null;
+  change: (value: FieldOption<CatalogId> | null) => void;
+  setReady: (ready: boolean) => void;
+}) {
+  const { t } = useTranslation("fieldMapping");
+  const load = useCallback((query: ReferenceQuery, signal: AbortSignal) =>
+    getAssetFieldPage(assetId, "mapping", query, signal), [assetId]);
+  const fields = useReferencePage(load);
+  useEffect(() => { setReady(fields.total !== null); }, [fields.total, setReady]);
+  const errorMessage = fields.error instanceof Error && !(fields.error instanceof ReferencePageError)
+    ? mappingErrorMessage(fields.error, t) : "";
+  const choices = value && !fields.items.some(item => item.fieldId === value.fieldId)
+    ? [value, ...fields.items] : fields.items;
+  return <>
+    <label>
+      {t("references.searchFields")}
+      <Input className="inp" type="search" aria-label={t("references.searchFields")} value={fields.keyword}
+        onChange={event => fields.setKeyword(event.target.value)} />
+    </label>
+    <label>
+      {t("references.field")}
+      <Select<string>
+        className="inp"
+        aria-label={t("references.field")}
+        value={value ? String(value.fieldId) : "all"}
+        items={[
+          { value: "all", label: t("references.wholeTable") },
+          ...choices.map(f => ({ value: String(f.fieldId), label: f.name + " #" + f.fieldId })),
+        ]}
+        onValueChange={id => change(choices.find(f => String(f.fieldId) === id) ?? null)}
+      />
+    </label>
+    {fields.loading && <p role="status">{t("action.loading", { ns: "common" })}</p>}
+    {fields.total === 0 && <p role="status">{t("action.noResults", { ns: "common" })}</p>}
+    {fields.error != null && <p role="alert">{errorMessage || t("references.requestError")}
+      <Button onClick={fields.retry}>{t("action.retry", { ns: "common" })}</Button>
+    </p>}
+    {fields.total !== null && <Pages page={fields.page}
+      more={fields.page * fields.pageSize < fields.total} change={fields.onPageChange} />}
+  </>;
+}
+
+function ReferenceForm({ field, revision, saved }: { field: CatalogId; revision: string; saved: () => void }) {
   const { t } = useTranslation("fieldMapping");
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
   const [choices, setChoices] = useState<Awaited<ReturnType<typeof registrationChoices>> | null>(null);
   const [selected, select] = useState<Registration | null>(null);
-  const [options, setOptions] = useState<{ fields: AssetTableField[]; versions: Edition[] } | null>(null);
-  const [fieldId, setFieldId] = useState("");
+  const [versions, setVersions] = useState<Edition[] | null>(null);
+  const [column, setColumn] = useState<FieldOption<CatalogId> | null>(null);
+  const [fieldsReady, setFieldsReady] = useState(false);
   const [version, setVersion] = useState("");
   const [role, setRole] = useState<keyof typeof roles>("AUX_LOOKUP");
   const [join, setJoin] = useState("");
@@ -189,16 +232,10 @@ function ReferenceForm({ field, revision, saved }: { field: number; revision: st
   }, [q, page]);
   useEffect(() => {
     let active = true;
-    setOptions(null);
-    setFieldId("");
-    setVersion("");
     if (selected?.identity) {
-      Promise.all([
-        getAssetFields({ assetId: selected.identity.assetId }),
-        editions(String(selected.tableId)),
-      ])
-        .then(([fields, versions]) => {
-          if (active) setOptions({ fields, versions: versions.items.filter((v) => v.status === "active") });
+      editions(String(selected.tableId))
+        .then(({ items }) => {
+          if (active) setVersions(items.filter(v => v.status === "active"));
         })
         .catch((err) => {
           if (active) setError(err instanceof Error ? err : new Error());
@@ -208,14 +245,27 @@ function ReferenceForm({ field, revision, saved }: { field: number; revision: st
       active = false;
     };
   }, [selected]);
+  function choose(registration: Registration | null) {
+    if (registration === selected) return;
+    setVersions(null);
+    setVersion("");
+    setColumn(null);
+    setFieldsReady(false);
+    setError(null);
+    select(registration);
+  }
+
+  const edition = versions?.find(item => String(item.id) === version);
+  const ready = fieldsReady && versions !== null && (!version || !!edition)
+    && (!column || column.assetId === selected?.identity?.assetId);
   async function save() {
-    if (!selected?.identity || !options || !note.trim() || busy) return;
+    if (!selected?.identity || !ready || !note.trim() || busy) return;
     const body = {
       tableId: selected.tableId,
       registrationVersion: selected.version,
       assetId: selected.identity.assetId,
-      fieldId: Number(fieldId) || null,
-      standardVersionId: Number(version) || null,
+      fieldId: column?.fieldId ?? null,
+      standardVersionId: edition?.id ?? null,
       sourceRole: role,
       joinCondition: join,
       processingNote: note,
@@ -252,11 +302,12 @@ function ReferenceForm({ field, revision, saved }: { field: number; revision: st
           {t("references.search")}
           <Input
             className="inp"
+            aria-label={t("references.search")}
             value={q}
             onChange={(e) => {
               setQ(e.target.value);
               setPage(1);
-              select(null);
+              choose(null);
             }}
           />
         </label>
@@ -280,7 +331,7 @@ function ReferenceForm({ field, revision, saved }: { field: number; revision: st
                 .filter(Boolean)
                 .join(" / "),
             }))}
-            onValueChange={(v) => select(choices?.items.find((r) => String(r.tableId) === v) ?? null)}
+            onValueChange={(v) => choose(choices?.items.find((r) => String(r.tableId) === v) ?? null)}
           />
         </label>
         <Pages
@@ -288,24 +339,11 @@ function ReferenceForm({ field, revision, saved }: { field: number; revision: st
           more={page * 20 < (choices?.total ?? 0)}
           change={(p) => {
             setPage(p);
-            select(null);
+            choose(null);
           }}
         />
-        <label>
-          {t("references.field")}
-          <Select<string>
-            className="inp"
-            aria-label={t("references.field")}
-            value={fieldId || "all"}
-            items={[
-              { value: "all", label: t("references.wholeTable") },
-              ...(options?.fields ?? [])
-                .filter((f) => f.fieldId)
-                .map((f) => ({ value: String(f.fieldId), label: f.name + " #" + f.fieldId })),
-            ]}
-            onValueChange={(v) => setFieldId(v === "all" ? "" : v || "")}
-          />
-        </label>
+        {selected?.identity && <AuxiliaryFields key={selected.tableId} assetId={selected.identity.assetId}
+          value={column} change={setColumn} setReady={setFieldsReady} />}
         <label>
           {t("references.edition")}
           <Select<string>
@@ -314,7 +352,7 @@ function ReferenceForm({ field, revision, saved }: { field: number; revision: st
             value={version || "none"}
             items={[
               { value: "none", label: t("references.unspecified") },
-              ...(options?.versions ?? []).map((v) => ({
+              ...(versions ?? []).map((v) => ({
                 value: String(v.id),
                 label: [v.authority, v.standardCode, v.scheme, v.edition].join(" / "),
               })),
@@ -350,7 +388,7 @@ function ReferenceForm({ field, revision, saved }: { field: number; revision: st
         </label>
       </div>
       {error !== null && <p role="alert">{mappingErrorMessage(error, t) || t("references.requestError")}</p>}
-      <Button variant="primary" disabled={busy || !options || !selected || !note.trim()} onClick={save}>
+      <Button variant="primary" disabled={busy || !ready || !selected || !note.trim()} onClick={save}>
         {t("references.save")}
       </Button>
     </FormSection>
@@ -362,7 +400,7 @@ export function MappingReferences({
   canWrite,
   close,
 }: {
-  field: number;
+  field: CatalogId;
   canWrite: boolean;
   close: () => void;
 }) {

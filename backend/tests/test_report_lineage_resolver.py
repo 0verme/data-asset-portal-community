@@ -27,10 +27,9 @@ class ReportLineageResolverTests(unittest.TestCase):
             20: {"assetId": 20, "tableName": "events", "schemaName": "archive", "qualifiedName": "archive.events"},
             30: {"assetId": 30, "tableName": "events", "schemaName": "warehouse", "qualifiedName": "warehouse.events"},
         }
-        self.service._asset_lookup = MagicMock(side_effect=lambda ids=None: (
-            {asset_id: assets[asset_id] for asset_id in (ids or ()) if asset_id in assets},
-            {},
-        ))
+        self.service._asset_lookup = MagicMock(side_effect=lambda ids: {
+            asset_id: assets[asset_id] for asset_id in ids if asset_id in assets
+        })
 
     def _report_item(self):
         return {
@@ -48,6 +47,19 @@ class ReportLineageResolverTests(unittest.TestCase):
                 {"indicatorId": "METRIC_DELETED", "indicatorName": "Deleted"},
             ],
         }
+
+    def test_invalid_indicator_source_never_degrades_to_a_table_or_a_different_owner(self):
+        for field_id, owner in ((-1, 30), (300.5, 30), ("3_00", 30), (300, "bad"), (300, 30.5)):
+            with self.subTest(field_id=field_id, owner=owner):
+                self.service._indicator_source_rows.return_value = {"METRIC_MULTI": [
+                    {"assetId": 30, "fieldId": field_id, "legacyFieldName": "snapshot"},
+                ]}
+                self.service._field_lookup.return_value[300]["asset_id"] = owner
+                item = {"relatedTables": [], "relatedIndicators": [{"indicatorId": "METRIC_MULTI"}]}
+                self.service._resolve_item_relations([item])
+                metric = item["relatedIndicators"][0]
+                self.assertEqual("unknown", metric["sourceRelationsStatus"])
+                self.assertEqual("snapshot", metric["sources"][0]["fieldName"])
 
     def test_list_and_detail_resolution_counts_stable_ids_and_metric_sources(self):
         report = self._report_item()

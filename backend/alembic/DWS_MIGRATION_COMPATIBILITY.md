@@ -185,7 +185,19 @@ JDBC 适配器检查 `p_asset_field(asset_id, is_deleted)` 的有序键、非唯
 
 离线检查和模拟 JDBC 测试覆盖安装、重试和冲突。在目标 DWS 验收时，另行核对同一待办并发提交只成功一次、写审计失败时事务回滚，以及资产删除后的分页和导出过滤。回退应用保留新增表。参见[部署步骤](../../DEPLOYMENT.md#5-database-migration)。
 
-## `0028_health_reports`
+## `0028_indicator_source_field`
+
+JDBC 适配器核对 `p_indicator_source(source_asset_id, source_field_id)`，复用 0026 的普通非唯一 B-tree 前缀和同名冲突规则。早期增量在缺表时仅安装当时的来源顺序索引，新增查找索引由 0028 独立核验、创建或采纳。保留原有分布键和按指标排序的索引。回退应用保留新增索引。离线与模拟 JDBC 已覆盖，真实 DWS **NOT RUN**。实例验证见[核验清单](REAL_DWS_VALIDATION.md#0028_indicator_source_field-preflight)。
+
+## `0029_push_audit_capacity`
+
+此版本仅 MySQL 变更物理容量。DWS 适配器逐一核对 `p_push_change_log.before_json`、`after_json` 与 `p_operation_log.request_params` 均为可空 `TEXT`。满足即采纳，不执行变更列的 DDL。缺列、类型或可空性不同会阻断迁移。完成全库核验后再推进到目标版本，应用回退保留原列和记录。
+
+## `0030_catalog_write_capacity`
+
+DWS 基线已经使用 `TEXT`。`p_report_asset.related_tables_json`、`related_indicators_json` 要求非空且默认值为空数组。`p_indicator_item.caliber_sql` 与 `p_indicator_change_log.before_json`、`after_json` 要求可空且无默认值。五列均匹配才采纳，缺表、缺列或定义不符时报告冲突。适配器不执行扩容 DDL。按[真库预检](REAL_DWS_VALIDATION.md#0030_catalog_write_capacity-preflight)核对实际环境。
+
+## `0031_health_reports`
 
 资产绑定和体检报告分别按 `binding_id` 和 `report_id` 做 HASH 分布。发现明细同时关联这两类对象，跟踪表同时约束问题键与待办，回执按请求去重并关联报告。这三张表使用复制分布。明细保留与报告一致的检查时间，按 `(finding_key, checked_at, report_id)` 建索引以查询最近一次发现。六条新增关系由应用维护，见[逻辑关系检查](../../docs/dws/app-dws-healthcheck.sql)。JDBC 增量检查列、主键、唯一约束和索引。缺失表或普通索引可重试补齐，冲突则阻止版本推进。
 

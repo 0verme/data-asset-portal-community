@@ -196,7 +196,7 @@ CREATE TABLE IF NOT EXISTS p_indicator_item (
   source_asset_id BIGINT, result_field_id BIGINT,
   aggregation_code VARCHAR(32), semantic_state VARCHAR(32) NOT NULL DEFAULT 'candidate',
   dimension_code VARCHAR(16) NOT NULL, caliber_desc VARCHAR(1000),
-  caliber_formula TEXT, caliber_sql TEXT,
+  caliber_formula TEXT, caliber_sql LONGTEXT,
   path_desc VARCHAR(1000), status_code VARCHAR(32) NOT NULL,
   registrar_name VARCHAR(64) NOT NULL, registered_date VARCHAR(10) NOT NULL,
   is_deleted CHAR(1) NOT NULL DEFAULT 'N', created_by VARCHAR(64) NOT NULL DEFAULT 'system',
@@ -215,6 +215,8 @@ CREATE TABLE IF NOT EXISTS p_indicator_source (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 CREATE INDEX idx_p_indicator_source_lookup
   ON p_indicator_source (indicator_pk, is_deleted, source_order);
+CREATE INDEX idx_p_indicator_source_field
+  ON p_indicator_source (source_asset_id, source_field_id);
 CREATE TABLE IF NOT EXISTS p_indicator_path_config (
   id BIGINT PRIMARY KEY, parent_id BIGINT, path_code VARCHAR(64) NOT NULL UNIQUE,
   path_name VARCHAR(256) NOT NULL, dimension_code VARCHAR(16) NOT NULL,
@@ -228,7 +230,7 @@ CREATE TABLE IF NOT EXISTS p_operation_log (
   user_id VARCHAR(64), user_name VARCHAR(128), dept_name VARCHAR(128),
   module_name VARCHAR(64) NOT NULL, operation_type VARCHAR(32) NOT NULL,
   operation_object VARCHAR(512), operation_desc VARCHAR(1024),
-  request_method VARCHAR(16), request_url VARCHAR(512), request_params TEXT,
+  request_method VARCHAR(16), request_url VARCHAR(512), request_params LONGTEXT,
   result_status VARCHAR(16) NOT NULL DEFAULT 'success', error_message TEXT,
   ip_address VARCHAR(64), user_agent VARCHAR(512), cost_time_ms INTEGER NOT NULL DEFAULT 0,
   remark VARCHAR(512), created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -284,7 +286,7 @@ CREATE TABLE IF NOT EXISTS p_root_change_log (
 CREATE TABLE IF NOT EXISTS p_indicator_change_log (
   change_id BIGINT PRIMARY KEY, indicator_pk BIGINT, indicator_id VARCHAR(64) NOT NULL,
   change_type VARCHAR(64) NOT NULL, change_summary VARCHAR(512),
-  before_json TEXT, after_json TEXT,
+  before_json LONGTEXT, after_json LONGTEXT,
   operator_name VARCHAR(64) NOT NULL DEFAULT 'system',
   change_time TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
@@ -429,8 +431,8 @@ CREATE TABLE IF NOT EXISTS p_push_change_log (
     object_code VARCHAR(128) NOT NULL,
     change_type VARCHAR(64) NOT NULL,
     change_summary VARCHAR(1000),
-    before_json TEXT,
-    after_json TEXT,
+    before_json LONGTEXT,
+    after_json LONGTEXT,
     operator_name VARCHAR(64) NOT NULL DEFAULT 'system',
     change_time TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     trace_id VARCHAR(128)
@@ -464,8 +466,8 @@ CREATE TABLE IF NOT EXISTS p_report_asset (
     owner_dept_name VARCHAR(128) NOT NULL,
     owner_name VARCHAR(64) NOT NULL,
     maintainer_name VARCHAR(64),
-    related_tables_json TEXT NOT NULL,
-    related_indicators_json TEXT NOT NULL,
+    related_tables_json LONGTEXT NOT NULL,
+    related_indicators_json LONGTEXT NOT NULL,
     remark_desc TEXT,
     is_deleted CHAR(1) NOT NULL DEFAULT 'N',
     created_by VARCHAR(64) NOT NULL DEFAULT 'system',

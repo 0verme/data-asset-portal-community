@@ -58,7 +58,6 @@ export function AssetView({
     totalTables,
     detailAsset,
     detailFields,
-    detailDDL,
     detailLoading,
     detailError,
     loadDetailData,
@@ -206,10 +205,8 @@ export function AssetView({
         />
       );
     }
-    if (!detailAsset) {
-      return <AdapterEmptyState title={t("tableNotFound")} />;
-    }
-    const targetField = route.fieldId != null && detailAsset.assetId === route.assetId
+    const targetField = detailAsset && route.fieldId != null && route.assetId != null
+      && detailAsset.assetId === route.assetId
       ? detailFields.find((field) => field.fieldId === route.fieldId && field.assetId === route.assetId)
       : undefined;
     if (route.fieldId != null && !targetField) {
@@ -222,13 +219,14 @@ export function AssetView({
         />
       );
     }
+    if (!detailAsset) {
+      return <AdapterEmptyState title={t("tableNotFound")} />;
+    }
     return (
       <DetailPage
         asset={detailAsset}
         fields={detailFields}
         targetField={targetField}
-        ddl={detailDDL.ddl}
-        ddlDialectLabel={detailDDL.ddlDialectLabel}
         tab={detailTab}
         onTabChange={setDetailTab}
         onBack={assetGoList}
@@ -239,7 +237,7 @@ export function AssetView({
   }
 
   if (route.page === "edit") {
-    if (detailLoading && !editingAsset) {
+    if (detailLoading) {
       return (
         <AdapterLoadingState
           title={t("editorLoadingTitle")}
@@ -248,7 +246,7 @@ export function AssetView({
         />
       );
     }
-    if (detailError && !editingAsset) {
+    if (detailError) {
       return (
         <AdapterErrorState
           title={t("editorErrorTitle")}

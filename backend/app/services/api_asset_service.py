@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import re
 
-from sqlalchemy import and_, delete, func, insert, or_, select, update
+from sqlalchemy import and_, delete, false, func, insert, or_, select, update
 
 from ..application import AuditActorMixin, actor_aware
 from .readiness import incomplete
@@ -20,6 +20,9 @@ from ..db.tables import (
 )
 from ..utils.like_utils import LIKE_ESCAPE_CHAR, escape_like_keyword
 from ..utils.pagination import resolve_paging
+from .api_asset_page import (
+    asset_page_statement, browser_system_id, facet_statement, system_columns, system_page_statement,
+)
 from .operation_log_service import (
     OPERATION_TYPE_CREATE,
     OPERATION_TYPE_DELETE,
@@ -204,7 +207,7 @@ class ApiAssetService(AuditActorMixin):
         return normalized
 
     @staticmethod
-    def _asset_columns():
+    def _asset_columns(*, summary=False):
         return (
             api_asset.c.api_pk,
             api_asset.c.api_code,
@@ -219,8 +222,7 @@ class ApiAssetService(AuditActorMixin):
             api_asset.c.owner_dept_name,
             api_asset.c.owner_name,
             api_asset.c.maintainer_name,
-            api_asset.c.description_text,
-            api_asset.c.remark_desc,
+            *((api_asset.c.description_text, api_asset.c.remark_desc) if not summary else ()),
             api_asset.c.updated_by,
             api_asset.c.updated_at,
         )
@@ -235,7 +237,7 @@ class ApiAssetService(AuditActorMixin):
             ),
         )
 
-    def _item(self, row, params=None, fields=None, relations=None):
+    def _item(self, row, params=None, fields=None, relations=None, *, portal=False):
         code = row["api_code"]
         params = params if params is not None else self._rows(
             select(
@@ -269,6 +271,8 @@ class ApiAssetService(AuditActorMixin):
             .order_by(api_relation.c.sort_no, api_relation.c.relation_pk)
         )
         system_id = row.get("system_id")
+        if portal:
+            system_id = browser_system_id(system_id)
         system = None if system_id is None else {
             "id": system_id,
             "code": row.get("system_code") or "",
@@ -385,6 +389,14 @@ class ApiAssetService(AuditActorMixin):
         ]
 
     @staticmethod
+    def _system_id(value):
+        text = str(value).strip()
+        if not re.fullmatch(r"[+-]?[0-9]{1,19}", text):
+            return None
+        key = int(text)
+        return key if -(2**63) <= key < 2**63 else None
+
+    @staticmethod
     def _asset_list_filters(keyword=None, status=None, method=None, downstream_system_id=None, readiness=None):
         if status and status not in BINARY_STATUS_VALUES:
             raise ApiAssetValidationError(
@@ -398,8 +410,11 @@ class ApiAssetService(AuditActorMixin):
             clauses.append(api_asset.c.status_code == status)
         if method:
             clauses.append(api_asset.c.method_code == method)
-        if downstream_system_id:
-            clauses.append(api_asset.c.system_id == downstream_system_id)
+        if downstream_system_id is not None and downstream_system_id != "":
+            # PostgreSQL will not compare bigint to a bound string. An invalid
+            # filter must not turn into a match for unassigned or all assets.
+            key = ApiAssetService._system_id(downstream_system_id)
+            clauses.append(api_asset.c.system_id == key if key is not None else false())
         if keyword:
             escaped = escape_like_keyword(str(keyword).strip().lower())
             pattern = f"%{escaped}%"
@@ -425,25 +440,26 @@ class ApiAssetService(AuditActorMixin):
             )
         return clauses
 
-    def _asset_facets(self):
-        clauses = [api_asset.c.is_deleted == "N"]
+    def _asset_facets(self, filters, *, include_systems):
         facets = {"status": {}, "method": {}, "downstreamSystemId": {}}
-        for key, column in (("status", api_asset.c.status_code), ("method", api_asset.c.method_code)):
-            rows = self._rows(
-                select(column.label("value"), func.count().label("count"))
-                .where(*clauses)
-                .group_by(column)
+        rows = self._rows(facet_statement(self._db.provider(), filters))
+        for row in rows:
+            for key in ("status", "method"):
+                value = row[f"{key}_code"]
+                if value is not None:
+                    bucket = facets[key]
+                    bucket[value] = bucket.get(value, 0) + int(row["count"])
+        if include_systems:
+            key = api_asset.c.system_id
+            counts = self._rows(
+                select(key, func.count().label("count"))
+                .where(api_asset.c.is_deleted == "N", key.is_not(None))
+                .group_by(key)
             )
-            facets[key] = {str(row["value"]): int(row["count"] or 0) for row in rows}
-        rows = self._rows(
-            select(api_asset.c.system_id.label("value"), func.count().label("count"))
-            .where(*clauses, api_asset.c.system_id.is_not(None))
-            .group_by(api_asset.c.system_id)
-        )
-        facets["downstreamSystemId"] = {
-            str(row["value"]): int(row["count"] or 0) for row in rows
-        }
-        return facets
+            facets["downstreamSystemId"] = {str(r["system_id"]): int(r["count"]) for r in counts}
+        total = sum(facets["status"].values())
+        matched = sum(int(row["matched"]) for row in rows) if filters else total
+        return facets, total, matched
 
     def get_assets(self, keyword=None, status=None, method=None, downstream_system_id=None, readiness=None):
         clauses = self._asset_list_filters(keyword, status, method, downstream_system_id, readiness=readiness)
@@ -464,44 +480,63 @@ class ApiAssetService(AuditActorMixin):
 
     def get_assets_page(
         self, keyword=None, status=None, method=None, downstream_system_id=None,
-        page=None, page_size=None,
-        readiness=None,
+        page=None, page_size=None, readiness=None, *, view=None, include_system_facets=True,
     ):
         page, page_size = resolve_paging(page, page_size)
         clauses = self._asset_list_filters(keyword, status, method, downstream_system_id, readiness=readiness)
+        navigation = view == "navigation"
+        summary = view == "summary"
+        # A keyword needs the joined system labels. Readiness checks relations.
+        # Keep both out of the unfiltered navigation query.
+        window_count = bool(keyword or readiness)
+        filters = () if navigation or window_count else clauses[1:]
         with database_transaction():
-            count_rows = self._rows(
-                select(func.count().label("total"))
-                .select_from(self._asset_from())
-                .where(*clauses)
+            facets, global_total, total = self._asset_facets(
+                filters, include_systems=include_system_facets and not navigation,
             )
-            total = int(count_rows[0]["total"] or 0) if count_rows else 0
-            last_page = max(1, (total + page_size - 1) // page_size)
-            page = min(page, last_page)
-            statement = (
-                select(
-                    *self._asset_columns(),
-                    system_table.c.system_code,
-                    system_table.c.system_name,
-                    system_table.c.system_abbr,
-                    system_table.c.system_type,
+            items = []
+            if not navigation:
+                page = min(page, max(1, (total + page_size - 1) // page_size))
+                columns = (
+                    *self._asset_columns(summary=summary),
+                    system_table.c.system_code, system_table.c.system_name,
+                    system_table.c.system_abbr, system_table.c.system_type,
                 )
-                .select_from(self._asset_from())
-                .where(*clauses)
-                .order_by(api_asset.c.api_code)
-                .limit(page_size)
-                .offset((page - 1) * page_size)
-            )
-            items = self._items(self._rows(statement))
-            facets = self._asset_facets()
+                rows = self._rows(asset_page_statement(
+                    columns, self._asset_from(), clauses, page=page, size=page_size,
+                    window=window_count, keyword=keyword,
+                ))
+                if window_count:
+                    total = int(rows[0]["matched_total"]) if rows else 0
+                    page = min(page, max(1, (total + page_size - 1) // page_size))
+                if summary:
+                    items = [self._item(row, params=[], fields=[], relations=[], portal=True) for row in rows]
+                else:
+                    items = self._items(rows)
         return {
-            "items": items,
-            "total": total,
-            "page": page,
-            "pageSize": page_size,
-            "facets": facets,
-            "stats": {"total": sum(facets["status"].values())},
+            "items": items, "total": total, "page": page, "pageSize": page_size,
+            "facets": facets, "stats": {"total": global_total},
         }
+
+    def get_downstream_systems_page(
+        self, *, page=None, page_size=None, keyword=None, used_only=False, selected_id=None, profile=None,
+    ):
+        page, page_size = resolve_paging(page, page_size)
+        rows = self._rows(system_page_statement(
+            keyword=keyword, profile=profile, used_only=used_only, selected_id=self._system_id(selected_id),
+            page=page, page_size=page_size,
+        ))
+        items, selected, total = [], None, 0
+        for row in rows:
+            row["id"] = browser_system_id(row["id"])
+            count = row.pop("matched_total")
+            if row.pop("is_selected"):
+                selected = row
+            else:
+                total = int(count)
+                if row["id"] is not None:
+                    items.append(row)
+        return {"items": items, "selected": selected, "total": total, "page": page, "pageSize": page_size}
 
     def get_downstream_systems(self, keyword=None):
         clauses = [system_table.c.is_deleted == "N"]
@@ -520,20 +555,13 @@ class ApiAssetService(AuditActorMixin):
                 )
             )
         statement = (
-            select(
-                system_table.c.system_id.label("id"),
-                system_table.c.system_code.label("code"),
-                system_table.c.system_name.label("name"),
-                system_table.c.system_abbr.label("short_name"),
-                system_table.c.system_type.label("type"),
-                system_table.c.status_code.label("status"),
-            )
+            select(*system_columns())
             .where(*clauses)
             .order_by(system_table.c.system_name)
         )
         return self._rows(statement)
 
-    def get_asset(self, code):
+    def get_asset(self, code, *, view=None):
         statement = (
             select(
                 *self._asset_columns(),
@@ -553,7 +581,9 @@ class ApiAssetService(AuditActorMixin):
         rows = self._rows(statement)
         if not rows:
             raise ApiAssetNotFoundError("API asset not found")
-        return self._item(rows[0])
+        if view == "reader":
+            return self._item(rows[0], params=[], fields=[], portal=True)
+        return self._item(rows[0], portal=view == "editor")
 
     def _insert_asset(self, item, api_pk):
         return insert(api_asset).values(

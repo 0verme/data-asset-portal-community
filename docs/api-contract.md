@@ -96,7 +96,7 @@ Accept: application/json
 - `401 Unauthorized`：未登录或登录失效
 - `403 Forbidden`：已登录但无权限
 - `404 Not Found`：资源不存在
-- `409 Conflict`：唯一键冲突
+- `409 Conflict`：唯一键冲突。词根、报表和指标的业务写入若被数据库明确判定为死锁并中止，返回 `CONCURRENT_WRITE_CONFLICT`。请刷新并核对内容后重试。普通锁等待超时、审计失败和提交失败不按重码处理。
 - `422 Unprocessable Entity`：业务校验失败
 - `500 Internal Server Error`：未预期的服务端异常
 - `503 Service Unavailable`：依赖的数据源或认证配置暂不可用。公网 Demo 部署停写期间，已到达停写门控的请求除 GET/HEAD 版本与能力探针外，返回 `error.code=DEMO_DEPLOYMENT_IN_PROGRESS` 和 `Cache-Control: no-store`。更外层的 CORS 预检与请求体长度限制继续按原契约响应。
@@ -234,6 +234,14 @@ Base Path: `/api/assets`
 - `GET /api/assets/references/tables`
 - `GET /api/assets/references/fields`
 
+血缘、手工登记和字段映射可独立读取单表目录。沿用资产读取权限、匿名目录策略和公开字段脱敏。先部署服务端，再升级前端。回退时先回退前端，完整详情和原字段接口保持兼容。
+
+- `GET /api/assets/{asset_id}/catalog` 默认返回 `assetId`、`name`、可见时的 `schema` 和血缘面板的 `fieldCount`。只统计未删除且字段名去掉首尾空白后非空的字段。摘要不接受分页或搜索。
+- `GET /api/assets/tables/{table_name}/catalog` 只供缺少 ID 的旧链接核对摘要。没有有效表时返回 404，同名表超过一张返回 409，不展示歧义对象的模式名。核对名称和模式后，按返回的 ID 读取字段。
+- 按 ID 读取时传 `view=manual`、`view=mapping` 或 `view=lineage`，返回表身份和 `items`、`page`、`pageSize`、精确的 `total`。页码从 1 开始，页大小沿用门户分页设置和上限。排序依次为字段顺序、字段名和字段 ID。只查该表的有效字段，不读取枚举正文、DDL 或风险项。
+- 每条字段含 `assetId`、`fieldId`、`name`、`cn`。登记结构还返回 `type`、`nullable`、`pk`、`part`，辅助映射仅用基础列。这两种视图保留历史空白字段名。血缘视图返回 `type` 和 `description`，排除空白字段名。
+- 可用 `keyword` 搜索显示文本。`%` 和 `_` 按字面匹配。映射检索字段名和中文名，登记结构还检索规范化类型。血缘检索字段名、规范化类型和面板显示的合并说明。总数按所有符合条件的字段计算，包括请求页越界的情况。
+
 可选工作负载只读快照（默认 exporter 不启用，无 HTTP mint）：
 
 - `GET /api/assets/snapshots/{catalogId}/{scopeId}/{snapshotId}`
@@ -283,6 +291,8 @@ Compatibility（按表名读取，保留给旧书签 / 旧客户端）：
 前端数据仓库首页默认不传 `layer`，展示全部层级；DWM 是推荐筛选项。首页侧边栏提供“全部层级”和各已配置层级入口，筛选状态通过 URL 的 `layer` 参数保留并可分享、刷新及前进后退恢复。mock 与 remote 模式遵循相同的筛选语义。
 
 ### 2.4 DDL 返回
+
+门户只在打开建表语句时请求 `GET /api/assets/{assetId}/ddl`。旧引用缺少 ID 时可按表名读取，同名歧义仍按统一规则报错。失败可单独重试。详情响应的 `fieldCount` 与完整的有效字段数组一致。字段说明缺失检查复用本次读取的原始中文名与说明，展示名称的回填不影响检查结果。
 
 资产列表/详情与字段响应会以 `assetId` / `fieldId` 暴露已有稳定身份；这些 ID 只用于程序引用，展示层仍使用资产中文名、表名和字段中文名。
 
@@ -784,7 +794,7 @@ python backend/scripts/imp_dws_comments.py `
 | GET /manual-code-tables/registrations/{tableId}/mapping-references | 按登记反查，可按 fieldId、standardVersionId 过滤，分页同上。含历史状态、原映射端点和绑定的版次。 |
 | GET /manual-code-tables/registrations/{tableId}/lineage-links | 另需 lineage:read。返回当前快照已核实的下游事实、程序、快照和图根 ID。 |
 
-陈旧的映射摘要、登记版本、重复引用或已使用的请求 ID 返回 409。错资产字段、错登记版次返回 422。源表和字段文字只供说明。候选确认与正式血缘的写入接口各自独立。
+辅助引用的 `tableId`、`assetId`、`fieldId` 和 `standardVersionId` 遵循[手工码表登记的编号规则](#手工码表登记)。`registrationVersion` 仍为正整数。陈旧的映射摘要、登记版本、重复引用或已使用的请求 ID 返回 409。错资产字段、错登记版次返回 422。源表和字段文字只供说明。候选确认与正式血缘的写入接口各自独立。
 
 ## 4. 指标维护模块 `indicators`
 
@@ -835,7 +845,14 @@ Base Path: `/api/indicators`
 - `dimension`：维度码，大小写不敏感。取值完全由数据决定 —— 系统不内置任何合法业务维度清单，任何符合存储格式的码（`^[A-Za-z][A-Za-z0-9_]{0,15}$`）都可直接筛选；格式非法的值不命中任何行（不会回退成「未标注」桶）
 - `status`：`enabled` / `disabled`
 
-`sourceAssetId` 与 `resultFieldId` 是稳定的机器引用；`resultTableName` / `resultFieldName` 保留为展示和兼容快照。两者同时存在时，服务会校验字段属于来源资产；只提交 `resultFieldId` 时会 deterministic 推导来源资产。历史指标无法唯一精确匹配时这些 ID 可以为 `null`，不会按名称猜测。`aggregation` 只接受 `SUM`、`COUNT`、`COUNT_DISTINCT`、`AVG`、`MIN`、`MAX`、`NONE` 或 `null`；`semanticState` 与 `status` 分离，取 `candidate`、`certified`、`deprecated`，而 `status` 继续只表示 `enabled` / `disabled`。
+`sourceAssetId` 与 `resultFieldId` 是稳定的机器引用；`resultTableName` / `resultFieldName` 保留为展示和兼容快照。两者同时存在时，服务会校验字段属于来源资产；只提交非空的 `resultFieldId` 时，服务会根据字段归属推导来源资产，编辑时也可以跨表替换。只提交新的 `sourceAssetId` 会改为表级引用，提交与原来相同的表编号则保留原字段。仅将 `resultFieldId` 设为 `null` 会保留表并清空字段。历史指标无法唯一精确匹配时这些 ID 可以为 `null`，不会按名称猜测。`aggregation` 只接受 `SUM`、`COUNT`、`COUNT_DISTINCT`、`AVG`、`MIN`、`MAX`、`NONE` 或 `null`；`semanticState` 与 `status` 分离，取 `candidate`、`certified`、`deprecated`，而 `status` 继续只表示 `enabled` / `disabled`。
+
+#### 指标保存与来源
+
+- 新建、编辑时，编码去除首尾空白后须以英文字母开头，只含英文字母、数字和下划线，最多 64 个字符。保存为大写。修改可沿用当前编码，改码成功后原编码可复用。已停用或软删除的记录仍占用编码。重码返回 HTTP 409 和 `INDICATOR_ALREADY_EXISTS`。
+- `sources` 按提交顺序保存。每项由 `assetId` 和可空的 `fieldId` 指定。只给字段时，根据该字段的实际归属补全表。表级引用和字段级引用分别保留，重复的同一对编号仅保留第一次。第一项同时回填旧的单来源字段和名称快照。不能把不存在、已删除或归属不符的表和字段当作有效来源保存。列表和详情仍可展示历史快照及不可解析的来源。旧数据中无法无损表示为整数的表或字段编号会令该对引用标为未知，两个编号均返回 `null`，不推断归属或降为表级来源。库内全角数字等无法与整型主键相等的文本也按此规则处理。指标和报表只有首项原始编号对与旧单来源一致时才沿用其快照。其他项只展示自身可核实的名称。重新提交前需要修正或移除该项。
+- 编辑时省略来源数组及两个单来源编号会沿用当前来源。提供空数组会清空来源。仅提交旧的单来源编号时按单来源处理。响应里的编号仍为 JSON 整数。表和字段编号是正整数，上限为 `9223372036854775807`。不能无损处理大整数的客户端应保留数字原文，写入时可传十进制字符串。布尔值、分数、超出安全整数范围的浮点数和越界编号返回 HTTP 422。
+- 按去重后的来源编号分批校验，不按来源个数逐项查库。更改内容、修改状态和删除均在同一事务内锁定当前指标，再读取旧值。发生并发唯一键冲突时整笔回滚。确认编码已被占用时按重码处理，其他写入键冲突返回 HTTP 409 和 `CONCURRENT_WRITE_CONFLICT`，请刷新后重试。未成功的请求不留下部分来源、变更历史或成功操作日志。
 
 ### 4.4 维度目录
 
@@ -945,8 +962,10 @@ Base Path: `/api/reports`
 - `name`、`type`、`status`、`ownerDept`、`ownerName` 必填
 - `effectiveDate`、`expireDate` 如传入必须为 `yyyy-mm-dd`
 - `expireDate` 不得早于 `effectiveDate`
-- `relatedTables`、`relatedIndicators` 必须为数组，且引用对象必须在现有资产表 / 指标台账中存在
-- `relatedTables[]` 优先使用 canonical `assetId`；仅传 `tableName` 时，0 个匹配或多个同名匹配都会返回确定失败，不会 first match
+- 新增时必须提供 `relatedTables` 和 `relatedIndicators` 数组。编辑时省略某一项会沿用原引用，传空数组会清空。新选的表和指标必须存在且未删除。已保存在这份报表中的失效引用可继续保留，返回 `availability: "unknown"`。
+- 关联表优先按 `assetId` 验证。只有未提供编号或编号为空时才按 `tableName` 精确匹配。跨 schema 同名时返回 422，需选择稳定编号。布尔值、含小数部分的数值和非整数字符串会返回 422。无效编号不会改按表名匹配。失效引用缺少有效表名时，返回的表名为空字符串。旧快照中无法解析的编号会显示为未知，编辑时须重新选择稳定编号或移除该引用。按引用分批验证和回显，保留原有顺序和完整集合。
+- 关联表和来源字段的编号仍以 JSON 整数返回。门户对超出 JavaScript 安全整数范围的编号保留十进制原文，编辑报表时用十进制字符串提交这类 `assetId`。其他客户端也需用无损方式读取和回传。门户也兼容不提供 JSON 原始数字的浏览器。其他入口只拿到已丢失精度的数字时，不会用它跳转到相邻表或字段。
+- 新增或改码时，已有编码（包括软删除报表）返回 409（`REPORT_ALREADY_EXISTS`）。保留自己的编码可正常编辑。更新、删除按当前有效编码定位。该编码已无有效报表时返回 404。改码后其他报表可使用原编码。并发争用内部编号时可能返回 409（`CONCURRENT_WRITE_CONFLICT`），请重新读取目标并核对内容后提交。
 - 写操作需要 `report:write`。
 
 ## 6. 词根管理模块 `roots`
@@ -993,6 +1012,8 @@ Base Path: `/api/roots`
 
 `GET /api/roots/_lookup?abbr=acct&abbr=amt` 只查询给定缩写。每次传 1 至 100 个 `abbr`，每个为 1 至 64 位小写字母或数字。先校验数量再去重，非法请求返回 422。响应的 `items` 按缩写排序，每个有效匹配只出现一次。未匹配和已删除的词根省略，全部未命中时返回空数组。沿用词根目录访问策略和字段投影。兼容入口 `GET /api/roots` 和 `GET /api/roots/_abbreviations` 仍返回完整匹配集合和完整有效缩写列表。
 
+新增或改缩写时，已使用的缩写返回 HTTP 409（`ROOT_ALREADY_EXISTS`）。唯一约束覆盖软删除的词根。编辑时可保留自己的缩写，修改或删除不存在的有效词根返回 404。并发争用内部编号或导入目标在加锁前被更名或删除时可能返回 409（`CONCURRENT_WRITE_CONFLICT`）。请刷新后核对目标再提交，避免直接重放导入。
+
 ### 6.4 批量导入
 
 `POST /api/roots/import`
@@ -1005,13 +1026,13 @@ Base Path: `/api/roots`
 }
 ```
 
-需要 `root:write` 权限。默认响应中的 `data` 包含 `inserted`、`updated` 及导入后的完整有效词根列表 `items`。门户传入 `?summary=true` 只请求新增和更新计数，跳过响应阶段的整表回读。写入校验和审计不变。
+需要 `root:write` 权限。默认响应中的 `data` 包含 `inserted`、`updated` 及导入后的完整有效词根列表 `items`。门户传入 `?summary=true` 只请求新增和更新计数，跳过响应阶段的整表回读。服务按本批缩写查找目标，按主键锁定已有记录，逐批绑定写入。同一个已有缩写可按输入顺序多次更新，每条保留独立的变更记录。批内重复创建同一新缩写返回 409。数据库排序规则判等而原文不同的历史缩写不会被导入覆盖，冲突提示也不会返回未提交的旧拼写。业务行、变更记录和成功审计在同一事务内提交，任一失败整批回滚。
 
 ```json
 { "message": "词根导入成功", "data": { "inserted": 1, "updated": 0 } }
 ```
 
-先部署后端再更新门户。旧客户端可继续使用原有接口。回退时先恢复旧前端，再撤回本次接口变更，无需改库。
+先部署后端再更新门户。旧客户端可继续使用原有接口。回退摘要接口时先恢复旧前端。批量写入优化可单独回退后端，无需改库，旧版本对并发冲突及复用已删除缩写可能返回 500。
 
 ## 7. 上游卸数模块 `upstreams`
 
@@ -1084,7 +1105,8 @@ Base Path: `/api/upstreams`
 **显式分页响应：** `items,total,page,pageSize,facets,options,stats`。所有筛选先在数据库执行，COUNT 与取页使用同一筛选规则；越界页返回空 `items` 并保留实际 `total`。分页搜索将 `%` / `_` 等当作字面字符，与页面原有包含匹配一致。
 
 - `facets.status/dbType/dept` 是未软删系统的**全局**计数，不随当前页或当前筛选缩小；字典有无两种情况下都与行的展示值保持一致。
-- `options.dbTypes/depts` 是全局完整候选；`stats.systemCount` 为全局系统数。
+- `options.dbTypes/depts` 是全局完整候选，`stats.systemCount` 为全局系统数。每次分页读取一批数据库类型与部门字典，筛选、行和分面共用该批数据。类型字典缺失时保留历史筛选别名。已配置但没有启用项的字典不补默认值。
+- 上下游清单都按部门和其他维度分别聚合。无筛选时复用全局总数，精确筛选在聚合时同步计数。关键词检索在匹配系统上使用窗口计数，越界且无行可取时单独核对总数。MySQL 8 分组保留大小写、重音和尾部空格有别的原始标签，展示时按原规则归并字典别名。筛选条件沿用列的排序规则，可能同时匹配多个展示值。
 - **兼容性：** 不传分页参数仍返回原 `{items}` 全量响应，保持原关键词通配符行为，不能把分页页内数据用于完整选项消费者。单系统详情仍按唯一标识直接查询。
 
 ### 7.5 状态变更
@@ -1144,6 +1166,7 @@ Base Path: `/api/push`
 ### 8.2 接口
 
 - `GET /api/push/systems`
+- `GET /api/push/system-id?systemId={systemId}`
 - `GET /api/push/systems/{systemId}`
 - `POST /api/push/systems`
 - `PUT /api/push/systems/{systemId}`
@@ -1167,10 +1190,29 @@ Base Path: `/api/push`
 **显式分页响应：** `items,total,page,pageSize,facets,options,stats`。`items` 中每个系统包含真实未软删作业数 `jobCount`，`jobs` 为空数组（不是零作业），页面必须使用 `jobCount`；不加载完整 jobs/fields。COUNT 与取页的筛选集合相同，越界保留 `total` 并返回空页。
 
 - `facets.status/protocol/dept/importanceLevel` 是全局未软删系统计数，不从当前页推导。
-- `options.systemIds/protocols/depts/freqTypes` 保持完整候选；系统标识仅查询窄列，频率来自未软删系统的未软删作业聚合。
+- 默认保持 `options.systemIds/protocols/depts/freqTypes` 完整。门户显式传 `includeSystemIds=false`，此时跳过编号目录查询并返回 `options.systemIds=[]`。协议、部门和频率仍为全局候选。频率按未软删系统的未软删作业聚合。
+- 系统先按上述顺序取页，再计算本页每个系统的有效作业数，外层沿用相同排序。
 - `stats.systemCount/jobCount` 为全局系统/作业数，不以可能陈旧的存储计数或当前页作业推算。
 - 不传分页参数仍返回原全量 `{items}`，包含原有嵌套 jobs/fields；单系统公共详情直接按唯一 code 查询并加载该系统的完整公共作业/字段，管理员详情及所有写权限不变。
 - 匿名列表不包含下游服务器地址、端口、账号、认证方式或内部路径，其他业务字段仍按公共目录投影。无需 Schema、Seed 或 Migration 变更。
+
+### 8.4 下游系统编号查重
+
+`GET /api/push/system-id?systemId=PUSH_42&excludeId=PUSH_17` 需要 `push:write`。必填的 `systemId` 使用与保存相同的字母、数字和下划线规则。修改时可传原编号 `excludeId`。只探测未软删系统，返回 `{"exists":true}` 或 `{"exists":false}`，不返回系统详情。
+
+新建或变更编号时，编辑器在保存前查重。检查失败时保留草稿，重新保存会重试。用户改动草稿或退出编辑会使尚未完成的检查失效。写接口仍独立执行权限、唯一性与归属校验。先发布后端再更新前端，回退按相反顺序。无需迁移。
+
+### 8.5 下游作业分页与按需详情
+
+直达详情或编辑时，侧栏使用 `GET /api/push/systems?view=navigation`。只返回全局 `facets.status/protocol/importanceLevel` 和 `stats.systemCount`，不读取系统列表、部门、作业或字段。此视图不接受列表筛选，进入已加载系统的详情可直接沿用列表中的全局分面。
+
+`GET /api/push/systems/{systemId}` 可显式选择下列视图。响应的 `data` 含系统信息、全系统未软删作业数 `jobCount` 和 `jobs`。不传 `view` 保留原完整响应。公共视图沿用访问者可见范围。显式视图和下述 `metadata` 写入精确校验系统编号的大小写。每次分页或单作业查询均一次读取系统、计数和相应数据，避免并发删除重建时混入其他系统的字段。
+
+- 作业列表使用 `view=jobs&page=1&pageSize=20`。分页参数按系统列表规则归一化。按创建时间倒序、作业编号升序，返回 `page,pageSize,total` 和本页作业摘要。可选 `keyword` 在可见的作业名称、来源和目标文件名中按字面包含匹配。筛选后精确总数为 `total`，越界仍返回总数。系统内搜索框初始沿用全局关键词，按回车或点击搜索只查询当前系统。清除后返回该系统全部有效作业的第一页。摘要的 `desc` 为空串、`fields` 为空数组，不能据此判断字段数。
+- 系统信息和作业新建页使用 `view=summary`，不加载作业，`jobs=[]`。作业查看与编辑使用 `view=job&jobId=JOB_42`，只返回这个系统下对应作业和它的所有字段，作业缺失或已删除返回 404。缺少必填作业编号或视图不受支持返回 422。
+- `GET /api/push/systems/{systemId}/admin-detail` 需要 `push:read`，支持 `summary` 和 `job` 两种视图，也保留无参数完整管理详情。管理员不用再并行读取公共详情。
+- 修改系统基本信息使用 `PUT /api/push/systems/{systemId}/metadata`，需要 `push:write`。沿用系统校验和审计，仅提交系统属性，禁止携带 `jobs`。返回系统信息，不回读作业和字段。不会覆盖其他人同时编辑的作业。旧系统 PUT 仍按原契约整批替换作业与字段。批量写入共用事务，任意一批失败整体回滚。
+- 先按[下游审计容量](../backend/schema/README.md#下游审计容量)完成升级与核验，再依次更新后端、前端。回退先还原前端，确认没有新客户端依赖上述视图和写接口后再还原后端，保留已扩宽的审计列。
 
 ## 9. 系统管理模块 `system`
 
@@ -1211,8 +1253,10 @@ Base Path: `/api/system`
 ### 9.2 用户接口
 
 - `GET /api/system/users`
+- `GET /api/system/users/page`（用户管理列表，支持 `keyword`、`page`、`pageSize`）
 - `POST /api/system/users`
 - `PUT /api/system/users/{username}`
+- `PATCH /api/system/users/{username}/role`
 - `PATCH /api/system/users/{username}/status`
 - `POST /api/system/users/{username}/reset-password`
 - `DELETE /api/system/users/{username}`
@@ -1222,6 +1266,17 @@ Base Path: `/api/system`
 ```json
 { "status": "disabled" }
 ```
+
+修改用户资料、角色或状态时按账号查询变更前记录，修改后按同一记录编号和新用户名回读，供响应与审计共用。重置密码只读取编号和用户名。账号必须与存储的用户名精确一致，即使数据库的默认排序规则忽略大小写。仅大小写或重音近似的账号按不存在处理。重名判断仍遵循数据库唯一约束，保留末位管理员保护。用户编号沿用现有 BIGINT 列和 SQLite 的 INTEGER 主键，无需改表。
+
+#### 账号角色候选
+
+用户列表不读取角色和权限。具备 `system:role:read` 的编辑者打开用户表单后，请求 `GET /api/system/roles/options?page=1&pageSize=20&keyword=ops&roleCode=maintainer`。仅有用户读写权限不能访问这个接口，表单保留内置角色和原账号的角色编码。提交仍由服务端检查用户写权限和可指派的角色。
+
+- `items` 仅含启用且可用规范编码指派的角色。编码去除首尾空白、转小写后须符合角色编码规则，且能按当前数据库的主键比较规则查回该角色。筛选在计数和分页之前完成。每项只返回 `roleCode`、`name` 和 `enabled`。按内置标记降序、角色编码升序排列。可选 `keyword` 在编码、名称中做不区分大小写的字面子串匹配，保留空格，`%` 和 `_` 无通配含义。
+- `total` 是筛选后的准确总数。`page`、`pageSize` 使用系统通用分页规则，越界返回空列表。
+- 可选 `roleCode` 用于回显已有选择。`selected` 独立于过滤、启用状态和当前页，未传或找不到时为 `null`。停用角色只可回显，不加入可选列表。回显优先匹配规范编码。旧库角色编码若含大写或首尾空白，仅在去空白、转小写后唯一匹配时回显，歧义返回 `null`。选项没有成员数、描述或权限集合。
+- 角色管理继续使用 `GET /api/system/roles/page` 和 `GET /api/system/permissions?assignableOnly=true`。完整的 `GET /api/system/roles`、`GET /api/system/users` 仍保留原响应和权限。先升级后端再切换门户，回退时先恢复旧门户。
 
 ### 9.3 参数字典接口
 
@@ -1376,13 +1431,19 @@ Base Path: `/api/auth`
 
 Base Path: `/api/api-assets`
 
-`ApiAsset` 字段：`code`、`name`、`method`、`path`、`version`、`domain`、`type`、`status`（`online` / `offline` / `deprecated`）、`ownerDept`、`ownerName`、`maintainerName`、`description`、`remark`、`params`、`responseFields`、`relations`。
+API 记录以 `code` 标识，包含 `name`、`method`、`path`、`version`、`type`、`status`（`enabled` / `disabled`）、业务系统 `systemId`、`ownerDept`、`ownerName`、`maintainerName`、`description`、`remark`、`params`、`responseFields`、`relations` 等字段。
 
-- `GET /api/api-assets`：支持 `keyword`、`status`、`method`、`domain` 筛选。
-- `GET /api/api-assets/{apiCode}`
+- `GET /api/api-assets` 返回完整集合。支持 `keyword`、`status`、`method`、`downstreamSystemId` 和前述有权限要求的 `readiness=incomplete`。系统筛选按业务系统主数据 ID 匹配，历史引用的系统即使已停用或软删除，仍可据其 ID 查到未删除的 API。
+- `GET /api/api-assets/page` 支持相同筛选和 `page`、`pageSize`，按 API 编码排序，越界返回最后一页，空结果返回第 1 页。默认包含本页完整明细。列表、卡片与分组用 `view=summary`，省略明细读取，描述、备注为空字符串，参数、返回字段与关联为空数组。仍按完整检索条件返回精确 `total`。指定 `includeSystemFacets=false` 可省去全部系统分组，`facets.downstreamSystemId` 返回空对象。
+- 直达详情或编辑页时，侧栏用 `GET /api/api-assets/page?view=navigation` 只读全局 `facets.status`、`facets.method` 和 `stats.total`，`total` 为全局数，`items` 与系统分组为空。导航不应用列表筛选，权限检查仍生效。
+- `GET /api/api-assets/systems` 和 `GET /api/api-assets/downstream-systems` 均读取业务系统主数据。无参或仅有 `keyword` 时保留完整 `items`。指定 `page`、`pageSize`、`selectedId` 或 `usedOnly=true` 时，按名称、ID 排序，返回 `items`、`total`、`page`、`pageSize` 和 `selected`。越界页为空，页码不变。按可见名称、简称进行不区分大小写的字面子串匹配，保留输入的空格。已选项独立于关键字和当前页，缺失或软删除时为 `null`。
+- 侧栏通过 `usedOnly=true` 分页查看有未删除 API 的系统，每项的 `count` 为全局关联数，已选项使用同一范围。编辑页按名称或简称检索、翻页，已停用系统可以回显，保存需选择已启用的系统。
+- `GET /api/api-assets/{apiCode}` 默认返回完整记录。只读详情用 `view=reader` 保留元数据和关联，将参数与返回字段置为空数组。编辑使用 `view=editor` 获取完整明细，导出沿用默认完整接口。不能将摘要或只读对象用于替换写入。
+- 分页系统候选、`summary`、`reader` 与 `editor` 视图中，业务系统 ID 超出 JavaScript 安全整数范围时使用十进制字符串，编辑应原样回传。默认完整接口的数值类型不变。
+- 各视图沿用原目录访问策略和字段投影。配套发布时先升级后端，再升级门户。回退时先恢复使用完整接口的门户，再恢复后端，无需更改数据库。
 - `POST /api/api-assets`
 - `PUT /api/api-assets/{apiCode}`
-- `PATCH /api/api-assets/{apiCode}/status`，请求体：`{ "status": "offline" }`
+- `PATCH /api/api-assets/{apiCode}/status`，请求体示例为 `{ "status": "disabled" }`
 - `DELETE /api/api-assets/{apiCode}`
 - `PUT /api/api-assets/{apiCode}/params`，请求体：`{ "items": [] }`
 - `PUT /api/api-assets/{apiCode}/response-fields`，请求体：`{ "items": [] }`
@@ -1460,14 +1521,18 @@ Base Path: `/api/lineage`
 | --- | --- |
 | GET 根路径、`/page`、`/assets` | 登记列表支持 q、governanceKind、bindingState、status 及分页。工作台 page 返回治理摘要及侧栏计数。assets 按关键字分页查找已接入且身份完整的物理资产。 |
 | GET `/export` | 导出当前治理筛选的全部登记为 CSV。keyword、style（治理分类或 LEGACY）和 status 与工作台 page 一致。旧 CSV 路径继续使用历史样式。 |
-| POST 根路径 | 显式提交整数 assetId、governanceKind、purpose、maintenanceSourceKind、maintainer、reason，可选 maintenanceRef 和 status。成功返回 201 及登记。 |
+| POST 根路径 | 显式提交 assetId、governanceKind、purpose、maintenanceSourceKind、maintainer、reason，可选 maintenanceRef 和 status。成功返回 201 及登记。 |
 | GET、PATCH `/{tableId}` | 读治理详情，或更新整组治理属性。状态取 enabled、disabled。绑定状态取 BOUND、UNAVAILABLE、UNBOUND。 |
 | POST `/{tableId}/bind`、`/{tableId}/unbind` | 认领时提交与登记相同的输入；解除绑定提交 reason。暂停使用或软删原资产会保留绑定，重新接入后按同一 assetId 恢复。 |
 | GET、POST `/{tableId}/standards` | 按 ID 读取及追加标准版次。输入为 authority、standardCode、scheme、edition、evidenceRef、reason，可选 effectiveFrom。POST 到 `/{tableId}/standards/{editionId}/retire` 退役该条版次。 |
 | GET `/{tableId}/history` | 以 page、pageSize 分页读取治理操作摘要。完整操作日志沿用已有审计权限。 |
 | GET `/api/assets/{assetId}/fields` | 通过既有目录端点按原 fieldId 读取字段。实际数仓行数据依赖另行授权的数据来源。 |
 
+登记、认领和辅助引用写入的资产等业务编号使用正整数。对于 `9007199254740992` 至 `9223372036854775807` 的编号，也可提交相同数值的十进制字符串，仅含 ASCII 数字且无前导零。较小的编号仍须提交 JSON 整数。响应沿用原有类型，消费端须在解析 JSON 时保留原始精度。URL 中的登记编号和辅助引用的映射字段编号保留历史零号等有符号 BIGINT 值。超出范围时返回 422。
+
 修改已有登记携带 `If-Match: "版本号"`，历史表头首次认领使用 `"0"`。写端点接受 `Idempotency-Key`，同一主体和目标的相同请求在审计记录留存期间返回首次成功结果。同键异载、版本过期或重复资产返回 409。身份无效返回 401，缺少权限返回 403，缺失或不可用于绑定的资产返回 404，输入无效返回 422。
+
+旧明细分页的 `total` 是当前筛选的总行数，`stats.total` 是整组行数。无筛选时只计数一次。修改表头编码前检查原组有无条目和目标组归属，停用条目仍占用编码。删除前也检查组内是否有条目。空表改名时，目标编码已有条目返回 422，仅有同编码表头返回 409。新增明细或修改明细与其他条目同编码时返回 409，其他唯一键竞争返回 `409 CONCURRENT_WRITE_CONFLICT`，请刷新后核对再提交。登记内部编码与历史组冲突时返回 `409 REGISTRATION_CONFLICT`。
 
 旧分页、详情、CSV 和明细 GET 保留原有授权及形状。原表头 POST 返回 422 并指向物理登记入口。已认领的码表通过版本化写入口维护。P2 共享条目和专属配置的写限制继续生效。[治理模型与回退](./manual-code-governance.md)
 

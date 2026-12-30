@@ -253,6 +253,40 @@ class JdbcBatchFastPathTests(unittest.TestCase):
         self.assertEqual(["executemany"], self.cursor.kinds)
         self.assertEqual([(1, "alpha"), (2, "beta")], self.cursor.calls[0][2])
 
+    def test_plain_insert_opt_in_keeps_jdbc_binding_and_rowcount(self):
+        rows = [{"id": 1, "name": "alpha"}, {"name": "字段'", "id": 2}]
+        with _gaussdb_path(self.connection):
+            affected = execute_many_core("primary", insert(_batch_table()), rows, plain_insert=True)
+        self.assertEqual(2, affected)
+        self.assertEqual(["executemany"], self.cursor.kinds)
+        _, sql, bindings = self.cursor.calls[0]
+        self.assertNotIn("字段'", sql)
+        self.assertEqual([(1, "alpha"), (2, "字段'")], bindings)
+
+    def test_bound_updates_keep_the_primary_key_in_the_predicate_and_input_order(self):
+        from backend.app.db.tables import root_item
+
+        rows = [{"root_id": 2**40, "root_cn_name": "值'1"}, {"root_cn_name": "值'2", "root_id": 2**40}]
+        with _gaussdb_path(self.connection):
+            changed = core.update_rows_core("primary", root_item, rows, timestamp=root_item.c.updated_at)
+        self.assertEqual(2, changed)
+        self.assertEqual(["executemany"], self.cursor.kinds)
+        _, sql, binds = self.cursor.calls[0]
+        self.assertNotIn("值", sql)
+        self.assertIn("CURRENT_TIMESTAMP", sql)
+        assignment, predicate = sql.split(" WHERE ")
+        self.assertNotIn("root_id", assignment)
+        self.assertIn("root_id = ?", predicate)
+        self.assertEqual([("值'1", 2**40), ("值'2", 2**40)], binds)
+        self.assertEqual(2**40, rows[0]["root_id"])
+
+    def test_batch_update_failure_does_not_retry_any_row(self):
+        self.cursor._batch_error = RuntimeError("update failed")
+        with _gaussdb_path(self.connection), self.assertRaisesRegex(RuntimeError, "update failed"):
+            core.update_rows_core("primary", _batch_table(), [{"id": 1, "name": "alpha"}])
+        self.assertEqual(["executemany"], self.cursor.kinds)
+        self.assertEqual((0, 1), (self.connection.committed, self.connection.rolled_back))
+
     def test_thousand_rows_use_single_executemany(self):
         table = _batch_table()
         rows = [{"id": index, "name": f"node-{index}"} for index in range(1000)]
@@ -455,6 +489,31 @@ class SqlAlchemyProviderBatchTests(unittest.TestCase):
             connection.commit()
         finally:
             connection.close()
+
+    def test_primary_key_batch_rejects_partial_or_expression_values_before_connecting(self):
+        from sqlalchemy import func
+
+        table = _batch_table()
+        with patch.object(core, "get_db_profile") as connect:
+            self.assertEqual(0, core.update_rows_core("primary", table, []))
+            for rows in (
+                [{"name": "missing key"}], [{"id": 1}], [{"id": None, "name": "invalid key"}],
+                [{"id": 1, "name": "ok"}, {"id": 2, "amount": 2}],
+                [{"id": 1, "name": func.random()}], [{"id": 1, "unknown": "field"}],
+            ):
+                with self.assertRaises(ValueError):
+                    core.update_rows_core("primary", table, rows)
+            connect.assert_not_called()
+
+    def test_native_primary_key_batch_only_changes_the_supplied_rows(self):
+        table = _batch_table()
+        profile = "sqlite_core_batch_update"
+        with patch("backend.app.db.core.get_db_profile", return_value=dict(self.config)):
+            execute_many_core(profile, insert(table), [{"id": n, "name": str(n)} for n in range(3)])
+            changed = core.update_rows_core(profile, table, [{"id": 1, "name": "新"}, {"id": 2, "name": None}])
+            self.assertEqual(2, changed)
+            _, values = core.fetch_all_core(profile, table.select().order_by(table.c.id))
+            self.assertEqual(["0", "新", None], [r[1] for r in values])
 
     def test_sqlite_engine_path_executes_batch_without_jdbc_fast_path(self):
         profile = "sqlite_core_batch_test"

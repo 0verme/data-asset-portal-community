@@ -534,3 +534,25 @@ test('indicator late page responses cannot overwrite a newer search result', asy
     fixture.releaseHeldPage();
   }
 });
+
+test('indicator references cannot turn rounded numbers into links to adjacent catalog rows', async ({ page }) => {
+  test.skip(!remote, 'Exercises the remote detail request.');
+  await setupRemoteFixture(page);
+  const data = { ...indicator(3), sources: [
+    { assetId: 7, fieldId: 11, tableName: 'orders', fieldName: 'price', availability: 'available' },
+    { assetId: 7, fieldId: 'wide', tableName: 'orders', fieldName: 'counted', availability: 'available' },
+    { assetId: 'wide', tableName: 'sales', availability: 'available' },
+  ] };
+  await page.route('**/api/indicators/PAG_IND_03', route => route.fulfill({
+    contentType: 'application/json',
+    body: JSON.stringify({ data }).replaceAll('"wide"', '9007199254740993'),
+  }));
+  await page.goto('/indicator-maintenance/PAG_IND_03');
+  const drawer = page.getByRole('dialog');
+  await expect(drawer.locator('a[href="/data-warehouse/orders?assetId=7&fieldId=11"]')).toHaveCount(1);
+  await expect(drawer).toContainText('counted');
+  await expect(drawer).toContainText('sales');
+  await expect(drawer.locator('a[href="/data-warehouse/orders?assetId=7&fieldId=9007199254740993"]')).toHaveCount(1);
+  await expect(drawer.locator('a[href="/data-warehouse/sales?assetId=9007199254740993"]')).toHaveCount(1);
+  await expect(drawer.locator('a[href*="9007199254740992"]')).toHaveCount(0);
+});

@@ -107,7 +107,7 @@ function filterReports(items: readonly MockReportItem[], params: ReportQueryPara
 
 export async function getReportList(params: ReportQueryParams = {}): Promise<MockReportItem[]> {
   if (API_MODE === 'remote') {
-    const payload = await requestRemote('/reports', { params });
+    const payload = await requestRemote('/reports', { params, exactCatalogIds: true });
     return normalizeCollection(payload);
   }
   return filterReports(readStore(), params);
@@ -190,7 +190,7 @@ export async function getReportPage(params: ReportQueryParams = {}): Promise<Rep
   const page = Math.max(1, Number.isSafeInteger(params.page) ? Number(params.page) : 1);
   const pageSize = Math.max(1, Number.isSafeInteger(params.pageSize) ? Number(params.pageSize) : 20);
   if (API_MODE === 'remote') {
-    const payload = await requestRemote('/reports', { params: { ...params, page, pageSize } });
+    const payload = await requestRemote('/reports', { params: { ...params, page, pageSize }, exactCatalogIds: true });
     return normalizeReportPage(payload);
   }
   const all = readStore();
@@ -219,7 +219,7 @@ export async function getReportPage(params: ReportQueryParams = {}): Promise<Rep
 
 export async function getReportDetail(reportCode: string): Promise<MockReportItem> {
   if (API_MODE === 'remote') {
-    const payload = await requestRemote(`/reports/${encodeURIComponent(reportCode)}`);
+    const payload = await requestRemote(`/reports/${encodeURIComponent(reportCode)}`, { exactCatalogIds: true });
     return normalizeDetail(payload);
   }
   const item = readStore().find((report) => report.code === reportCode);
@@ -229,7 +229,7 @@ export async function getReportDetail(reportCode: string): Promise<MockReportIte
 
 export async function createReport(payload: MockReportItem): Promise<MockReportItem> {
   if (API_MODE === 'remote') {
-    const response = await requestRemote('/reports', { method: 'POST', body: payload });
+    const response = await requestRemote('/reports', { method: 'POST', body: payload, exactCatalogIds: true });
     return normalizeDetail(response);
   }
   const items = readStore();
@@ -249,6 +249,7 @@ export async function updateReport(reportCode: string, payload: MockReportItem):
   if (API_MODE === 'remote') {
     const response = await requestRemote(`/reports/${encodeURIComponent(reportCode)}`, {
       method: 'PUT',
+      exactCatalogIds: true,
       body: payload,
     });
     return normalizeDetail(response);

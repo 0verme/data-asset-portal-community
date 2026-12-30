@@ -13,6 +13,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { type CatalogId, isWideId, positiveCatalogId } from '../utils/catalogId.ts';
 import { API_MODE } from "../config/apiMode.ts";
 import { DWM_TABLES, type MockDwmTable, type TableField } from '../data/tables.ts';
 import { DOMAIN_ORDER, LAYER_OPTIONS, type LayerOption } from '../config/assets.ts';
@@ -42,8 +43,8 @@ function buildLayerVariantName(name: string, layerCode: string): string {
 }
 
 export interface AssetTableField extends TableField {
-  fieldId?: number | null | undefined;
-  assetId?: number | null | undefined;
+  fieldId?: CatalogId | null | undefined;
+  assetId?: CatalogId | null | undefined;
 }
 
 /**
@@ -53,7 +54,7 @@ export interface AssetTableField extends TableField {
  * ``tableName`` is only a display / compatibility fallback for legacy URLs.
  */
 export interface AssetIdentity {
-  assetId?: number | null | undefined;
+  assetId?: CatalogId | null | undefined;
   tableName?: string | null | undefined;
 }
 
@@ -75,7 +76,7 @@ export function assetResourcePath(identity: AssetIdentity | string, suffix = '')
   const resolved = normalizeAssetIdentity(identity);
   const hasAssetId = resolved.assetId !== null && resolved.assetId !== undefined && String(resolved.assetId).trim() !== '';
   if (hasAssetId) {
-    const assetId = positiveInteger(resolved.assetId);
+    const assetId = positiveCatalogId(resolved.assetId);
     if (assetId === null) throw new Error(`资产身份无效：assetId=${String(resolved.assetId)}`);
     return `/assets/${assetId}${suffix}`;
   }
@@ -93,7 +94,7 @@ export interface AssetTableItem {
   grain: string;
   cycle: string;
   desc: string;
-  assetId?: number | null | undefined;
+  assetId?: CatalogId | null | undefined;
   tier?: string | undefined;
   schemaLayer?: string | undefined;
   dataLayer?: string | undefined;
@@ -196,19 +197,19 @@ function normalizeTable(table: unknown): AssetTableItem {
   if (!normalized || typeof normalized !== 'object') return normalized;
 
   const rawAssetId = normalized['assetId'] ?? normalized['asset_id'];
-  const assetId = typeof rawAssetId === 'number'
+  const assetId = typeof rawAssetId === 'number' || isWideId(rawAssetId)
     ? rawAssetId
     : (API_MODE === 'mock' ? MOCK_ASSET_IDS.get(normalized.name) : null);
 
   const fields = (Array.isArray(normalized.fields) ? normalized.fields : []).map((f: unknown) => {
     const field = f as Record<string, unknown>;
     const rawFieldId = field['fieldId'] ?? field['field_id'];
-    const fieldId = typeof rawFieldId === 'number'
+    const fieldId = typeof rawFieldId === 'number' || isWideId(rawFieldId)
       ? rawFieldId
       : (API_MODE === 'mock' ? MOCK_FIELD_IDS.get(`${normalized.name}:${String(field['name'] || '')}`) : null);
 
     const rawFieldAssetId = field['assetId'] ?? field['asset_id'];
-    const fieldAssetId = typeof rawFieldAssetId === 'number' ? rawFieldAssetId : (assetId || null);
+    const fieldAssetId = typeof rawFieldAssetId === 'number' || isWideId(rawFieldAssetId) ? rawFieldAssetId : (assetId || null);
 
     return {
       ...field,
@@ -364,7 +365,7 @@ function normalizeDetail(payload: unknown): Record<string, unknown> {
 
 export async function getAssetTables(params: AssetQueryParams = {}): Promise<AssetTableItem[]> {
   if (API_MODE === 'remote') {
-    const payload = await requestRemote('/assets/tables', { params });
+    const payload = await requestRemote('/assets/tables', { params, exactCatalogIds: true });
     return normalizeTableCollection(normalizeCollection(payload));
   }
 
@@ -376,7 +377,7 @@ export function getMockTableOwners(): string[] {
 }
 
 export interface TableOption {
-  assetId: number;
+  assetId: CatalogId;
   tableName: string;
   tableCn: string;
   domain: string;
@@ -385,9 +386,13 @@ export interface TableOption {
   qualifiedName: string;
 }
 
+function isCatalogId(id: unknown): id is CatalogId {
+  return id != null && positiveCatalogId(id) === id;
+}
+
 function tableOption(raw: unknown): TableOption {
   const row = raw as Partial<TableOption> | null;
-  if (!row || !isPositiveSafeInteger(row.assetId) ||
+  if (!row || !isCatalogId(row.assetId) ||
       typeof row.tableName !== 'string' || !row.tableName.trim()) throw new ReferencePageError();
   return {
     assetId: row.assetId, tableName: row.tableName, tableCn: referenceText(row.tableCn),
@@ -396,78 +401,164 @@ function tableOption(raw: unknown): TableOption {
   };
 }
 
-function mockTableOption(row: AssetTableItem): TableOption {
-  return tableOption({
-    assetId: row.assetId ?? MOCK_ASSET_IDS.get(row.name), tableName: row.name, tableCn: row.cn,
+function mockTableOption(row: AssetTableItem) {
+  const assetId = row.assetId ?? MOCK_ASSET_IDS.get(row.name);
+  if (!isPositiveSafeInteger(assetId)) throw new ReferencePageError();
+  const option = tableOption({
+    assetId, tableName: row.name, tableCn: row.cn,
     layer: getAssetLayerValue(row), domain: row.domain, schemaName: row.schema, qualifiedName: row['qualifiedName'],
   });
+  return { ...option, assetId };
 }
 
-function uniquePage<T>(page: ReferencePage<T>, key: (row: T) => number): ReferencePage<T> {
+function uniquePage<T>(page: ReferencePage<T>, key: (row: T) => CatalogId): ReferencePage<T> {
   if (new Set(page.items.map(key)).size !== page.items.length) throw new ReferencePageError();
   return page;
 }
 
 export async function getTableReferencePage(query: ReferenceQuery, signal?: AbortSignal): Promise<ReferencePage<TableOption>> {
-  if (API_MODE === 'remote') {
-    const data = await requestRemote('/assets/references/tables', {
-      params: { ...query }, signal, suppressTimeoutPayloadLogging: true,
-    });
-    return uniquePage(parseReferencePage(data, query, tableOption), row => row.assetId);
+  if (API_MODE === 'mock') {
+    const options = applyOverrides(MOCK_TABLES).map(mockTableOption);
+    options.sort((a, b) => a.tableName.localeCompare(b.tableName) || a.assetId - b.assetId);
+    return mockReferencePage(options, query);
   }
-  const options = applyOverrides(MOCK_TABLES).map(mockTableOption);
-  options.sort((a, b) => a.tableName.localeCompare(b.tableName) || a.assetId - b.assetId);
-  return mockReferencePage(options, query);
+  const data = await requestRemote('/assets/references/tables', {
+    params: { ...query }, signal, suppressTimeoutPayloadLogging: true, exactCatalogIds: true,
+  });
+  return uniquePage(parseReferencePage(data, query, tableOption), row => row.assetId);
 }
 
-export interface FieldOption {
-  assetId: number;
-  fieldId: number;
+export interface FieldOption<Id extends CatalogId = number> {
+  assetId: Id;
+  fieldId: Id;
   name: string;
   cn: string;
 }
 
-function fieldOption(raw: unknown): FieldOption {
-  const row = raw as Partial<FieldOption> | null;
-  if (!row || !isPositiveSafeInteger(row.assetId) || !isPositiveSafeInteger(row.fieldId) ||
+function fieldOption(raw: unknown): FieldOption<CatalogId> {
+  const row = raw as Partial<FieldOption<CatalogId>> | null;
+  if (!row || !isCatalogId(row.assetId) || !isCatalogId(row.fieldId) ||
       typeof row.name !== 'string' || !row.name.trim()) throw new ReferencePageError();
   return { assetId: row.assetId, fieldId: row.fieldId, name: row.name, cn: referenceText(row.cn) };
 }
 
 // Read only the requested Mock parents and return label projections, never field bodies.
-function mockFields(assetIds: Set<number>, fieldIds?: Set<number>): FieldOption[] {
+function mockFields(assetIds: Set<CatalogId>, fieldIds?: Set<CatalogId>): FieldOption<CatalogId>[] {
   return applyOverrides(MOCK_TABLES).flatMap(table => {
     const assetId = table.assetId ?? MOCK_ASSET_IDS.get(table.name);
-    if (!assetId || !assetIds.has(assetId)) return [];
+    if (!isPositiveSafeInteger(assetId) || !assetIds.has(assetId)) return [];
     return table.fields.flatMap(field => {
       const fieldId = field.fieldId ?? MOCK_FIELD_IDS.get(`${table.name}:${field.name}`);
-      if (!fieldId || (fieldIds && !fieldIds.has(fieldId))) return [];
+      if (!isPositiveSafeInteger(fieldId) || (fieldIds && !fieldIds.has(fieldId))) return [];
       return [fieldOption({ assetId, fieldId, name: field.name, cn: field.cn })];
     });
   });
 }
 
-export async function getFieldReferencePage(assetId: number, query: ReferenceQuery, signal?: AbortSignal) {
-  if (!isPositiveSafeInteger(assetId)) throw new ReferencePageError();
+export async function getFieldReferencePage(assetId: CatalogId, query: ReferenceQuery, signal?: AbortSignal) {
+  if (!isCatalogId(assetId)) throw new ReferencePageError();
   if (API_MODE === 'mock') return mockReferencePage(mockFields(new Set([assetId])), query);
   const data = await requestRemote('/assets/references/fields', {
-    params: { ...query, assetId }, signal, suppressTimeoutPayloadLogging: true,
+    params: { ...query, assetId }, signal, suppressTimeoutPayloadLogging: true, exactCatalogIds: true,
   });
   const page = parseReferencePage(data, query, fieldOption);
   if (page.items.some(field => field.assetId !== assetId)) throw new ReferencePageError();
   return uniquePage(page, row => row.fieldId);
 }
 
+interface CatalogIdentity {
+  assetId: CatalogId;
+  name: string;
+  schema: string;
+}
+
+export interface AssetCatalog extends CatalogIdentity {
+  fieldCount: number;
+}
+
+export interface CatalogColumn extends FieldOption<CatalogId> {
+  type?: string;
+  description?: string;
+  nullable?: boolean;
+  pk?: boolean;
+  part?: boolean;
+}
+
+function catalogIdentity(raw: unknown): CatalogIdentity {
+  const row = raw as Partial<CatalogIdentity> | null;
+  if (!row || !isCatalogId(row.assetId) || typeof row.name !== "string" || !row.name.trim()) {
+    throw new ReferencePageError();
+  }
+  return { assetId: row.assetId, name: row.name, schema: referenceText(row.schema) };
+}
+
+export function catalogComment(field: CatalogColumn) {
+  const title = field.cn !== field.name && field.cn;
+  return [title, field.description !== title && field.description].filter(Boolean).join(" · ");
+}
+
+export async function getAssetCatalog(identity: AssetIdentity | string, signal?: AbortSignal): Promise<AssetCatalog> {
+  if (API_MODE === "mock") {
+    const table = await getMockAssetDetail(identity);
+    const fields = table.fields.filter(f => f.assetId === table.assetId && f.name.trim());
+    return { ...catalogIdentity(table), fieldCount: fields.length };
+  }
+  const data = await requestRemote<AssetCatalog>(assetResourcePath(identity, "/catalog"), {
+    signal, suppressTimeoutPayloadLogging: true, exactCatalogIds: true,
+  });
+  const parent = catalogIdentity(data);
+  if (!Number.isSafeInteger(data.fieldCount) || data.fieldCount < 0) throw new ReferencePageError();
+  return { ...parent, fieldCount: data.fieldCount };
+}
+
+export async function getAssetFieldPage(
+  assetId: CatalogId, view: "lineage" | "manual" | "mapping", query: ReferenceQuery, signal?: AbortSignal,
+): Promise<CatalogIdentity & ReferencePage<CatalogColumn>> {
+  if (!isCatalogId(assetId)) throw new ReferencePageError();
+  const column = (value: unknown): CatalogColumn => {
+    const row = value as Partial<CatalogColumn> | null;
+    if (!row || row.assetId !== assetId || !isCatalogId(row.fieldId) || typeof row.name !== "string") {
+      throw new ReferencePageError();
+    }
+    // Registered historical fields can have a blank label. Their ID remains selectable.
+    const base = { assetId, fieldId: row.fieldId, name: row.name, cn: referenceText(row.cn) };
+    if (view === "mapping") return base;
+    if (typeof row.type !== "string") throw new ReferencePageError();
+    if (view === "lineage") {
+      if (!row.name.trim()) throw new ReferencePageError();
+      return { ...base, type: row.type, description: referenceText(row.description) };
+    }
+    const { pk, part, nullable } = row;
+    if (typeof pk !== "boolean" || typeof part !== "boolean" || typeof nullable !== "boolean") throw new ReferencePageError();
+    return { ...base, type: row.type, pk, part, nullable };
+  };
+  if (API_MODE === "mock") {
+    const table = await getMockAssetDetail({ assetId });
+    const keyword = query.keyword.trim().toLowerCase();
+    const matches = table.fields.filter(f => f.assetId === assetId && (view !== "lineage" || f.name.trim()))
+      .map(f => column({ ...f, nullable: !!f.nullable, pk: !!f.pk, part: !!f.part }))
+      .filter(f => [f.name, f.type ?? "", view === "lineage" ? catalogComment(f) : f.cn]
+        .some(text => text.toLowerCase().includes(keyword)));
+    return { ...catalogIdentity(table), ...mockReferencePage(matches, { ...query, keyword: "" }) };
+  }
+  const data = await requestRemote(assetResourcePath({ assetId }, "/catalog"), {
+    params: { ...query, view }, signal, suppressTimeoutPayloadLogging: true, exactCatalogIds: true,
+  });
+  const parent = catalogIdentity(data);
+  if (parent.assetId !== assetId) throw new ReferencePageError();
+  return { ...parent, ...uniquePage(parseReferencePage(data, query, column), row => row.fieldId) };
+}
+
 export const MAX_REFERENCE_IDS = 100;
 
 async function resolveSelection<T>(
-  kind: 'tables' | 'fields', ids: Set<number>, parse: (raw: unknown) => T, key: (row: T) => number,
+  kind: 'tables' | 'fields', ids: Set<CatalogId>, parse: (raw: unknown) => T, key: (row: T) => CatalogId,
   signal: AbortSignal,
 ): Promise<T[]> {
-  if (ids.size > MAX_REFERENCE_IDS || ![...ids].every(isPositiveSafeInteger)) throw new ReferencePageError();
+  if (ids.size > MAX_REFERENCE_IDS || ![...ids].every(isCatalogId)) throw new ReferencePageError();
   const params = new URLSearchParams();
   for (const id of ids) params.append('ids', String(id));
-  const data = await requestRemote(`/assets/references/${kind}?${params}`, { signal, suppressTimeoutPayloadLogging: true });
+  const data = await requestRemote(`/assets/references/${kind}?${params}`, { signal, suppressTimeoutPayloadLogging: true, exactCatalogIds: true });
   const query = { page: 1, pageSize: ids.size, keyword: '' };
   const page = uniquePage(parseReferencePage(data, query, parse), key);
   if (page.pageSize !== ids.size || page.total !== page.items.length ||
@@ -475,17 +566,17 @@ async function resolveSelection<T>(
   return page.items;
 }
 
-export async function getSelectedTables(ids: number[], signal: AbortSignal): Promise<TableOption[]> {
+export async function getSelectedTables(ids: CatalogId[], signal: AbortSignal): Promise<TableOption[]> {
   const selected = new Set(ids);
   if (!selected.size) return [];
   if (API_MODE === 'remote') return resolveSelection('tables', selected, tableOption, row => row.assetId, signal);
   return applyOverrides(MOCK_TABLES).filter(row => {
     const id = row.assetId ?? MOCK_ASSET_IDS.get(row.name);
-    return id !== undefined && selected.has(id);
+    return isPositiveSafeInteger(id) && selected.has(id);
   }).map(mockTableOption);
 }
 
-export async function getSelectedFields(ids: Pick<FieldOption, 'assetId' | 'fieldId'>[], signal: AbortSignal): Promise<FieldOption[]> {
+export async function getSelectedFields(ids: Pick<FieldOption<CatalogId>, 'assetId' | 'fieldId'>[], signal: AbortSignal): Promise<FieldOption<CatalogId>[]> {
   const selected = new Set(ids.map(row => row.fieldId));
   if (!selected.size) return [];
   const items = API_MODE === 'remote'
@@ -538,7 +629,7 @@ export async function getAssetTablePage(params: AssetQueryParams = {}): Promise<
   const pageSize = Math.max(1, Number(params.pageSize) || 20);
   if (API_MODE === 'remote') {
     const payload = await requestRemote<Record<string, unknown>>('/assets/tables', {
-      params: { ...params, page, pageSize, summary: true },
+      params: { ...params, page, pageSize, summary: true }, exactCatalogIds: true,
     });
     return normalizeAssetTablePage(payload, page, pageSize);
   }
@@ -587,7 +678,7 @@ export async function getAssetTablePage(params: AssetQueryParams = {}): Promise<
 
 export async function getAssetDetail(identity: AssetIdentity | string, signal?: AbortSignal): Promise<AssetTableItem> {
   if (API_MODE === 'remote') {
-    const payload = await requestRemote(assetResourcePath(identity), { signal });
+    const payload = await requestRemote(assetResourcePath(identity), { signal, exactCatalogIds: true });
     return normalizeTable(normalizeDetail(payload));
   }
 
@@ -603,9 +694,10 @@ export async function getAssetFields(identity: AssetIdentity | string): Promise<
   return getMockAssetFields(identity);
 }
 
-export async function getAssetDDL(identity: AssetIdentity | string): Promise<DDLNormalizedResult> {
+export async function getAssetDDL(identity: AssetIdentity | string, signal?: AbortSignal): Promise<DDLNormalizedResult> {
   if (API_MODE === 'remote') {
     const payload = await requestRemote(assetResourcePath(identity, '/ddl'), {
+      signal,
       timeout: LONG_REQUEST_TIMEOUT,
     });
     return normalizeDDLResponse(payload);
@@ -640,7 +732,7 @@ export async function saveAssetTable(table: unknown, identity: AssetIdentity | s
     if (hasAssetId || String(resolved.tableName || '').trim()) {
       const payload = await requestRemote(assetResourcePath(resolved), {
         method: 'PUT',
-        body: normalizedTable,
+        body: normalizedTable, exactCatalogIds: true,
         timeout: LONG_REQUEST_TIMEOUT,
       });
       return normalizeTable(normalizeDetail(payload));
@@ -648,7 +740,7 @@ export async function saveAssetTable(table: unknown, identity: AssetIdentity | s
 
     const payload = await requestRemote('/assets/tables', {
       method: 'POST',
-      body: normalizedTable,
+      body: normalizedTable, exactCatalogIds: true,
       timeout: LONG_REQUEST_TIMEOUT,
     });
     return normalizeTable(normalizeDetail(payload));

@@ -1,3 +1,4 @@
+import type { CatalogId } from "../utils/catalogId.ts";
 import { requestRemote } from "./http.ts";
 import type { Registration } from "./manualGovernance.ts";
 
@@ -10,7 +11,7 @@ export const states = {
   REVIEW: "映射需复核",
 };
 interface Mapping {
-  tablePk: number;
+  tablePk: CatalogId;
   sourceTable: string;
   sourceField: string;
   targetTable: string | null;
@@ -19,13 +20,13 @@ interface Mapping {
 }
 export interface Reference {
   id: string;
-  fieldPk: number;
+  fieldPk: CatalogId;
   mapping: Mapping;
   mappingAvailable: boolean;
-  assetId: number;
+  assetId: CatalogId;
   assetName: string | null;
   assetAvailable: boolean;
-  fieldId: number | null;
+  fieldId: CatalogId | null;
   fieldName: string | null;
   schema: string | null;
   sourceKey: string | null;
@@ -33,7 +34,7 @@ export interface Reference {
   status: keyof typeof states;
   joinCondition: string;
   processingNote: string;
-  standardVersionId: number | null;
+  standardVersionId: CatalogId | null;
   edition: string | null;
   editionStatus: string | null;
 }
@@ -46,12 +47,14 @@ export interface ForwardPage extends ReferencePage {
   mappingRevision: string;
 }
 const registrations = "/manual-code-tables/registrations";
-const forward = (field: number) => "/field-mappings/fields/" + field + "/references";
+const forward = (field: CatalogId) => "/field-mappings/fields/" + field + "/references";
 
-export const getReferences = (field: number, page: number) =>
-  requestRemote<ForwardPage>(forward(field), { params: { page } });
+export const getReferences = (field: CatalogId, page: number) =>
+  requestRemote<ForwardPage>(forward(field), { params: { page }, exactCatalogIds: true });
 export const reverseReferences = (table: string, page: number) =>
-  requestRemote<ReferencePage>(registrations + "/" + table + "/mapping-references", { params: { page } });
+  requestRemote<ReferencePage>(registrations + "/" + table + "/mapping-references", {
+    params: { page }, exactCatalogIds: true,
+  });
 export const lineageLinks = (table: string) =>
   requestRemote<{
     items: { rootId: string; snapshotId: string; program: string; target: string; factId: string }[];
@@ -59,9 +62,10 @@ export const lineageLinks = (table: string) =>
   }>(registrations + "/" + table + "/lineage-links");
 export const registrationChoices = (q: string, page: number) =>
   requestRemote<{ items: Registration[]; total: number }>(registrations, {
+    exactCatalogIds: true,
     params: { q, page, pageSize: 20, bindingState: "BOUND", status: "enabled" },
   });
-export const putReference = (field: number, id: string, body: object) =>
+export const putReference = (field: CatalogId, id: string, body: object) =>
   requestRemote(forward(field) + "/" + id, { method: "PUT", body });
-export const revokeReference = (field: number, id: string) =>
+export const revokeReference = (field: CatalogId, id: string) =>
   requestRemote(forward(field) + "/" + id, { method: "DELETE" });

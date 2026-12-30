@@ -284,6 +284,7 @@
     }
   },
   "readiness": {
+    "retry": "再次检查就绪度",
     "show": "查看未达标项（{{total}}）",
     "clear": "清除就绪度筛选",
     "active": "仅显示未达标项",
@@ -440,6 +441,14 @@
     "basicInfo": "基本信息",
     "user": {
       "pageCode": "SYS",
+      "searchRoles": "搜索角色名称或编码",
+      "roleSearchHint": "输入名称或编码",
+      "previousRoles": "上一页角色",
+      "nextRoles": "下一页角色",
+      "rolePage": "{{page}} / {{pages}} · 共 {{total}} 个",
+      "noRoles": "没有匹配的角色",
+      "roleLoadFailed": "角色加载失败",
+      "retiredRole": "{{name}}（已停用）",
       "passwordHint": "初始密码默认为用户名，可由管理员后续重置。",
       "usernameExample": "例如：admin",
       "nameExample": "例如：系统管理员",

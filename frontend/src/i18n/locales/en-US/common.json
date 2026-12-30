@@ -339,6 +339,7 @@
     }
   },
   "readiness": {
+    "retry": "Check readiness again",
     "show": "View incomplete items ({{total}})",
     "clear": "Clear readiness filter",
     "active": "Showing incomplete items only",
@@ -495,6 +496,14 @@
     "basicInfo": "Basic information",
     "user": {
       "pageCode": "SYS",
+      "searchRoles": "Search roles by name or code",
+      "roleSearchHint": "Enter a name or code",
+      "previousRoles": "Previous page of roles",
+      "nextRoles": "Next page of roles",
+      "rolePage": "{{page}} / {{pages}} · {{total}} total",
+      "noRoles": "No matching roles",
+      "roleLoadFailed": "Failed to load roles",
+      "retiredRole": "{{name}} (disabled)",
       "passwordHint": "The initial password is the username. An administrator can reset it later.",
       "usernameExample": "e.g. admin",
       "nameExample": "e.g. System administrator",
