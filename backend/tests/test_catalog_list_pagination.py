@@ -32,6 +32,7 @@ from backend.app.services.report_service import ReportDataSourceError, ReportNot
 from backend.app.services.root_service import RootService, RootValidationError
 from backend.tests.audit_scope_contract import AuditScopeContract
 from backend.tests.indicator_write_contract import IndicatorWriteContract
+from backend.tests.keyword_search_contract import KeywordSearchContract
 from backend.tests.manual_write_contract import ManualWriteContract
 from backend.tests.mapping_import_contract import MappingImportContract
 from backend.tests.mapping_read_contract import MappingReadContract
@@ -43,7 +44,7 @@ from backend.tests.test_system_list_pagination_integration import _configured, _
 
 class _CatalogPaginationContract(
     AuditScopeContract, MappingImportContract, MappingReadContract, RootWriteContract, ReportWriteContract,
-    IndicatorWriteContract, ManualWriteContract, ParameterWriteContract,
+    IndicatorWriteContract, KeywordSearchContract, ManualWriteContract, ParameterWriteContract,
 ):
     provider = "sqlite"
     profile_env = ""
@@ -818,6 +819,23 @@ class _CatalogPaginationContract(
 
 
 class SQLiteCatalogPaginationTests(_CatalogPaginationContract, unittest.TestCase):
+    def test_keyword_search_nul_prefix_does_not_hide_nonblank_indicator_evidence(self):
+        name = "\x00amt"
+        label = self.prefix + "成交额"
+        with database_transaction():
+            execute_statements_core(self.profile, [
+                update(asset_field).where(asset_field.c.field_id == self.field_ids[0])
+                .values(field_name=name, field_cn_name=label),
+            ])
+        for limit in (1, 5):
+            result, reads = self._keyword(label, "indicator", limit, include_field_ids=True)
+            self.assertEqual(result["total"], 7)
+            for item in result["groups"][0]["items"]:
+                self.assertEqual(item["matchedFields"], [{
+                    "label": "来源表/字段", "value": f"{name} {label}", "fieldId": self.field_ids[0],
+                }])
+            self.assertEqual(reads, [limit, limit])
+
     def _client(self, **services):
         return TestClient(create_fastapi_app(
             **services,

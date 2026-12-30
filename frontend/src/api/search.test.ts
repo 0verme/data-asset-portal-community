@@ -61,6 +61,10 @@ test("RAG response parsing rejects malformed optional payloads", () => {
     elapsedMs: 12,
   };
   assert.deepEqual(parseRagRecommendationsResponse(valid, "业务概念"), valid);
+  for (const assetId of [0, -1, "42", Number.MAX_SAFE_INTEGER + 1, "9223372036854775808"]) {
+    const recommendations = [{ ...valid.recommendations[0], assetId }];
+    assert.throws(() => parseRagRecommendationsResponse({ ...valid, recommendations }, valid.query));
+  }
   assert.throws(
     () => parseRagRecommendationsResponse({ ...valid, recommendations: undefined }, "业务概念"),
     /Invalid RAG recommendations response/,
@@ -234,6 +238,51 @@ test("asset search results retain the row grain and description", () => {
   assert.ok(item);
   assert.match(item.meta, new RegExp(table.grain));
   assert.match(item.meta, new RegExp(table.desc));
+});
+
+test("expanded totals and evidence use the full record union even when the preview is full", () => {
+  const saved = DWM_TABLES.slice();
+  const table = (name: string, cn: string) => ({
+    name, cn, domain: "", layer: "", owner: "", grain: "", cycle: "", desc: "", fields: [],
+  });
+  const sources = [
+    table("inventory", "late term"),
+    table("stock_inventory", "both"),
+    table("stock_inventory", "same name"),
+    { ...table("other", "field only"), fields: ["stock_code", "inventory_status"].map((name) => ({
+      name, cn: "", type: "varchar", nullable: true, pk: false, part: false, enum: null,
+    })) },
+  ];
+  try {
+    DWM_TABLES.splice(0, DWM_TABLES.length, ...sources);
+    for (const limit of [1, 1.5, 2, 5]) {
+      const result = buildMockSearchResult("库存", "asset", limit, ALL_MODULES);
+      const group = assetGroup(result);
+      assert.equal(result.total, 4);
+      assert.equal(result.estimatedTotal, 4);
+      assert.equal(group.count, 4);
+      assert.equal(result.hasMore, limit < 4);
+      assert.equal(group.hasMore, limit < 4);
+      assert.deepEqual(result.expandedTerms, ["stock", "inventory"]);
+      assert.deepEqual(group.items.map(item => item.subtitle),
+        ["both", "same name", "field only", "late term"].slice(0, limit));
+      assert.deepEqual(group.items.map(item => item.matchedFields[0]?.value),
+        ["库存 → stock", "库存 → stock", "库存 → stock", "库存 → inventory"].slice(0, limit));
+      if (limit === 5) {
+        assert.deepEqual(group.items[2]?.matchedFields.slice(1), [{ label: "字段", value: "stock_code" }]);
+      }
+    }
+    DWM_TABLES.push(table("库存", "exact"));
+    const exact = buildMockSearchResult("库存", "asset", 5, ALL_MODULES);
+    assert.equal(exact.total, 1);
+    assert.equal(exact.expandedTerms, undefined);
+    DWM_TABLES.splice(0, DWM_TABLES.length, table("stock_inventory", "both"));
+    const overlap = buildMockSearchResult("库存", "asset", 1, ALL_MODULES);
+    assert.equal(overlap.total, 1);
+    assert.deepEqual(overlap.expandedTerms, ["stock", "inventory"]);
+  } finally {
+    DWM_TABLES.splice(0, DWM_TABLES.length, ...saved);
+  }
 });
 
 test("mock search expands generic synonyms and English aliases when exact search has zero hits", () => {

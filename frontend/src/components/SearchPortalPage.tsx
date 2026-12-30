@@ -16,6 +16,7 @@ import { flushSync } from "react-dom";
 import { VITE_API_MODE } from "../config/apiMode.ts";
 import { Trans, useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
+import { positiveCatalogId, type CatalogId } from "../utils/catalogId.ts";
 import type { ApiHttpError } from "../api/http.ts";
 import { searchTypeLabel, keywordMatchLabel, keywordDataSourceFailure, type KeywordSearchFailure } from "./keywordSearchCopy.ts";
 import { Fragment, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -158,7 +159,7 @@ interface RagRecommendationsSectionProps {
   loading: boolean;
   failed: boolean;
   response: RagRecommendationsResponse | null;
-  searchedAssetIds: ReadonlySet<number>;
+  searchedAssetIds: ReadonlySet<CatalogId>;
   term: string;
   onNavigate: ((target: SearchNavigationTarget, term: string) => void) | undefined;
 }
@@ -1267,8 +1268,8 @@ export function SearchPortalPage({
       && !aiExecutionEvents.some(event => event.data?.choices) ? t("aiAsk.insufficientStatus") : aiTabStatus;
   const searchedAssetIds = new Set(
     groups
-      .flatMap((group) => group.items.map((item) => item.assetId))
-      .filter((assetId): assetId is number => Number.isInteger(assetId) && Number(assetId) > 0),
+      .flatMap((group) => group.items.map((item) => positiveCatalogId(item.assetId)))
+      .filter((assetId) => assetId !== null),
   );
 
   const hasQueryText = Boolean(query.trim());
@@ -1674,12 +1675,12 @@ export function SearchPortalPage({
                       </span>
                     </div>
                     <div className="sp-group-list">
-                      {group.items.map((item) => {
+                      {group.items.map((item, index) => {
                         const match = formatMatchedField(item, t);
                         return <Button
                           variant="tertiary"
                           type="button"
-                          key={item.assetId ?? item.id}
+                          key={item.assetId ?? `${item.id}:${index}`}
                           className="sp-hit"
                           onClick={() => handleNavigate(item, searchedTerm)}
                         >

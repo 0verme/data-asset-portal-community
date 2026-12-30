@@ -179,6 +179,7 @@ register_search_entity({
     "field_match": {
         "table": "p_asset_field f",
         "asset_ref": "f.asset_id = t.asset_id",
+        "parent_key": "t.asset_id",
         "active_where": f"f.is_deleted = '{ASSET_FIELD_ACTIVE_VALUE}'",
         "row_key": "asset_id",
         "field_key": "f.asset_id",
@@ -189,7 +190,7 @@ register_search_entity({
             for column, label in ASSET_FIELD_MATCH_COLUMNS
         ],
         "display": ASSET_FIELD_MATCH_DISPLAY_COLUMNS,
-        "order": "f.field_order, f.field_name",
+        "order": "f.field_order, f.field_name, f.field_id",
         "max_fields": 3,
     },
     "select": (
@@ -203,7 +204,7 @@ register_search_entity({
         "t.grain_desc, "
         "t.table_desc"
     ),
-    "order": "t.layer_code, t.table_name",
+    "order": "t.layer_code, t.table_name, t.asset_id",
     "build_item": _build_asset,
 })
 
@@ -228,7 +229,7 @@ register_search_entity({
         "system_id, system_abbr, system_name, owner_name, dept_name, "
         "system_desc, host_name, db_name, schema_name"
     ),
-    "order": "system_abbr",
+    "order": "system_abbr, system_pk",
     "build_item": _build_system,
 })
 
@@ -256,7 +257,8 @@ register_search_entity({
         "f.source_field_comment AS field_cn_name, "
         "t.source_table_name AS table_name"
     ),
-    "order": "t.source_table_name, f.source_field_name",
+    "postgres_page_group": "t.source_table_name",
+    "order": "t.source_table_name, f.source_field_name, f.field_pk",
     "build_item": _build_field,
 })
 
@@ -274,7 +276,7 @@ register_search_entity({
         {"expr": "root_desc", "label": "说明"},
     ],
     "select": "root_abbr, root_en_name, root_cn_name, category_name",
-    "order": "root_abbr",
+    "order": "root_abbr, root_id",
     "build_item": _build_root,
 })
 
@@ -302,8 +304,10 @@ register_search_entity({
             "AND f.asset_id = s.source_asset_id AND f.is_deleted = 'N'"
         ),
         "asset_ref": "s.indicator_pk = p_indicator_item.indicator_pk",
+        "parent_key": "p_indicator_item.indicator_pk",
         "active_where": "s.is_deleted = 'N' AND a.is_deleted = 'N'",
         "row_key": "indicator_pk",
+        "require_display": True,
         "field_key": "s.indicator_pk",
         "field_id": "f.field_id",
         "label": "来源表/字段",
@@ -314,7 +318,12 @@ register_search_entity({
             {"expr": "f.field_desc", "label": "来源字段说明"},
         ],
         "display": ("f.field_name", "f.field_cn_name", "f.field_desc"),
-        "order": "s.source_order, f.field_name",
+        "order": "s.source_order, f.field_name, s.source_pk",
+        # Keep the inner top-three order after joining multiple page keys.
+        "postgres_evidence": {
+            "select": "s.source_order, s.source_pk",
+            "order": "page.source_order, page.field_name, page.source_pk",
+        },
         "max_fields": 3,
     },
     "select": (
@@ -326,7 +335,7 @@ register_search_entity({
         "result_field_name, "
         "registrar_name"
     ),
-    "order": "indicator_id",
+    "order": "indicator_id, indicator_pk",
     "build_item": _build_indicator,
 })
 
@@ -361,7 +370,7 @@ register_search_entity({
         "j.target_file_name, "
         "j.job_desc"
     ),
-    "order": "s.system_code, COALESCE(j.job_code, '')",
+    "order": "s.system_code, COALESCE(j.job_code, ''), s.system_id, j.job_id",
     "build_item": _build_downstream,
 })
 
@@ -391,7 +400,7 @@ register_search_entity({
         "owner_dept_name, "
         "owner_name"
     ),
-    "order": "report_code",
+    "order": "report_code, report_pk",
     "build_item": _build_report,
 })
 
@@ -418,7 +427,7 @@ register_search_entity({
         "path_text, "
         "owner_name"
     ),
-    "order": "api_code",
+    "order": "api_code, api_pk",
     "build_item": _build_api,
 })
 
@@ -436,7 +445,7 @@ register_search_entity({
         {"expr": "remark", "label": "说明"},
     ],
     "select": "table_code, table_name, table_style, owner_name, remark",
-    "order": "table_code",
+    "order": "table_code, table_id",
     "build_item": _build_code_table,
 })
 
