@@ -46,7 +46,7 @@ test("new Mock tables remain selectable without contaminating other candidates",
   try {
     const result = await getTableReferencePage({ ...query, keyword: name });
     assert.equal(result.total, 1);
-    assert.ok(result.items[0]!.assetId > 0);
+    assert.ok(typeof result.items[0]!.assetId === "number" && result.items[0]!.assetId > 0);
     assert.equal(result.items[0]!.tableName, name);
     const identity = { assetId: result.items[0]!.assetId };
     const renamed = await saveAssetTable({ ...table, name: "renamed_reference_表" }, identity);
@@ -129,7 +129,7 @@ test("Mock fields keep stable IDs across save and rename, without descriptions o
     assert.equal(first.items.length, 2);
     assert.equal(last.items.length, 1);
     const item = last.items[0]!;
-    assert.ok(item.fieldId > 0);
+    assert.ok(typeof item.fieldId === 'number' && item.fieldId > 0);
     assert.deepEqual(item, { assetId, fieldId: table.fields[2]!.fieldId, name: "column_3", cn: "字段3" });
     assert.deepEqual((await getFieldReferencePage(assetId, { ...query, keyword: "字段3" })).items, [item]);
     assert.deepEqual(await getSelectedFields([item, item], signal), [item]);

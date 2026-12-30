@@ -469,7 +469,7 @@ class FieldIdentityTests(unittest.TestCase):
         self._ingest(
             asset_payload(fields=[source_field("order_id", ordinal=1, nullable=False, pk=True, description="identifier")])
         )
-        field_row = self.indicators._resolve_semantic_field(amount)
+        field_row = self.indicators._semantic_fields({amount})[amount]
         self.assertEqual("Y", field_row["is_deleted"])
         listed = self.indicators.get_indicators()
         self.assertEqual(amount, listed[0]["resultFieldId"])

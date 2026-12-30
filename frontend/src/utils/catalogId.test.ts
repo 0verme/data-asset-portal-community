@@ -21,6 +21,9 @@ test("a runtime without JSON token access must never round a wide ID into a neig
     native(text, revive ? (key, value: unknown) => revive(key, value) : undefined));
   assert.deepEqual(parseCatalogJson('{"assetId":42}'), { assetId: 42 });
   assert.deepEqual(parseCatalogJson('{"assetId":9007199254740993}'), { assetId: "9007199254740993" });
+  for (const key of ["sourceAssetId", "sourceFieldId", "resultFieldId", "source_asset_id", "result_field_id"]) {
+    assert.deepEqual(parseCatalogJson('{"' + key + '":9007199254740993}'), { [key]: "9007199254740993" });
+  }
   assert.throws(() => parseCatalogJson('{"assetId":9.1e18}'), /imprecise/);
   assert.throws(() => parseCatalogJson('{"assetId":9007199254740993z}'), SyntaxError);
 });

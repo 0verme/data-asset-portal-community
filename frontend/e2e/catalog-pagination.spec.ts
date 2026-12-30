@@ -552,5 +552,7 @@ test('indicator references cannot turn rounded numbers into links to adjacent ca
   await expect(drawer.locator('a[href="/data-warehouse/orders?assetId=7&fieldId=11"]')).toHaveCount(1);
   await expect(drawer).toContainText('counted');
   await expect(drawer).toContainText('sales');
+  await expect(drawer.locator('a[href="/data-warehouse/orders?assetId=7&fieldId=9007199254740993"]')).toHaveCount(1);
+  await expect(drawer.locator('a[href="/data-warehouse/sales?assetId=9007199254740993"]')).toHaveCount(1);
   await expect(drawer.locator('a[href*="9007199254740992"]')).toHaveCount(0);
 });

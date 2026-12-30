@@ -2,7 +2,7 @@ import { expect, test, type Page, type Route } from "@playwright/test";
 
 type Options = (route: Route, path: string, params: URLSearchParams) => Promise<void>;
 type Source = {
-  assetId: number; fieldId: number; tableName: string; fieldName: string;
+  assetId: number | null; fieldId: number | null; tableName: string; fieldName: string;
   fieldCn?: string; availability: string;
 };
 
@@ -324,4 +324,87 @@ test("Remote strict collection response retains the first indicator batch when o
   await page.getByRole("button", { name: "重试加载字段" }).click();
   await expect(page.getByRole("combobox", { name: "来源字段 101", exact: true })).toHaveText("字段101 · f101");
   expect(batchSizes).toEqual([100, 1, 1]);
+});
+
+test("Remote strict collection response keeps adjacent BIGINT sources distinct on edit", async ({ page }) => {
+  const low = "9007199254740992";
+  const high = "9007199254740993";
+  const top = "9223372036854775807";
+  const body = (data: object) => ({
+    contentType: "application/json",
+    body: JSON.stringify(data).replace(/"(900719925474099[23]|9223372036854775807)"/g, "$1"),
+  });
+  const queries: string[] = [];
+  const { legacy, saved } = await editor(page, [], async (route, path, query) => {
+    const tables = path.endsWith("/tables");
+    const ids = query.getAll("ids");
+    const parent = query.get("assetId");
+    queries.push([tables ? "table" : "field", parent, ...ids].join("/"));
+    const keys = ids.length ? ids : [top];
+    const items = keys.map(key => tables
+      ? { assetId: key, tableName: "t_" + key, schemaName: "warehouse" }
+      : { assetId: parent ?? key, fieldId: key, name: "f_" + key });
+    await route.fulfill(body({ items, total: items.length, page: 1, pageSize: ids.length || 20 }));
+  });
+  await page.route("**/api/indicators/TEST_42", route => {
+    if (route.request().method() !== "GET") return route.fallback();
+    return route.fulfill(body({ data: {
+      id: "TEST_42", name: "指标", registrar: "tester", registeredAt: "2026-01-01", path: "PRD",
+      status: "enabled", source_asset_id: high, result_field_id: high,
+      sources: [high, low].map(key => ({ sourceAssetId: key, sourceFieldId: key, tableName: "old", fieldName: "old" })),
+    } }));
+  });
+  await page.goto("/indicator-maintenance/TEST_42/edit");
+  await expect(page.getByRole("combobox", { name: "来源表 1" })).toContainText("t_" + high);
+  await expect(page.getByRole("combobox", { name: "来源字段 2" })).toHaveText("f_" + low);
+  expect(queries.slice().sort()).toEqual(["field//" + high + "/" + low, "table//" + high + "/" + low]);
+  await page.getByRole("button", { name: "添加来源表" }).click();
+  await page.getByRole("combobox", { name: "来源表 3" }).click();
+  await page.getByRole("option", { name: "warehouse · t_" + top }).click();
+  await page.getByRole("combobox", { name: "来源字段 3" }).click();
+  await page.getByRole("option", { name: "f_" + top }).click();
+  await page.getByRole("button", { name: "保存修改", exact: true }).click();
+  await expect.poll(() => saved.length).toBe(1);
+  expect(saved[0]).toMatchObject({
+    sourceAssetId: high, resultFieldId: high,
+    sources: [high, low, top].map(key => ({ assetId: key, fieldId: key })),
+  });
+  expect(queries.slice(2)).toEqual(["table/", "field/" + top]);
+  expect(legacy).toEqual([]);
+});
+
+test("Remote strict collection response historical placeholder keys require repair and do not trigger catalog lookups", async ({ page }) => {
+  const requests: string[][] = [];
+  const sources = [
+    { relationId: 0, assetId: 1, fieldId: 1001, tableName: "orders", fieldName: "current", availability: "available" },
+    { relationId: -2, assetId: 1, fieldId: -2, tableName: "orders", fieldName: "stale", availability: "unknown" },
+    { relationId: -1, assetId: 0, fieldId: -1, tableName: "old_table", fieldName: "old_field", availability: "unknown" },
+    { relationId: 3, assetId: null, fieldId: null, tableName: "bad_key", fieldName: "snapshot", availability: "unknown" },
+    { relationId: 4, assetId: null, fieldId: null, tableName: "", fieldName: "", availability: "unknown" },
+  ];
+  const { saved, legacy } = await editor(page, sources, async (route, path, params) => {
+    requests.push(params.getAll("ids"));
+    const items = [path.endsWith("/tables") ? table(1) : field(1)];
+    await route.fulfill({ json: { items, page: 1, pageSize: 1, total: 1 } });
+  });
+  await page.goto("/indicator-maintenance/TEST_42/edit", { waitUntil: "domcontentloaded" });
+  await expect(page.getByRole("combobox", { name: "来源表 3", exact: true })).toContainText("old_table");
+  await expect(page.getByRole("combobox", { name: "来源字段 3", exact: true })).toContainText("old_field");
+  await expect(page.getByRole("combobox", { name: "来源字段 1", exact: true })).toContainText("f1001");
+  const save = page.getByRole("button", { name: "保存修改", exact: true });
+  await expect(page.getByText(/bad_key · snapshot/)).toBeVisible();
+  for (const name of ["来源字段 2", "来源表 2", "来源表 2", "来源表 2"]) {
+    await save.click();
+    const invalid = page.getByRole("combobox", { name, exact: true });
+    await expect(invalid).toBeFocused();
+    await page.getByRole("button", { name: /第 2 条来源编号无效/ }).click();
+    await expect(invalid).toBeFocused();
+    expect(saved).toEqual([]);
+    await page.getByRole("button", { name: "移除来源" }).nth(1).click();
+  }
+  await save.click();
+  await expect.poll(() => saved.length).toBe(1);
+  expect(saved[0]!.sources).toMatchObject([{ assetId: 1, fieldId: 1001 }]);
+  expect(requests.flat().sort()).toEqual(["1", "1001"]);
+  expect(legacy).toEqual([]);
 });

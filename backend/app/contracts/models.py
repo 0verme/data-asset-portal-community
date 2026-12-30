@@ -16,8 +16,10 @@ from pydantic import (  # pyright: ignore[reportMissingImports]
     BaseModel,
     ConfigDict,
     Field,
+    field_validator,
 )
 
+from ..utils.catalog_id import positive_catalog_id
 from .recommendation_groups import RecommendationGroup
 
 
@@ -250,6 +252,13 @@ class IndicatorRequest(ContractModel):
     status: str | None = None
     registrar: str | None = None
     registeredAt: str | None = None
+
+    @field_validator(
+        "sourceAssetId", "resultFieldId", mode="before", json_schema_input_type=int | str | None,
+    )
+    @classmethod
+    def validate_reference_id(cls, value):
+        return None if value is None else positive_catalog_id(value)
 
 
 class IndicatorListResponse(ItemsResponse[IndicatorItem]):

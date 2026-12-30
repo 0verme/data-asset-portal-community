@@ -14,6 +14,7 @@
 // limitations under the License.
 
 import { API_MODE } from "../config/apiMode.ts";
+import { isWideId, positiveCatalogId } from '../utils/catalogId.ts';
 import { requestRemote } from './http.ts';
 import { parseCollectionResponse } from './collectionResponse.ts';
 import { mockReferencePage, parseReferencePage, referenceText, type ReferencePage, type ReferenceQuery } from './referenceOptions.ts';
@@ -76,10 +77,18 @@ function firstPresentNullable(
   return fallback;
 }
 
-function normalizeOptionalId(value: unknown): number | null {
-  if (value === undefined || value === null || String(value).trim() === '') return null;
-  const normalized = Number(value);
-  return Number.isInteger(normalized) && normalized > 0 ? normalized : null;
+function referenceId(...values: unknown[]) {
+  const raw = values.find(value => value != null && (typeof value !== 'string' || value.trim() !== ''));
+  if (raw == null) return null;
+  // SQLite imports and early schemas can expose signed placeholders. Keep
+  // their exact value for display and repair. They are never selectable IDs.
+  if (typeof raw === 'number' && Number.isSafeInteger(raw) && raw <= 0) return raw;
+  if (typeof raw === 'string' && /^(?:0|-[1-9]\d{0,18})$/.test(raw) && BigInt(raw) >= -(2n ** 63n)) {
+    return isWideId(raw) ? raw : Number(raw);
+  }
+  const id = positiveCatalogId(raw);
+  if (id == null) throw new Error('Invalid indicator item');
+  return id;
 }
 
 function normalizeIndicator(item: unknown): MockIndicatorItem {
@@ -100,27 +109,39 @@ function normalizeIndicator(item: unknown): MockIndicatorItem {
     ['resultFieldName', 'result_field_name', 'resultField', 'result_field'],
     '',
   );
-  const sourceAssetId = normalizeOptionalId(firstPresentNullable(record, ['sourceAssetId', 'source_asset_id'], null));
-  const resultFieldId = normalizeOptionalId(firstPresentNullable(record, ['resultFieldId', 'result_field_id'], null));
+  const sourceAssetId = referenceId(record['sourceAssetId'], record['source_asset_id']);
+  const resultFieldId = referenceId(record['resultFieldId'], record['result_field_id']);
   const aggregation = firstPresentNullable(record, ['aggregation', 'aggregationCode', 'aggregation_code'], null);
   const semanticState = firstPresent(record, ['semanticState', 'semantic_state', 'certificationStatus'], 'candidate');
   const sources: IndicatorSource[] = Array.isArray(record['sources'])
     ? record['sources'].flatMap((value) => {
       if (!value || typeof value !== 'object' || Array.isArray(value)) return [];
       const source = value as Record<string, unknown>;
+      const assetId = referenceId(source['assetId'], source['sourceAssetId'], source['asset_id'], source['source_asset_id']);
+      const fieldId = referenceId(
+        source['fieldId'], source['sourceFieldId'], source['resultFieldId'],
+        source['field_id'], source['source_field_id'], source['result_field_id'],
+      );
+      const resolved = source['availability'] === 'available' && positiveCatalogId(assetId) &&
+        (fieldId == null || positiveCatalogId(fieldId));
       return [{
-        relationId: normalizeOptionalId(source['relationId']),
-        assetId: normalizeOptionalId(source['assetId'] ?? source['sourceAssetId']),
-        fieldId: normalizeOptionalId(source['fieldId'] ?? source['sourceFieldId'] ?? source['resultFieldId']),
+        relationId: positiveCatalogId(source['relationId'] ?? source['relation_id']),
+        assetId,
+        fieldId,
         tableName: firstPresent(source, ['tableName', 'table_name'], ''),
         schemaName: firstPresent(source, ['schemaName', 'schema_name'], ''),
         qualifiedName: firstPresent(source, ['qualifiedName', 'qualified_name'], ''),
         fieldName: firstPresent(source, ['fieldName', 'field_name'], ''),
         fieldCn: firstPresent(source, ['fieldCn', 'field_cn_name'], ''),
-        availability: source['availability'] === 'available' ? 'available' as const : 'unknown' as const,
+        availability: resolved ? 'available' as const : 'unknown' as const,
       }];
     })
     : [];
+  // Complete source rows take precedence over stale legacy counts, especially
+  // after signed placeholders have been marked as unknown.
+  const active = sources.filter(source => source.availability === 'available').length;
+  const unknown = sources.length - active;
+  const status = active ? (unknown ? 'partial' : 'configured') : 'unknown';
 
   return {
     id: String(record['id'] || ''),
@@ -133,9 +154,10 @@ function normalizeIndicator(item: unknown): MockIndicatorItem {
     sourceAssetQualifiedName: firstPresentNullable(record, ['sourceAssetQualifiedName', 'source_asset_qualified_name'], null),
     resultFieldId,
     sources,
-    sourceRelationsStatus: firstPresent(record, ['sourceRelationsStatus'], sources.length ? 'configured' : 'unconfigured') as NonNullable<MockIndicatorItem['sourceRelationsStatus']>,
-    sourceCount: Number.isSafeInteger(record['sourceCount']) ? Number(record['sourceCount']) : sources.filter((source) => source.availability === 'available').length,
-    sourceUnknownCount: Number.isSafeInteger(record['sourceUnknownCount']) ? Number(record['sourceUnknownCount']) : sources.filter((source) => source.availability === 'unknown').length,
+    sourceRelationsStatus: sources.length ? status
+      : firstPresent(record, ['sourceRelationsStatus'], 'unconfigured') as NonNullable<MockIndicatorItem['sourceRelationsStatus']>,
+    sourceCount: sources.length ? active : Number.isSafeInteger(record['sourceCount']) ? Number(record['sourceCount']) : 0,
+    sourceUnknownCount: sources.length ? unknown : Number.isSafeInteger(record['sourceUnknownCount']) ? Number(record['sourceUnknownCount']) : 0,
     aggregation,
     semanticState,
     dimension,
@@ -218,7 +240,7 @@ export function normalizeIndicatorPathTree(payload: unknown): unknown[] {
 
 export async function getIndicatorList(params: IndicatorQueryParams = {}): Promise<MockIndicatorItem[]> {
   if (API_MODE === 'remote') {
-    const payload = await requestRemote('/indicators', { params });
+    const payload = await requestRemote('/indicators', { params, exactCatalogIds: true });
     return normalizeCollection(payload).map(normalizeIndicator);
   }
   return filterIndicators(readStore().map(normalizeIndicator), params);
@@ -330,7 +352,7 @@ export async function getIndicatorPage(params: IndicatorQueryParams = {}): Promi
   const page = Math.max(1, Number.isSafeInteger(params.page) ? Number(params.page) : 1);
   const pageSize = Math.max(1, Number.isSafeInteger(params.pageSize) ? Number(params.pageSize) : 20);
   if (API_MODE === 'remote') {
-    const payload = await requestRemote('/indicators', { params: { ...params, page, pageSize } });
+    const payload = await requestRemote('/indicators', { params: { ...params, page, pageSize }, exactCatalogIds: true });
     return normalizeIndicatorPage(payload);
   }
   const all = readStore().map(normalizeIndicator);
@@ -358,7 +380,7 @@ export async function getIndicatorPage(params: IndicatorQueryParams = {}): Promi
 
 export async function getIndicatorDetail(indicatorId: string): Promise<MockIndicatorItem> {
   if (API_MODE === 'remote') {
-    const payload = await requestRemote(`/indicators/${encodeURIComponent(indicatorId)}`);
+    const payload = await requestRemote(`/indicators/${encodeURIComponent(indicatorId)}`, { exactCatalogIds: true });
     return normalizeDetail(payload);
   }
   const item = readStore().find((indicator) => indicator.id === indicatorId);
@@ -376,7 +398,7 @@ export async function getIndicatorPathTree(params: Record<string, unknown> = {})
 
 export async function createIndicator(payload: MockIndicatorItem): Promise<MockIndicatorItem> {
   if (API_MODE === 'remote') {
-    const response = await requestRemote('/indicators', { method: 'POST', body: payload });
+    const response = await requestRemote('/indicators', { method: 'POST', body: payload, exactCatalogIds: true });
     return normalizeDetail(response);
   }
   const items = readStore();
@@ -391,7 +413,7 @@ export async function createIndicator(payload: MockIndicatorItem): Promise<MockI
 export async function updateIndicator(indicatorId: string, payload: MockIndicatorItem): Promise<MockIndicatorItem> {
   if (API_MODE === 'remote') {
     const response = await requestRemote(`/indicators/${encodeURIComponent(indicatorId)}`, {
-      method: 'PUT',
+      method: 'PUT', exactCatalogIds: true,
       body: payload,
     });
     return normalizeDetail(response);
@@ -417,7 +439,7 @@ export async function deleteIndicator(indicatorId: string): Promise<void> {
 export async function updateIndicatorStatus(indicatorId: string, status: string): Promise<MockIndicatorItem> {
   if (API_MODE === 'remote') {
     const payload = await requestRemote(`/indicators/${encodeURIComponent(indicatorId)}/status`, {
-      method: 'PATCH',
+      method: 'PATCH', exactCatalogIds: true,
       body: { status },
     });
     return normalizeDetail(payload);

@@ -18,6 +18,7 @@ class IndicatorStatusUpdateTestCase(unittest.TestCase):
             "status": "enabled", "registrar": "tester", "registeredAt": "2026-07-12",
         }
         self.service.get_indicator_detail = MagicMock(return_value=self.current)
+        self.service._db.for_update = MagicMock(side_effect=lambda stmt: stmt.with_for_update())
         self.service._fetch_rows = MagicMock(return_value=[{"indicator_pk": 3}])
         self.service._next_id = MagicMock(return_value=9)
         self.service._execute = MagicMock()
@@ -30,6 +31,7 @@ class IndicatorStatusUpdateTestCase(unittest.TestCase):
                 patch("backend.app.services.indicator_service.operation_log_service.audit", return_value=audit):
             result = self.service.patch_status("CUST001", "disabled")
 
+        self.service._db.for_update.assert_called_once()
         statements = self.service._execute.call_args.args[0]
         compiled = statements[0].compile(dialect=sqlite.dialect())
         self.assertIn("UPDATE __app__.p_indicator_item", str(compiled))

@@ -5,9 +5,12 @@
 
 from __future__ import annotations
 
+import json
+from decimal import Decimal
 from typing import Any
 
-from fastapi import APIRouter, Body, Depends, FastAPI, Query
+from fastapi import APIRouter, Body, Depends, FastAPI, Query, Request
+from fastapi.routing import APIRoute
 from fastapi.responses import JSONResponse
 
 from ...application import RequestContext
@@ -39,6 +42,25 @@ from ..public_catalog import profile_for_request, project_public_catalog_value
 from ..errors import _service_error_response
 
 
+class _IndicatorBody(Request):
+    async def json(self) -> Any:
+        # A fractional token can round to a valid, different table/field ID
+        # before Pydantic sees it. Keep integers as ints, decimals exact.
+        return json.loads(await self.body(), parse_float=Decimal)
+
+
+class _IndicatorRoute(APIRoute):
+    def get_route_handler(self):
+        handler = super().get_route_handler()
+        if self.body_field is None:
+            return handler
+
+        async def read_body(request: Request):
+            return await handler(_IndicatorBody(request.scope, request.receive))
+
+        return read_body
+
+
 def _indicator_payload(payload: IndicatorRequest | None) -> dict[str, Any] | None:
     if payload is None:
         return None
@@ -48,6 +70,7 @@ def _indicator_payload(payload: IndicatorRequest | None) -> dict[str, Any] | Non
 def _register_indicator_routes(app: FastAPI, service: Any) -> None:
     router = APIRouter(
         prefix="/api/indicators",
+        route_class=_IndicatorRoute,
         tags=["indicator-pilot"],
         dependencies=[Depends(require_public_catalog_access)],
     )

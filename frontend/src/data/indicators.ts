@@ -1,6 +1,8 @@
 // Copyright 2025 Jearhe
 // Licensed under the Apache License, Version 2.0.
 
+import type { CatalogId } from "../utils/catalogId.ts";
+
 export const INDICATOR_AGGREGATION_OPTIONS = ["SUM", "COUNT", "COUNT_DISTINCT", "AVG", "MIN", "MAX", "NONE"] as const;
 export type IndicatorAggregation = typeof INDICATOR_AGGREGATION_OPTIONS[number];
 
@@ -16,9 +18,9 @@ export interface IndicatorStatusOption {
 }
 
 export interface IndicatorSource {
-  relationId?: number | null;
-  assetId: number | null;
-  fieldId: number | null;
+  relationId?: CatalogId | null;
+  assetId: CatalogId | null;
+  fieldId: CatalogId | null;
   tableName: string;
   schemaName?: string;
   qualifiedName?: string;
@@ -33,10 +35,10 @@ export interface MockIndicatorItem {
   meaning: string;
   resultTableName: string;
   resultFieldName: string;
-  sourceAssetId?: number | null;
+  sourceAssetId?: CatalogId | null;
   sourceAssetName?: string | null;
   sourceAssetQualifiedName?: string | null;
-  resultFieldId?: number | null;
+  resultFieldId?: CatalogId | null;
   sources?: IndicatorSource[];
   sourceRelationsStatus?: "unconfigured" | "configured" | "partial" | "unknown";
   sourceCount?: number;

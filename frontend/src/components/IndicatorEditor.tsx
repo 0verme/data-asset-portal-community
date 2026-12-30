@@ -1,6 +1,7 @@
 import React from "react";
 
 import type { FieldOption, TableOption } from "../api/assets.ts";
+import { type CatalogId, positiveCatalogId } from "../utils/catalogId.ts";
 import { isRedactedReference } from "../api/referenceOptions.ts";
 import { useIndicatorSources } from "../hooks/useIndicatorSources.ts";
 import { IndicatorSourceSearch, SourceRetry } from "./IndicatorSourceSearch.tsx";
@@ -25,7 +26,7 @@ import {
   Textarea,
   type FormFieldErrors,
 } from "../ui/index.ts";
-import { indicatorErrorMessage, type IndicatorFailure, validateIndicatorForm } from "./indicatorFormErrors.ts";
+import { indicatorErrorMessage, type IndicatorFailure, invalidIndicatorSource, validateIndicatorForm } from "./indicatorFormErrors.ts";
 
 const INDICATOR_FORM_ID = "indicator-editor-form";
 const SEMANTIC_STATE_OPTIONS = ["candidate", "certified", "deprecated"] as const;
@@ -36,10 +37,10 @@ interface IndicatorFormData {
   meaning: string;
   resultTableName: string;
   resultFieldName: string;
-  sourceAssetId: number | null;
+  sourceAssetId: CatalogId | null;
   sourceAssetName: string;
   sourceAssetQualifiedName: string;
-  resultFieldId: number | null;
+  resultFieldId: CatalogId | null;
   sources: IndicatorSource[];
   aggregation: string;
   semanticState: string;
@@ -53,18 +54,12 @@ interface IndicatorFormData {
   registeredAt: string;
 }
 
-function normalizeOptionalId(value: unknown): number | null {
-  if (value === undefined || value === null || String(value).trim() === "") return null;
-  const normalized = Number(value);
-  return Number.isInteger(normalized) && normalized > 0 ? normalized : null;
-}
-
 function assetLabel(asset: TableOption): string {
   const schema = asset.schemaName || asset.qualifiedName.split(".").slice(0, -1).join(".");
   return [asset.tableCn, schema, asset.tableName].filter(Boolean).join(" · ");
 }
 
-function fieldLabel(field: FieldOption): string {
+function fieldLabel(field: FieldOption<CatalogId>): string {
   return [field.cn, field.name].filter(Boolean).join(" · ");
 }
 
@@ -102,8 +97,8 @@ function createFormState(initial: MockIndicatorItem | null | undefined): Indicat
     ? initial.sources
     : initial?.sourceAssetId != null || initial?.resultFieldId != null
       ? [{
-        assetId: normalizeOptionalId(initial.sourceAssetId),
-        fieldId: normalizeOptionalId(initial.resultFieldId),
+        assetId: initial.sourceAssetId ?? null,
+        fieldId: initial.resultFieldId ?? null,
         tableName: String(initial.resultTableName || ""),
         schemaName: "",
         qualifiedName: String(initial.sourceAssetQualifiedName || ""),
@@ -114,10 +109,10 @@ function createFormState(initial: MockIndicatorItem | null | undefined): Indicat
   const next: IndicatorFormData = {
     ...createDefaultForm(),
     ...(initial || {}),
-    sourceAssetId: normalizeOptionalId(initial?.sourceAssetId),
+    sourceAssetId: positiveCatalogId(initial?.sourceAssetId),
     sourceAssetName: String(initial?.sourceAssetName || ""),
     sourceAssetQualifiedName: String(initial?.sourceAssetQualifiedName || ""),
-    resultFieldId: normalizeOptionalId(initial?.resultFieldId),
+    resultFieldId: positiveCatalogId(initial?.resultFieldId),
     sources: initialSources.map((source) => ({ ...source })),
     aggregation: String(initial?.aggregation || "").trim().toUpperCase(),
     semanticState: String(initial?.semanticState || "candidate").trim().toLowerCase() || "candidate",
@@ -188,6 +183,7 @@ export function IndicatorEditor({
     registrar: t("fields.registrar"),
     registeredAt: t("fields.registeredAt"),
     path: t("fields.path"),
+    sources: t("fields.sourceReferences"),
   };
   const [confirmDiscard, setConfirmDiscard] = React.useState(false);
   const isEdit = mode === "edit";
@@ -266,6 +262,8 @@ export function IndicatorEditor({
 
   // The Select can restore its initial value when an off-page item disappears.
   // Remount on a changed ID, returning focus only after a user selection.
+  const invalidSource = errors["sources"] ? invalidIndicatorSource(form.sources) : undefined;
+  const sourceMarker = { id: formFieldElementId(INDICATOR_FORM_ID, "sources"), "data-form-field": "sources" };
   const sourceFocus = React.useRef("");
   React.useLayoutEffect(() => {
     if (!sourceFocus.current) return;
@@ -274,7 +272,7 @@ export function IndicatorEditor({
   }, [form.sources]);
 
   const handleSourceAssetChange = (index: number, value: string) => {
-    const assetId = normalizeOptionalId(value);
+    const assetId = positiveCatalogId(value);
     if (form.sources[index]?.assetId === assetId) return;
     const selectedAsset = tables.items.find(item => item.assetId === assetId && tableSelectable(item));
     if (assetId && (!selectedAsset || options.tableRow !== index)) return;
@@ -306,7 +304,7 @@ export function IndicatorEditor({
   };
 
   const handleSourceFieldChange = (index: number, value: string) => {
-    const fieldId = normalizeOptionalId(value);
+    const fieldId = positiveCatalogId(value);
     const current = form.sources[index];
     if (!current || current.fieldId === fieldId) return;
     const selectedField = fields.items.find(item => item.fieldId === fieldId && item.assetId === current.assetId && !isRedactedReference(item.name));
@@ -433,6 +431,8 @@ export function IndicatorEditor({
             {form.sources.map((source, index) => {
               const tableTitle = t("source.tableNumber", { number: index + 1 });
               const fieldTitle = t("source.fieldNumber", { number: index + 1 });
+              const invalidTable = invalidSource?.index === index && invalidSource.table;
+              const invalidField = invalidSource?.index === index && !invalidSource.table;
               const showTables = options.tableRow === index;
               const showFields = options.fieldRow?.index === index && options.fieldRow.assetId === source.assetId;
               const tableItems = showTables ? tables.items.filter(tableSelectable) : [];
@@ -443,10 +443,10 @@ export function IndicatorEditor({
               const savedTableLabel = selectedTable ? assetLabel(selectedTable)
                 : !options.selectedTables.resolved?.has(source.assetId ?? 0) && source.availability === "available" ? tableSnapshot
                 : t("source.unresolved", { name: tableSnapshot });
-              const extraAsset = source.assetId && !tableItems.some(item => item.assetId === source.assetId)
+              const extraAsset = source.assetId != null && !tableItems.some(item => item.assetId === source.assetId)
                 ? [{ label: savedTableLabel, value: source.assetId }]
                 : [];
-              const extraField = source.fieldId && !fieldItems.some(item => item.fieldId === source.fieldId)
+              const extraField = source.fieldId != null && !fieldItems.some(item => item.fieldId === source.fieldId)
                 ? [{ label: selectedField ? fieldLabel(selectedField)
                   : source.availability === "available" && source.fieldName && !options.missingField(source)
                     ? [source.fieldCn, source.fieldName].filter(Boolean).join(" · ")
@@ -454,12 +454,13 @@ export function IndicatorEditor({
                 : [];
               return (
                 <div className="form-grid" key={index}>
-                  <div className="fl">
+                  <div className="fl" {...(invalidTable ? sourceMarker : {})}>
                     <label htmlFor={`indicator-source-table-${index}`}>{tableTitle}</label>
                     <Select<string | number>
                       key={source.assetId ?? "none"}
                       id={`indicator-source-table-${index}`}
                       aria-label={tableTitle}
+                      aria-invalid={invalidTable || undefined}
                       className="inp"
                       onOpenChange={open => { if (open) options.showTables(index); }}
                       items={[
@@ -467,34 +468,43 @@ export function IndicatorEditor({
                         ...extraAsset,
                         ...tableItems.map(asset => ({ label: assetLabel(asset), value: asset.assetId })),
                       ]}
-                      value={source.assetId || ""}
+                      value={source.assetId ?? ""}
                       placeholder={t("source.selectTable")}
                       onValueChange={value => { if (value !== null) handleSourceAssetChange(index, String(value)); }}
                     />
                     {showTables && <IndicatorSourceSearch title={tableTitle} kind="assets" page={tables}
                       masked={tableItems.length !== tables.items.length} />}
                   </div>
-                  <div className="fl">
+                  <div className="fl" {...(invalidField ? sourceMarker : {})}>
                     <label htmlFor={`indicator-source-field-${index}`}>{t("source.optionalField")}</label>
                     <Select<string | number>
                       key={`${source.assetId}-${source.fieldId}`}
                       id={`indicator-source-field-${index}`}
                       aria-label={fieldTitle}
+                      aria-invalid={invalidField || undefined}
                       className="inp"
-                      disabled={!source.assetId}
-                      onOpenChange={open => { if (open) options.showFields(index, source.assetId); }}
+                      disabled={!positiveCatalogId(source.assetId)}
+                      onOpenChange={open => { if (open) options.showFields(index, positiveCatalogId(source.assetId)); }}
                       items={[
                         { label: t("source.wholeTable"), value: "" },
                         ...extraField,
                         ...fieldItems.map(field => ({ label: fieldLabel(field), value: field.fieldId })),
                       ]}
-                      value={source.fieldId || ""}
+                      value={source.fieldId ?? ""}
                       placeholder={t("source.wholeTable")}
                       onValueChange={value => { if (value !== null) handleSourceFieldChange(index, String(value)); }}
                     />
                     {showFields && <IndicatorSourceSearch title={fieldTitle} kind="fields" page={fields}
                       masked={fieldItems.length !== fields.items.length} />}
                   </div>
+                  {source.assetId == null && source.fieldId == null && (source.relationId != null || source.tableName || source.qualifiedName || source.fieldName) && (
+                    <div className="fl full match-hint">
+                      {t("source.unresolved", { name: [tableSnapshot, source.fieldName].filter(Boolean).join(" · ") })}
+                    </div>
+                  )}
+                  {invalidSource?.index === index && (
+                    <div className="fl full match-hint" role="alert" style={{ color: "var(--danger)" }}>{errors["sources"]}</div>
+                  )}
                   <div className="fl full">
                     <button
                       className="btn"

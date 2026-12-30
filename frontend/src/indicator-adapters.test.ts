@@ -28,8 +28,8 @@ test("indicator editor fields use frozen DAP adapters", () => {
   assert.equal((editor.match(/<Textarea/g) ?? []).length, 3);
   assert.doesNotMatch(editor, /<input|<select|<textarea/);
   assert.match(editor, /<Select<string \| number>/);
-  assert.match(editor, /value=\{source\.assetId \|\| ""\}/);
-  assert.match(editor, /value=\{source\.fieldId \|\| ""\}/);
+  assert.match(editor, /value=\{source\.assetId \?\? ""\}/);
+  assert.match(editor, /value=\{source\.fieldId \?\? ""\}/);
   assert.match(editor, /placeholder=\{t\("placeholder\.aggregation"\)\}/);
   assert.match(editor, /aria-label=\{t\("fields\.lifecycle"\)\}[\s\S]*?items=\{SEMANTIC_STATE_OPTIONS/);
   assert.doesNotMatch(editor, /from "@cloudflare\/kumo\//);

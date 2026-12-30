@@ -59,6 +59,45 @@ class IndicatorSemanticApiTests(unittest.TestCase):
         self.assertEqual("SUM", request.aggregation)
         self.assertEqual("candidate", request.semanticState)
 
+    def test_legacy_reference_ids_are_checked_before_numeric_coercion(self):
+        high = 2**63 - 1
+        request = IndicatorRequest.model_validate({"sourceAssetId": f" +00{high} ", "result_field_id": 7.0})
+        self.assertEqual((high, 7), (request.sourceAssetId, request.resultFieldId))
+        for name in ("sourceAssetId", "source_asset_id", "resultFieldId", "result_field_id"):
+            for value in (True, "1_2", 1.25, float(2**53), 2**63, str(2**80)):
+                with self.subTest(key=name, value=value):
+                    response = self.client.post("/api/indicators", json={"id": "ORD001", name: value})
+                    self.assertEqual(422, response.status_code)
+        self.indicators.create_indicator.assert_not_called()
+
+    def test_legacy_reference_input_schema_allows_decimal_strings(self):
+        fields = IndicatorRequest.model_json_schema(mode="validation")["properties"]
+        for name in ("sourceAssetId", "resultFieldId"):
+            self.assertEqual({"integer", "string", "null"}, {v["type"] for v in fields[name]["anyOf"]})
+            self.assertEqual(9, getattr(IndicatorRequest.model_validate({name: "9"}), name))
+
+    def test_fractional_json_tokens_cannot_round_to_an_existing_source(self):
+        from backend.app.services.indicator_service import IndicatorService
+
+        def check_sources(body):
+            IndicatorService()._normalize_sources(body["sources"], source_asset_id=None, result_field_id=None)
+            self.fail("unexpected valid fractional ID")
+
+        self.indicators.create_indicator.side_effect = check_sources
+        for token in ("9007199254740990.6", "7.000000000000000000001", "6.99999999999999999999e0"):
+            for raw in ('{"sourceAssetId":%s}', '{"sources":[{"sourceFieldId":%s}]}'):
+                with self.subTest(value=token, payload=raw):
+                    response = self.client.post(
+                        "/api/indicators", content=raw % token, headers={"content-type": "application/json"},
+                    )
+                    self.assertEqual(422, response.status_code)
+        self.indicators.update_indicator.return_value = INDICATOR
+        response = self.client.put(
+            "/api/indicators/ORD001", content='{"sourceAssetId":1.0e1}', headers={"content-type": "application/json"},
+        )
+        self.assertEqual(200, response.status_code)
+        self.indicators.update_indicator.assert_called_once_with("ORD001", {"sourceAssetId": 10})
+
     def test_list_and_detail_return_stable_references_additively(self):
         self.indicators.get_indicators.return_value = [INDICATOR]
         self.indicators.get_indicator_detail.return_value = INDICATOR
