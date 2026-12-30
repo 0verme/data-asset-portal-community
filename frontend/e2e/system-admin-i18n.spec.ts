@@ -158,6 +158,42 @@ test.describe("Remote system administration", () => {
     expect(api.writes).toEqual([]);
   });
 
+  test("audit details retain adjacent 64-bit IDs from the list and the response", async ({ page }) => {
+    const api = await installRemote(page, ["operation_log:read"]);
+    const first = "9007199254740993";
+    const next = "9007199254740992";
+    // Send the integer tokens from the API without rounding them in the fixture.
+    const entry = (id: string, detail = false) => JSON.stringify({
+      ...audit, id: "log-id", operationObject: "ITEM_" + id, remark: detail ? "RAW_" + id : "",
+    }).replace('"log-id"', id);
+    const details: string[] = [];
+    await page.route(url => url.pathname.startsWith("/api/operation-logs"), async route => {
+      const url = new URL(route.request().url());
+      if (url.pathname === "/api/operation-logs") {
+        return route.fulfill({
+          contentType: "application/json",
+          body: '{"items":[' + entry(first) + ',' + entry(next) + '],"page":1,"pageSize":20,"total":2}',
+        });
+      }
+      const id = url.pathname.split("/").at(-1)!;
+      details.push(id);
+      if (id !== first && id !== next) return route.fulfill({ status: 404 });
+      return route.fulfill({ contentType: "application/json", body: '{"data":' + entry(id, true) + '}' });
+    });
+
+    await page.goto("/system-management/operation-logs");
+    const dialog = page.getByRole("dialog");
+    for (const id of [first, next]) {
+      await page.getByRole("row").filter({ hasText: "ITEM_" + id }).getByRole("button").click();
+      await expect(dialog.getByText("RAW_" + id, { exact: true })).toBeVisible();
+      await expect(dialog).toContainText("#" + id);
+      await page.keyboard.press("Escape");
+      await expect(dialog).toHaveCount(0);
+    }
+    expect(details).toEqual([first, next]);
+    expect(api.writes).toEqual([]);
+  });
+
   test("audit labels translate while custom values, query and recorded body stay verbatim", async ({ page }, testInfo) => {
     const api = await installRemote(page, ["operation_log:read"]);
     await page.goto("/system-management/operation-logs");

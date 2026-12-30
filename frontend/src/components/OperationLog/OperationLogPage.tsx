@@ -20,7 +20,7 @@ import {
   getOperationLogDetail,
   getOperationLogList,
 } from "../../api/operationLogs.ts";
-import type { MockOperationLogItem } from "../../data/operationLogs.ts";
+import type { OperationLogItem } from "../../data/operationLogs.ts";
 import { Icon } from "../ui.tsx";
 import { Button, TablePagination } from "../../ui/index.ts";
 import { OperationLogDetail } from "./OperationLogDetail.tsx";
@@ -39,7 +39,7 @@ const PAGE_SIZE_OPTIONS: readonly number[] = [10, 20, 50, 100];
 
 interface OperationLogDetailState {
   open: boolean;
-  log: MockOperationLogItem | null;
+  log: OperationLogItem | null;
   loading: boolean;
   error: string | null;
 }
@@ -63,7 +63,7 @@ export function OperationLogPage({ query, canViewAll = true }: OperationLogPageP
     createOperationLogQueryState,
   );
   const { filter, page } = listQuery;
-  const [logs, setLogs] = React.useState<MockOperationLogItem[]>([]);
+  const [logs, setLogs] = React.useState<OperationLogItem[]>([]);
   const [total, setTotal] = React.useState(0);
   const [pageSize, setPageSize] = React.useState(DEFAULT_PAGE_SIZE);
   const [loading, setLoading] = React.useState(true);
@@ -132,7 +132,7 @@ export function OperationLogPage({ query, canViewAll = true }: OperationLogPageP
     );
   }, [query]);
 
-  const openDetail = React.useCallback(async (log: MockOperationLogItem) => {
+  const openDetail = React.useCallback(async (log: OperationLogItem) => {
     const seq = ++detailRequestSeq.current;
     setDetail({ open: true, log, loading: true, error: null });
     try {

@@ -16,24 +16,24 @@
 import { API_MODE, VITE_API_MODE } from "../config/apiMode.ts";
 import { requestRemote } from './http.ts';
 import { LONG_REQUEST_TIMEOUT } from '../config/request.ts';
-import { OPERATION_LOGS, type MockOperationLogItem } from '../data/operationLogs.ts';
+import { OPERATION_LOGS, type OperationLogItem } from '../data/operationLogs.ts';
 
 function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
 
 export interface OperationLogListResult {
-  items: MockOperationLogItem[];
+  items: OperationLogItem[];
   total: number;
   page?: number | undefined;
   pageSize?: number | undefined;
 }
 
 function normalizeList(payload: unknown): OperationLogListResult {
-  if (Array.isArray(payload)) return { items: payload as MockOperationLogItem[], total: payload.length };
+  if (Array.isArray(payload)) return { items: payload as OperationLogItem[], total: payload.length };
   const record = payload as Record<string, unknown> | null | undefined;
   if (record && Array.isArray(record['items'])) {
-    const items = record['items'] as MockOperationLogItem[];
+    const items = record['items'] as OperationLogItem[];
     const total = Number(record['total'] ?? items.length);
     const page = Number(record['page']);
     const pageSize = Number(record['pageSize']);
@@ -47,10 +47,10 @@ function normalizeList(payload: unknown): OperationLogListResult {
   return { items: [], total: 0 };
 }
 
-function normalizeDetail(payload: unknown): MockOperationLogItem {
+function normalizeDetail(payload: unknown): OperationLogItem {
   if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
     const record = payload as Record<string, unknown>;
-    return (record['data'] && typeof record['data'] === 'object' ? record['data'] : payload) as MockOperationLogItem;
+    return (record['data'] && typeof record['data'] === 'object' ? record['data'] : payload) as OperationLogItem;
   }
   throw new Error('Invalid operation log payload');
 }
@@ -67,7 +67,7 @@ export interface OperationLogFilterParams {
   [key: string]: unknown;
 }
 
-function matchesFilter(log: MockOperationLogItem, filter: OperationLogFilterParams): boolean {
+function matchesFilter(log: OperationLogItem, filter: OperationLogFilterParams): boolean {
   const keyword = (filter.keyword || '').trim().toLowerCase();
   if (filter.module && log.moduleName !== filter.module) return false;
   if (filter.operationType && log.operationType !== filter.operationType) return false;
@@ -95,6 +95,7 @@ async function mockLogs() {
 export async function getOperationLogList(filter: OperationLogFilterParams = {}): Promise<OperationLogListResult> {
   if (API_MODE === 'remote') {
     const payload = await requestRemote('/operation-logs', {
+      exactCatalogIds: 'withId',
       params: {
         keyword: filter.keyword,
         module: filter.module,
@@ -122,9 +123,9 @@ export async function getOperationLogList(filter: OperationLogFilterParams = {})
 /**
  * 获取单条操作日志详情。
  */
-export async function getOperationLogDetail(id: number | string): Promise<MockOperationLogItem> {
+export async function getOperationLogDetail(id: number | string): Promise<OperationLogItem> {
   if (API_MODE === 'remote') {
-    const payload = await requestRemote(`/operation-logs/${encodeURIComponent(id)}`);
+    const payload = await requestRemote(`/operation-logs/${encodeURIComponent(id)}`, { exactCatalogIds: 'withId' });
     return normalizeDetail(payload);
   }
 
