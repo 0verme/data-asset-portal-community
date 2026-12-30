@@ -421,14 +421,16 @@ class GovernanceTests(unittest.TestCase):
                     check = SimpleNamespace(stop=Mock(), deadline=0.01)
                     check.stop.is_set.return_value = False
 
+                    gate = Mock()
+
                     def interrupt(**kwargs):
+                        gate.acquire.side_effect = AssertionError("waited again after cancellation or expiry")
                         if reason == "cancel":
                             check.stop.is_set.return_value = True
                         else:
                             clock.monotonic.return_value = check.deadline
                         return when == "acquired"
 
-                    gate = Mock()
                     gate.acquire.side_effect = interrupt
                     if when == "before":
                         interrupt()
@@ -448,6 +450,29 @@ class GovernanceTests(unittest.TestCase):
                         gate.acquire.assert_called_once()
                         self.assertLessEqual(gate.acquire.call_args.kwargs["timeout"], check.deadline)
                     self.assertEqual(int(when == "acquired"), gate.release.call_count)
+
+    def test_writer_checks_permissions_after_waiting(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+        from unittest.mock import Mock
+
+        lock = self.machine.governance_write_lock
+        waiting = Event()
+
+        def acquire(**kwargs):
+            waiting.set()
+            return lock.acquire(**kwargs)
+
+        observed = Mock(acquire=acquire, release=lock.release)
+        with patch.object(self.machine, "governance_write_lock", observed), ThreadPoolExecutor(1) as pool:
+            with lock:
+                pending = pool.submit(self.send, "reports", submission(), 403)
+                self.assertTrue(waiting.wait(2))
+                self.change("DELETE FROM p_role_permission WHERE role_code='reader' AND permission_code=?",
+                            (PERMISSIONS[1],))
+            self.assertEqual("SCOPE_DENIED", pending.result()["code"])
+        for table in ("p_health_report", "p_health_receipt", "p_operation_log"):
+            self.assertEqual(0, self.sql.execute(f"SELECT count(*) FROM {table}").fetchone()[0])
 
     def test_failed_connection_releases_writer_and_reads_do_not_queue(self):
         from backend.app.db import health_transaction
