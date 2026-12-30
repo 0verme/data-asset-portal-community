@@ -13,12 +13,17 @@ export function isFieldMappingLoadModeKey(mode: string): mode is keyof typeof LO
   return Object.prototype.hasOwnProperty.call(LOAD_MODE_META, mode);
 }
 
+export function fieldMappingLoadModeValue(value: unknown): string {
+  const raw = String(value ?? "");
+  return raw.trim() ? raw : "";
+}
+
 export function isKnownFieldMappingLoadMode(value: unknown): boolean {
-  return isFieldMappingLoadModeKey(String(value ?? "").trim());
+  return isFieldMappingLoadModeKey(fieldMappingLoadModeValue(value));
 }
 
 export function formatFieldMappingLoadMode(value: unknown): string {
-  const rawValue = String(value ?? "").trim();
+  const rawValue = fieldMappingLoadModeValue(value);
   if (!rawValue) return "未设置";
   return isFieldMappingLoadModeKey(rawValue) ? LOAD_MODE_META[rawValue].label : `未知（${rawValue}）`;
 }

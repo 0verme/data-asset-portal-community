@@ -219,6 +219,10 @@ test("field mapping statistics do not treat missing targets or unknown modes as 
     ["full_zip", "全量拉链", true],
     ["incremental", "未知（incremental）", false],
     ["future_mode", "未知（future_mode）", false],
+    ["full ", "未知（full ）", false],
+    ["FULL", "未知（FULL）", false],
+    [" incr", "未知（ incr）", false],
+    ["   ", "未设置", false],
     [null, "未设置", false],
     ["", "未设置", false],
   ] as const) {

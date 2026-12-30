@@ -2,7 +2,7 @@
 
 from contextlib import closing, contextmanager
 from secrets import randbits
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from sqlalchemy import BigInteger, delete, event, literal, select
 from sqlalchemy.sql import visitors
@@ -134,6 +134,47 @@ class MappingReadContract:
                         self.assertIn("dap.p_field_mapping", sql)
                         self.assertNotIn(term, sql)
                         self.assertEqual(sql.count("?"), len(binds))
+
+    def test_mapping_read_export_first_batch_and_owned_connection_release(self):
+        service, _, _, system = self._mapping_fixture()
+        engine = get_engine(service._profile())
+        reads = []
+        returned = []
+
+        def observe(_connection, cursor, _sql, _parameters, context, _many):
+            # Observe the actual driver cursor, before SQLAlchemy buffers rows.
+            probe = Mock(wraps=cursor)
+            probe.description = cursor.description
+
+            def fetch(size):
+                rows = cursor.fetchmany(size)
+                reads.append(len(rows))
+                return rows
+
+            probe.fetchmany.side_effect = fetch
+            probe.fetchall.side_effect = AssertionError("unbounded export fetch")
+            context.cursor = probe
+
+        def checkin(*_args):
+            returned.append(True)
+
+        for target, event_name, listener in (
+            (engine, "after_cursor_execute", observe), (engine.pool, "checkin", checkin),
+        ):
+            event.listen(target, event_name, listener)
+            self.addCleanup(event.remove, target, event_name, listener)
+
+        for export in (service.iter_field_mapping_export_batches, service.iter_table_mapping_export_batches):
+            with self.subTest(export=export.__name__), patch(
+                "backend.app.services.field_mapping_service.FIELD_MAPPING_EXPORT_BATCH_SIZE", 2
+            ):
+                reads.clear()
+                returned.clear()
+                with closing(export({"sourceSystemId": str(system)})) as batches:
+                    self.assertEqual(2, len(next(batches)))
+                    self.assertEqual(2, sum(reads))
+                    self.assertEqual([], returned)
+                self.assertEqual([True], returned)
 
     def test_mapping_read_export_reuses_transaction_and_closes_early(self):
         service, tables, _, system = self._mapping_fixture()

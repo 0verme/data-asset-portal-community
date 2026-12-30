@@ -208,9 +208,9 @@ class PublicCatalogProfileSettingsTests(unittest.TestCase):
                     })
 
     def test_mapping_export_rechecks_access_after_releasing_the_cursor(self):
-        identity = Identity("reader", "Alice", "Alice")
+        identity = Identity("reader", "Alice", "Alice", session_version=7)
         for change, expected in (
-            ("allowed", 200), ("user", 401), ("role", 403),
+            ("allowed", 200), ("user", 401), ("role", 403), ("session", 401),
             ("guest-policy", 401), ("guest-profile", 403), ("close-error", 500),
         ):
             with self.subTest(change=change), patch.dict(os.environ, {
@@ -225,6 +225,10 @@ class PublicCatalogProfileSettingsTests(unittest.TestCase):
                 def subject(actor):
                     events.append(("user", actor.user))
                     finished = "closed" in events
+                    self.assertEqual(7, actor.session_version)
+                    if finished and change == "session":
+                        # The user's current session version no longer matches.
+                        return None
                     return AuthorizationSubject(
                         "alice", "reader",
                         user_enabled=not (finished and change == "user"),

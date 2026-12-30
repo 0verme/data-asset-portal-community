@@ -22,6 +22,7 @@ from datetime import date, datetime
 from typing import Any
 
 from sqlalchemy import (  # pyright: ignore[reportMissingImports]
+    String,
     and_,
     case,
     func,
@@ -78,6 +79,15 @@ FIELD_SORT_COLUMNS = {
     "mappingRule": mapping_field.c.mapping_rule,
 }
 FIELD_MAPPING_EXPORT_BATCH_SIZE = 200
+
+
+def _mapping_updated_at():
+    # Keep driver values for _format_date, including legacy SQLite text.
+    # Result typing alone avoids ISO parsing without casting or changing MAX.
+    return func.coalesce(
+        mapping_field.c.updated_at, mapping_table.c.updated_at, func.current_timestamp(),
+        type_=String(),
+    )
 
 
 class FieldMappingDataSourceError(Exception):
@@ -964,11 +974,7 @@ class FieldMappingService(AuditActorMixin):
                 "target_field_name"
             ),
             func.coalesce(mapping_field.c.mapping_rule, "待补充").label("mapping_rule"),
-            func.coalesce(
-                mapping_field.c.updated_at,
-                mapping_table.c.updated_at,
-                func.current_timestamp(),
-            ).label("updated_at"),
+            _mapping_updated_at().label("updated_at"),
         )
 
     def _row_to_field_mapping(self, row):
@@ -1105,9 +1111,23 @@ class FieldMappingService(AuditActorMixin):
         ]
         return {"items": items, "total": total, "page": page, "pageSize": page_size}
 
-    def _export_batches(self, statement, project):
-        with closing(self._db.iter_row_batches(statement, FIELD_MAPPING_EXPORT_BATCH_SIZE)) as batches:
-            for rows in batches:
+    def _export_batches(self, statement, project, *, method, params):
+        size = FIELD_MAPPING_EXPORT_BATCH_SIZE
+        with closing(self._db.iter_row_batches(statement, size)) as batches:
+            while True:
+                # Include query startup on the first fetch. Exclude CSV writing
+                # and time spent suspended in the consumer between fetches.
+                started_at = time.perf_counter()
+                try:
+                    rows = next(batches, None)
+                finally:
+                    log_slow_service_call(
+                        LOGGER, service="FieldMappingService", method=method,
+                        purpose="mapping export fetch", started_at=started_at,
+                        page_size=size, keyword=(params or {}).get("keyword"),
+                    )
+                if rows is None:
+                    return
                 yield [project(row) for row in rows]
 
     def iter_field_mapping_export_batches(self, params=None):
@@ -1117,7 +1137,9 @@ class FieldMappingService(AuditActorMixin):
             .where(*self._build_where(params))
             .order_by(*self._resolve_field_order(params))
         )
-        yield from self._export_batches(statement, self._row_to_field_mapping)
+        yield from self._export_batches(
+            statement, self._row_to_field_mapping, method="iter_field_mapping_export_batches", params=params,
+        )
 
     @staticmethod
     def _custom_field_order(params=None):
@@ -1215,13 +1237,7 @@ class FieldMappingService(AuditActorMixin):
                 field_count_expression.label("field_count"),
                 mapped_count_expression.label("mapped_count"),
                 empty_comment_count_expression.label("empty_comment_count"),
-                func.max(
-                    func.coalesce(
-                        mapping_field.c.updated_at,
-                        mapping_table.c.updated_at,
-                        func.current_timestamp(),
-                    )
-                ).label("updated_at"),
+                func.max(_mapping_updated_at()).label("updated_at"),
             )
             .group_by(
                 data_source.c.source_id,
@@ -1294,7 +1310,9 @@ class FieldMappingService(AuditActorMixin):
         # Aggregate and sort across the full match once, even for a sort by rate.
         statement, _ = self._table_projection(export_params=params or {})
         statement = statement.select_from(active_mappings()).where(*self._build_where(params))
-        yield from self._export_batches(statement, self._row_to_table_mapping)
+        yield from self._export_batches(
+            statement, self._row_to_table_mapping, method="iter_table_mapping_export_batches", params=params,
+        )
 
 
 field_mapping_service = FieldMappingService()
