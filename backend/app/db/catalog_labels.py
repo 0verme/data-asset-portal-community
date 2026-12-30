@@ -110,7 +110,7 @@ class ReferenceLabel(FunctionElement):
 
 def _policy_pattern(pattern, options):
     # A keyword page may apply the same mask hundreds of times. The
-    # provider can bind these policy constants once in a one-row CTE.
+    # provider can bind these constants once per scope in a single row.
     shared = options.get("catalog_patterns")
     if shared is None:
         return pattern

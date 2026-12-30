@@ -168,7 +168,14 @@ class KeywordSQL:
         return sql, self.params
 
     def _with_masks(self, source):
-        return f"{source} CROSS JOIN catalog_masks" if self.mask_patterns else source
+        if not self.mask_patterns:
+            return source
+        # One constant row per scope keeps bindings small without a
+        # multiply-referenced CTE, which serializes the PG field scan.
+        target = "CHAR" if self.dialect == "mysql" else "TEXT"
+        masks = ", ".join(f"CAST(? AS {target}) AS rx{i}" for i in self.mask_patterns.values())
+        self.params.extend(self.mask_patterns)
+        return f"{source} CROSS JOIN (SELECT {masks}) catalog_masks"
 
     def _expanded_source(self, patterns):
         source = self._with_masks(self.entity["from"])
@@ -188,8 +195,8 @@ class KeywordSQL:
         )
 
     def expanded_page(self, patterns, limit):
-        # Share policy regexes between the parent and the field aggregate.
-        # Only built-in projections register patterns during compilation.
+        # Collect policy regexes while compiling the projected column hits.
+        # Each scope binds them in its FROM clause before any filters.
         if self.parent_key and self.dialect != "sqlite" and self.entity.get("match_predicate"):
             self.mask_patterns = {}
         # Aggregate all term flags in one pass over the active children.
@@ -218,10 +225,6 @@ class KeywordSQL:
             f"ORDER BY CASE {priority} END, entity_rank LIMIT ?"
         )
         self.params.append(limit)
-        if self.mask_patterns:
-            target = "CHAR" if self.dialect == "mysql" else "TEXT"
-            masks = ", ".join(f"CAST(? AS {target}) AS rx{i}" for i in self.mask_patterns.values())
-            return f"WITH catalog_masks AS (SELECT {masks}) {sql}", [*self.mask_patterns, *self.params]
         return sql, self.params
 
     def _displayable(self, expressions=None):
