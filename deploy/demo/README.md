@@ -4,6 +4,16 @@ The host-local 04:00 reset and 05:00 update remain the entry points. Both use
 the existing exclusive lock on the same file. Keep that file in place during
 operation so both jobs continue to lock the same inode.
 
+## SQLite 指标身份保护
+
+在共用部署锁下同步更新 `reset-sqlite.py`、`update-sqlite.py` 和 `sqlite_maintenance.py`，包括仓库外固定的辅助脚本副本。已有普通演示库无需迁移。04:00 全量重置与 05:00 升级的自动回退路径都可能更换数据库文件。停服前核对 `metric_identity_dir` 和 SQLite 中的指标身份对象，停服后复核备份，换库前还要检查当前库。即使移除了配置、登记只在 WAL 中或仅剩部分登记对象，仍会拒绝操作。保持现有 `NO_UPDATE` 分支，未执行部署时不把它当作身份核验。
+
+遇到 `inode-bound metric catalogs` 时按以下步骤处理。
+
+1. 暂停两项任务，保留现场数据库、备份、控制目录及部署标记。禁止按下文普通演示库的手工换库方法恢复。若在回退时触发保护，保持停止写入，核对失败阶段和服务状态。
+2. 按[指标身份登记和恢复](../../docs/configuration.md#指标身份登记和恢复)核实文件、账本、资产历史及治理绑定。仅在满足恢复条件时执行同代原位恢复。保留所有退役记录，禁止回放控制目录。
+3. 若要全量重新生成演示数据，使用隔离文件和新的目录身份，重新登记并审批投影、主体、用途及发布回执。重新核验索引来源、权限和实际查询后才开放对应服务。已登记的库继续使用专用维护流程，切勿恢复普通换库任务。
+
 ## Prepare the host-local scripts
 
 Use a reviewed checkout containing #600 and this change. Record the current

@@ -18,8 +18,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from sqlite_maintenance import (
-    Refused, canonical, database_identity, file_identity, fsync_directory,
-    preserve_metadata, restore_sqlite, sidecars, sqlite_backup, temporary_file,
+    IDENTITY_ERROR, Refused, canonical, check_replaceable, database_identity, file_identity, fsync_directory,
+    preserve_metadata, reject_metric_identity, restore_sqlite, sidecars, sqlite_backup, temporary_file,
 )
 
 REPO = HERE.parents[1]
@@ -54,6 +54,8 @@ def effective_target():
         config = get_db_profile(PROFILE)
         if config["type"] != "sqlite":
             raise Refused("effective database provider is not SQLite")
+        if config.get("metric_identity_dir"):
+            raise Refused(IDENTITY_ERROR)
         config_path = Path(os.environ.get("ASSET_DB_CONFIG_PATH") or DEFAULT_CONFIG_PATH)
         return config_path.resolve(strict=True), Path(config["database"])
     finally:
@@ -130,6 +132,7 @@ class Reset:
         # Flush the old WAL through SQLite before swapping the main file. An
         # interrupted swap must never leave the old main without its commits.
         with closing(sqlite3.connect(self.database.as_uri() + "?mode=rw", uri=True)) as db:
+            reject_metric_identity(db)
             if db.execute("PRAGMA journal_mode=DELETE").fetchone() != ("delete",):
                 raise Refused("could not close the live SQLite journal")
         if self.check_target(self.original):
@@ -245,6 +248,7 @@ class Reset:
             })
         self.check_target(self.replacement_identity)
         with closing(sqlite3.connect(self.database.as_uri() + "?mode=ro", uri=True)) as db:
+            reject_metric_identity(db)
             row = db.execute(
                 "SELECT password_hash FROM p_admin_user WHERE username = ? AND status = 'ACTIVE'",
                 (ADMIN_USER["username"],),
@@ -277,7 +281,7 @@ class Reset:
             log(f"SERVICE_RECOVERY: FAIL ({reason(exc)}) state={service_state()}")
 
     def restore_database(self, stack):
-        self.check_identity(self.replacement_identity)
+        self.check_target(self.replacement_identity)
         return restore_sqlite(
             stack, self.database, self.backup, target_identity=self.replacement_identity,
             snapshot_identity=self.backup_identity, original_info=self.original_info,
@@ -313,6 +317,7 @@ class Reset:
                 self.original_info = os.fstat(fd)
                 self.original = file_identity(self.original_info)
                 self.check_target(self.original)
+                check_replaceable(self.database)
                 version = json.loads((REPO / "demo/manifest.json").read_text())["version"]
                 if type(version) is not int:
                     raise Refused("invalid seed version")
