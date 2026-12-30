@@ -509,8 +509,7 @@ class ReportAssetIdentityTests(unittest.TestCase):
                 "UPSTREAM_DEPT": {"运营管理部"},
             }.get(category, set(fallback))
         )
-        self.service._legacy_values = MagicMock(return_value=set())
-        self.service._domain_names = MagicMock(return_value={"支付"})
+        self.service._domain_exists = MagicMock(return_value=True)
         self.service._indicator_lookup = MagicMock(return_value={})
         row = {
             "asset_id": 7,
@@ -520,9 +519,8 @@ class ReportAssetIdentityTests(unittest.TestCase):
             "domain_code": "D01",
         }
         duplicate = {**row, "asset_id": 8, "table_cn_name": "B 来源订单表"}
-        self.service._asset_lookup = MagicMock(
-            return_value=({7: _asset_ref(row), 8: _asset_ref(duplicate)}, {"orders": [_asset_ref(row), _asset_ref(duplicate)]})
-        )
+        self.service._asset_lookup = MagicMock(return_value={7: _asset_ref(row), 8: _asset_ref(duplicate)})
+        self.service._legacy_asset_lookup = MagicMock(return_value={"orders": None})
 
     def _payload(self):
         return {

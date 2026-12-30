@@ -12,6 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import type { CatalogId } from "../utils/catalogId.ts";
+
 import {
   DEFAULT_ASSET_ROUTE,
   DEFAULT_API_ASSET_FILTER,
@@ -208,7 +210,7 @@ export function getModuleListRoute(moduleKey: string): NavigationRoute | null {
 export function getModuleDetailRoute(
   moduleKey: string,
   id: string | null | undefined,
-  assetId?: number | null,
+  assetId?: CatalogId | null,
 ): NavigationRoute | null {
   if (moduleKey === "dwm") {
     if (!id && assetId == null) return getModuleListRoute(moduleKey);
@@ -236,7 +238,7 @@ export function getModuleDetailRoute(
 export function getModuleEditRoute(
   moduleKey: string,
   id?: string | null,
-  assetId?: number | null,
+  assetId?: CatalogId | null,
 ): NavigationRoute | null {
   if (moduleKey === "dwm") {
     if (!id && assetId == null) return { page: "new", table: null };

@@ -40,6 +40,7 @@ export interface InFlightGetOptions {
   suppressUnauthorizedEvent?: boolean | undefined;
   signal?: AbortSignal | null | undefined;
   hasBody?: boolean | undefined;
+  exactCatalogIds?: boolean | undefined;
 }
 
 function buildGetRequestKey(options: InFlightGetOptions): string {
@@ -48,6 +49,7 @@ function buildGetRequestKey(options: InFlightGetOptions): string {
     options.credentials,
     options.timeoutMs,
     Boolean(options.suppressUnauthorizedEvent),
+    Boolean(options.exactCatalogIds),
   ]);
 }
 

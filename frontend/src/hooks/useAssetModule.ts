@@ -12,6 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import type { CatalogId } from "../utils/catalogId.ts";
+
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   deleteAssetTable,
@@ -109,9 +111,9 @@ export interface UseAssetModuleResult {
   assetBack: () => void;
   assetOpen: (table: AssetTableItem | string) => void;
   assetGoList: () => void;
-  assetGoDetail: (tableName: string, assetId?: number | null) => void;
+  assetGoDetail: (tableName: string, assetId?: CatalogId | null) => void;
   assetCreate: () => void;
-  assetEdit: (tableName: string, assetId?: number | null) => void;
+  assetEdit: (tableName: string, assetId?: CatalogId | null) => void;
   handleSaveTable: (table: AssetTableItem, oldName?: string) => Promise<void>;
   handleDeleteTable: (tableName: string) => Promise<void>;
   resetAssetNavigation: () => void;
@@ -358,7 +360,7 @@ export function useAssetModule({
   }, [navigateAsset]);
 
   const assetGoDetail = useCallback(
-    (tableName: string, assetId?: number | null): void => {
+    (tableName: string, assetId?: CatalogId | null): void => {
       if (!tableName && !assetId) {
         navigateAsset(getModuleListRoute('dwm') as AssetRoute);
         scrollMainToTop();
@@ -379,7 +381,7 @@ export function useAssetModule({
     }, 'asset:write');
   };
 
-  const assetEdit = (tableName: string, assetId?: number | null): void => {
+  const assetEdit = (tableName: string, assetId?: CatalogId | null): void => {
     requireLogin(() => {
       if (route.page === 'home' && route.readiness) pushModuleNavigationState('dwm', buildNavigationSnapshot());
       navigateAsset(getModuleEditRoute('dwm', tableName, assetId ?? null) as AssetRoute);

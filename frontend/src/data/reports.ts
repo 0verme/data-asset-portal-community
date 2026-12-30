@@ -1,8 +1,10 @@
 // Copyright 2025 Jearhe
 // Licensed under the Apache License, Version 2.0.
 
+import type { CatalogId } from "../utils/catalogId.ts";
+
 export interface RelatedTableSummary {
-  assetId?: number | null | undefined;
+  assetId?: CatalogId | null | undefined;
   refKey?: string | undefined;
   tableName: string;
   tableCn?: string | undefined;
@@ -28,9 +30,9 @@ export interface RelatedIndicatorSummary {
 }
 
 export interface RelatedIndicatorSource {
-  relationId?: number | null | undefined;
-  assetId?: number | null | undefined;
-  fieldId?: number | null | undefined;
+  relationId?: CatalogId | null | undefined;
+  assetId?: CatalogId | null | undefined;
+  fieldId?: CatalogId | null | undefined;
   tableName?: string | undefined;
   schemaName?: string | undefined;
   qualifiedName?: string | undefined;

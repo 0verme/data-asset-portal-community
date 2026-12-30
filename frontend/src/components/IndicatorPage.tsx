@@ -7,6 +7,7 @@ import {
   indicatorDimensionLabel,
 } from "../data/indicatorDimensions.ts";
 import type { IndicatorFilter } from "../routing/types.ts";
+import { warehouseReferencePath } from "../utils/catalogId.ts";
 import { formatDate, formatDateTime } from "../utils/date.ts";
 import { ActionErrorBanner, CardGridView, EmptyState, GroupView, RowActions, StatusBadge, ViewModeSwitcher, WideTableScroll } from "./common/index.ts";
 import type { ViewMode } from "./common/ViewModeSwitcher.tsx";
@@ -202,11 +203,10 @@ export function MetricDetailDrawer({ indicator, open, onClose, dimensionOptions 
                 <div className="indicator-detail-value">
                   <div>{indicator.sourceUnknownCount ? t("source.statusCount", { status: sourceStatusLabel, number: indicator.sourceUnknownCount }) : sourceStatusLabel}</div>
                   {(indicator.sources || []).map((source, index) => {
-                    const available = source.availability === "available" && source.assetId != null && Boolean(source.tableName);
                     const label = [source.qualifiedName || [source.schemaName, source.tableName].filter(Boolean).join("."), source.fieldName].filter(Boolean).join(" · ") || t("source.unknown");
-                    const href = available
-                      ? `/data-warehouse/${encodeURIComponent(source.tableName)}?assetId=${source.assetId}${source.fieldId ? `&fieldId=${source.fieldId}` : ""}`
-                      : "";
+                    const href = source.availability === "available"
+                      ? warehouseReferencePath(source.tableName, source.assetId, source.fieldId)
+                      : null;
                     return (
                       <div key={`${source.relationId || source.assetId || "unknown"}-${source.fieldId || "table"}-${index}`}>
                         {href ? <a href={href} className="crumb-link" style={{ color: "var(--ink)", textDecoration: "underline" }}>{label}</a> : <span>{t("source.relationUnknown", { name: label })}</span>}

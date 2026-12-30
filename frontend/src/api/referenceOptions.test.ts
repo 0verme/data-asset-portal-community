@@ -108,7 +108,8 @@ test("Mock fields keep stable IDs across save and rename, without descriptions o
       name: "column_" + n, cn: "字段" + n, type: "string", enum: "large value",
     })),
   });
-  const assetId = table.assetId!;
+  const assetId = table.assetId;
+  assert.ok(typeof assetId === 'number' && Number.isSafeInteger(assetId));
   const signal = new AbortController().signal;
   try {
     const summary = await getAssetCatalog({ assetId }, signal);

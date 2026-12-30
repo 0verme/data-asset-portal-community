@@ -2,7 +2,7 @@ import { useTranslation } from "react-i18next";
 import { VITE_API_MODE } from "../../config/apiMode.ts";
 import React from "react";
 
-import { getTableReferencePage, getDomains } from "../../api/assets.ts";
+import { getExactTableReferencePage, getDomains } from "../../api/assets.ts";
 import { getIndicatorReferencePage } from "../../api/indicator.ts";
 import { isRedactedReference } from "../../api/referenceOptions.ts";
 import {
@@ -144,8 +144,8 @@ function visibleValues(values: string[]) {
 
 /** Stable picker key: same-name assets stay distinguishable via assetId. */
 function tableReferenceKey(item: RelatedTableSummary): string {
-  const assetId = Number(item.assetId);
-  return Number.isInteger(assetId) && assetId > 0
+  const assetId = item.assetId;
+  return assetId != null
     ? `asset:${assetId}`
     : `table:${String(item.tableName || "")}`;
 }
@@ -214,7 +214,7 @@ export function ReportEditor({
       actionAnchor.current = { button, main, top: bounds.top };
     }
   }, []);
-  const tables = useReferencePage(getTableReferencePage, rememberAction);
+  const tables = useReferencePage(getExactTableReferencePage, rememberAction);
   const indicators = useReferencePage(getIndicatorReferencePage, rememberAction);
   const people = useReferencePage(getReportPeoplePage, rememberAction);
   const calibers = useReferencePage(getReportCaliberPage, rememberAction);
