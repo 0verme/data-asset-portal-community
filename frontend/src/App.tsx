@@ -98,16 +98,11 @@ export default function App(): React.ReactElement {
   const publicCatalog = usePublicCatalogConfig();
   const authKey = getNavigationAuthKey(authSession.auth);
   const readOwner = JSON.stringify([authKey, publicCatalog.config.profile]);
-  const lastOwner = useRef(readOwner);
 
-  // GET coalescing uses the URL, which can be identical across sessions.
-  // Detach old promises before the next owner's data-loading effects run.
-  React.useLayoutEffect(() => {
-    if (lastOwner.current !== readOwner) {
-      clearInFlightGetRequests();
-      lastOwner.current = readOwner;
-    }
-  }, [readOwner]);
+  // Drop the previous owner's in-flight GETs during commit, before any
+  // descendant (including list views with layout effects) starts reading.
+  // A parent layout effect runs too late and can split a single initial load.
+  React.useInsertionEffect(() => clearInFlightGetRequests, [readOwner]);
 
   useEffect(() => {
     setDefaultAccent(branding.site.default_accent);

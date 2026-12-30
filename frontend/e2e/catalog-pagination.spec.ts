@@ -353,9 +353,12 @@ test('indicator remote paging retries a failed page request and does not leave a
   await switchLocale('zh-CN', async () => {
     await expect(page.getByRole('heading', { name: '指标维护加载失败' })).toBeVisible();
   });
+  const pageRequests = () => fixture.requests.filter(({ pathname }) => pathname === '/api/indicators');
+  expect(pageRequests()).toHaveLength(1);
   await page.getByRole('button', { name: '重新加载' }).click();
   await expect(page.locator('table.dt tbody tr')).toHaveCount(20, { timeout: 20_000 });
-  expect(fixture.requests.length).toBeGreaterThan(0);
+  expect(pageRequests()).toHaveLength(2);
+  expect(pageRequests()[1]?.href).toBe(pageRequests()[0]?.href);
 });
 
 test('report detail error returns focus to the same row action after a manual retry', async ({ page }) => {
