@@ -196,3 +196,9 @@ JDBC 适配器核对 `p_indicator_source(source_asset_id, source_field_id)`，�
 ## `0030_catalog_write_capacity`
 
 DWS 基线已经使用 `TEXT`。`p_report_asset.related_tables_json`、`related_indicators_json` 要求非空且默认值为空数组。`p_indicator_item.caliber_sql` 与 `p_indicator_change_log.before_json`、`after_json` 要求可空且无默认值。五列均匹配才采纳，缺表、缺列或定义不符时报告冲突。适配器不执行扩容 DDL。按[真库预检](REAL_DWS_VALIDATION.md#0030_catalog_write_capacity-preflight)核对实际环境。
+
+## `0031_health_reports`
+
+资产绑定和体检报告分别按 `binding_id` 和 `report_id` 做 HASH 分布。发现明细同时关联这两类对象，跟踪表同时约束问题键与待办，回执按请求去重并关联报告。这三张表使用复制分布。明细保留与报告一致的检查时间，按 `(finding_key, checked_at, report_id)` 建索引以查询最近一次发现。六条新增关系由应用维护，见[逻辑关系检查](../../docs/dws/app-dws-healthcheck.sql)。JDBC 增量检查列、主键、唯一约束和索引。缺失表或普通索引可重试补齐，冲突则阻止版本推进。
+
+离线基线和模拟 JDBC 测试覆盖新装、增量、部分安装、冲突与重复执行。真实 DWS 仍需核对唯一约束、复制开销、索引计划和事务一致性。迁移不启用机器写入。回退按[部署手册](../../DEPLOYMENT.md#5-database-migration)在隔离副本恢复并验证。

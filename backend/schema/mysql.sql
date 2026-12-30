@@ -759,3 +759,73 @@ CREATE TABLE IF NOT EXISTS p_governance_todo_event (
     PRIMARY KEY (todo_id, row_version),
     FOREIGN KEY (todo_id) REFERENCES p_governance_todo(todo_id) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS p_health_binding (
+    binding_id VARCHAR(36) NOT NULL,
+    catalog_id VARCHAR(64) NOT NULL,
+    module VARCHAR(16) NOT NULL,
+    asset_pk BIGINT NOT NULL,
+    asset_key VARCHAR(256) NOT NULL,
+    parent_pk BIGINT,
+    parent_key VARCHAR(256),
+    active VARCHAR(1) NOT NULL,
+    PRIMARY KEY (binding_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+CREATE INDEX idx_health_asset ON p_health_binding (module, asset_pk, active);
+CREATE INDEX idx_health_parent ON p_health_binding (module, parent_pk, active);
+CREATE INDEX idx_health_catalog_asset ON p_health_binding (catalog_id, module, asset_pk, active);
+
+CREATE TABLE IF NOT EXISTS p_health_report (
+    report_id VARCHAR(36) NOT NULL,
+    catalog_id VARCHAR(64) NOT NULL,
+    subject VARCHAR(64) NOT NULL,
+    source VARCHAR(16) NOT NULL,
+    policy_revision BIGINT NOT NULL,
+    title VARCHAR(160) NOT NULL,
+    summary TEXT NOT NULL,
+    coverage_json TEXT NOT NULL,
+    checked_at DATETIME NOT NULL,
+    PRIMARY KEY (report_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+CREATE INDEX idx_health_checked ON p_health_report (checked_at, report_id);
+CREATE INDEX idx_health_subject ON p_health_report (catalog_id, subject, checked_at, report_id);
+
+CREATE TABLE IF NOT EXISTS p_health_finding (
+    report_id VARCHAR(36) NOT NULL,
+    position INTEGER NOT NULL,
+    binding_id VARCHAR(36) NOT NULL,
+    rule_code VARCHAR(64),
+    finding_key VARCHAR(64),
+    evidence_json TEXT NOT NULL,
+    recommendation TEXT NOT NULL,
+    checked_at DATETIME NOT NULL,
+    PRIMARY KEY (report_id, position),
+    FOREIGN KEY (report_id) REFERENCES p_health_report(report_id) ON DELETE RESTRICT,
+    FOREIGN KEY (binding_id) REFERENCES p_health_binding(binding_id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+CREATE INDEX idx_health_binding ON p_health_finding (binding_id, report_id);
+CREATE INDEX idx_health_finding ON p_health_finding (finding_key, checked_at, report_id);
+
+CREATE TABLE IF NOT EXISTS p_health_tracking (
+    finding_key VARCHAR(64) NOT NULL,
+    todo_id VARCHAR(36) NOT NULL,
+    binding_id VARCHAR(36) NOT NULL,
+    latest_report_id VARCHAR(36) NOT NULL,
+    last_seen_at DATETIME NOT NULL,
+    PRIMARY KEY (finding_key),
+    CONSTRAINT uq_health_todo UNIQUE (todo_id),
+    FOREIGN KEY (todo_id) REFERENCES p_governance_todo(todo_id) ON DELETE RESTRICT,
+    FOREIGN KEY (binding_id) REFERENCES p_health_binding(binding_id) ON DELETE RESTRICT,
+    FOREIGN KEY (latest_report_id) REFERENCES p_health_report(report_id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+CREATE INDEX idx_health_tracking ON p_health_tracking (binding_id);
+
+CREATE TABLE IF NOT EXISTS p_health_receipt (
+    receipt_key VARCHAR(64) NOT NULL,
+    payload_hash VARCHAR(64) NOT NULL,
+    report_id VARCHAR(36) NOT NULL,
+    result_json MEDIUMTEXT NOT NULL,
+    created_at DATETIME NOT NULL,
+    PRIMARY KEY (receipt_key),
+    FOREIGN KEY (report_id) REFERENCES p_health_report(report_id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;

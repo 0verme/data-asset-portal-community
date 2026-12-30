@@ -20,6 +20,7 @@
 | push | `p_push_system`, `p_push_job`, `p_push_job_field`, `p_push_change_log` |
 | report | `p_report_asset` |
 | governanceTodos | `p_governance_todo`, `p_governance_todo_asset`, `p_governance_todo_event` |
+| 资产体检报告 | `p_health_binding`, `p_health_report`, `p_health_finding`, `p_health_tracking`, `p_health_receipt` |
 | 手工码表登记 | `p_manual_code_table`, `p_manual_code_registration`, `p_manual_code_table_standard` |
 | 静态来源候选 | `p_ref_candidate_scope`, `p_ref_candidate_release`, `p_ref_candidate_binding`, `p_ref_candidate_decision`, `p_ref_candidate_evidence` |
 | lineage | `p_lineage_snapshot`, `p_lineage_node`, `p_lineage_edge` |

@@ -6,6 +6,30 @@
   "priority": { "urgent": "紧急", "high": "高", "medium": "中", "low": "低" },
   "assetType": { "table": "数仓表", "indicator": "指标", "report": "报表", "api": "API" },
   "source": { "manual": "手工", "system": "系统", "ai": "AI" },
+  "reports": {
+    "title": "体检报告", "detail": "体检报告详情", "back": "返回报告列表", "search": "搜索体检报告",
+    "all": "全部报告", "empty": "未找到体检报告", "latest": "最新报告", "todoHistory": "同一问题的报告",
+    "assetHistory": "资产体检历史", "fixed": "体检待办的关联资产固定，无法增删。",
+    "issue": "体检问题", "lastSeen": "最近发现", "openTodo": "查看待办",
+    "catalog": "资产目录", "policy": "授权策略版本", "checkedAt": "检查时间", "results": "检查结果",
+    "summary": "已检查 {{checked}} 项 · 问题 {{issues}} 项", "area": "模块", "scope": "检查范围与覆盖情况",
+    "scopeHint": "统计仅覆盖获准检查的对象。破折号表示无可用数据。未检查、无权、未知或截断的范围仍需核实，不能据此认定整改完成。",
+    "findings": "检查明细", "occurrences": "涉及 {{number}} 处", "evidence": "证据来源", "missing": "缺失字段",
+    "impact": "影响范围", "advice": "建议", "snapshot": "快照", "downstream": "可见下游 {{number}} 项",
+    "truncated": "结果已截断", "observation": "检查对象",
+    "severity": { "error": "错误", "warning": "警告", "unknown": "风险未知", "none": "检查范围内未发现问题" },
+    "module": { "dwm": "数据仓库", "indicator": "指标", "report": "报表", "apiAsset": "API 资产",
+      "upstream": "上游卸数", "mapping": "字段映射", "root": "词根", "push": "数据推送", "codeTable": "码值表", "lineage": "血缘审计" },
+    "status": { "checked": "已检查", "partial": "部分检查", "unknown": "未知", "unauthorized": "无权检查", "not_checked": "未检查" },
+    "counts": { "checked": "已检查", "affected": "受影响", "issues": "问题", "sampled": "已取证", "unknown": "未知", "excluded": "已排除" },
+    "rules": {
+      "systemDescription": "缺少系统说明", "METRIC_DEFINITION_GAPS": "指标定义不完整", "ROOT_DEFINITION_GAPS": "词根定义不完整",
+      "PUSH_JOB_GAPS": "推送任务信息不完整", "CODE_TABLE_GAPS": "码值表登记不完整", "REPORT_LINK_MISSING": "缺少报表关联",
+      "API_LINK_MISSING": "缺少 API 关联", "MAPPING_FIELDS_MISSING": "缺少映射字段", "FIELD_MAPPING_GAPS": "字段映射不完整"
+    },
+    "kind": { "catalog_record": "目录记录", "approved_fields": "已授权字段", "public_audit": "公开审计", "summary": "检查汇总" },
+    "boundary": { "unknown": "未知", "within_visible_boundary": "可见范围内", "bounded": "范围受限", "unauthorized": "无权查询" }
+  },
   "fields": {
     "title": "标题", "description": "描述", "status": "状态", "priority": "优先级", "assignee": "负责人",
     "dueDate": "截止日期", "note": "处理备注", "resolution": "整改说明", "assets": "关联资产",

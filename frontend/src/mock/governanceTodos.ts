@@ -10,6 +10,7 @@ import { getUsers, registerMockAssigneeSync } from "../api/systemUsers.ts";
 import { actionsFor, assetKey, needsReason, priorities, views } from "../components/governanceTodos/model.ts";
 import { serializeCsvRows } from "../utils/csv.ts";
 import type {
+  HealthAsset, HealthReport, HealthReportDetail, ReportQuery,
   Todo, TodoActionInput, TodoAsset, TodoAssetType, TodoBatchInput, TodoHistory, TodoInput,
   TodoList, TodoPage, TodoQuery, TodoStatus, TodoView,
 } from "../api/governanceTodos.ts";
@@ -128,14 +129,72 @@ function seed(assets: Map<string, TodoAsset>, users: { id: string; username: str
       }, action);
     }
   });
+  const table = assets.get("table:1");
+  const latest = demoReports[0];
+  if (table && latest) {
+    const { checkedAt } = latest;
+    record({
+      id: "demo-health", version: 1, title: "MISSING_OWNER · " + table.name, description: "", note: "", resolution: "",
+      source: "ai", priority: "medium", assignee: null, status: "pending", deleted: false, overdue: false,
+      createdBy: "ai", updatedBy: "ai", createdAt: checkedAt, updatedAt: checkedAt, dueDate: null, assets: [table],
+      health: { asset: checkedAsset(table), reportId: latest.id, ruleCode: "MISSING_OWNER", lastSeenAt: checkedAt },
+    }, "create");
+  }
+}
+
+const demoReports = (["ai", "system"] as const).map((source, index): HealthReport => ({
+  id: "demo-report-" + index, catalogId: "demo", source, title: index ? "Warehouse baseline" : "Warehouse review",
+  summary: "One warehouse table has no owner. Other modules were not checked.",
+  checkedAt: new Date(Date.now() - (14 + index) * 86400000).toISOString(), policyRevision: 1,
+  severity: "warning", checkedCount: 1, issueCount: 1,
+}));
+
+function checkedAsset(table: TodoAsset): HealthAsset {
+  return { module: "dwm", bindingId: "demo-table", assetId: table.assetId, name: table.name };
+}
+
+async function reportContext() {
+  identity();
+  if (!hasPermission(getInitialAuth(), "metadata:read")) fail(403);
+  const { assets, rows } = await visible();
+  const table = assets.get("table:1");
+  return { asset: table && checkedAsset(table), todo: rows.find(item => item.id === "demo-health") };
+}
+
+export async function getHealthReports({ q = "", todoId, bindingId, page, pageSize }: ReportQuery) {
+  const { asset, todo } = await reportContext();
+  return paginate(demoReports.filter(row => asset && (!todoId || todoId === todo?.id)
+    && (!bindingId || bindingId === asset.bindingId)
+    && [row.title, row.summary].some(value => value.toLowerCase().includes(q.trim().toLowerCase()))), page, pageSize);
+}
+
+export async function getHealthReport(id: string): Promise<HealthReportDetail> {
+  const { asset, todo } = await reportContext();
+  const row = demoReports.find(item => item.id === id);
+  if (!row || !asset) fail(404);
+  return {
+    ...row,
+    coverage: [
+      { module: "dwm", status: "checked", checked: 1, affected: 1, issues: 1, sampled: 1, excluded: 0, unknown: 0 },
+      { module: "lineage", status: "not_checked", checked: null, affected: null, issues: null, sampled: 0, excluded: null, unknown: null },
+    ],
+    findings: [{
+      position: 1, asset, ruleCode: "MISSING_OWNER", severity: "warning", count: 1, evidenceKind: "catalog_record",
+      missingFields: ["owner_name"], recommendation: "Confirm the owner with the warehouse team.",
+      impact: { coverage: "bounded", downstreamCount: 2, truncated: true, snapshotId: "demo-snapshot" },
+      todo: todo ? { id: todo.id, status: todo.status, deleted: todo.deleted } : null,
+    }],
+  };
 }
 
 async function visible() {
   const { canDelete } = identity();
+  const canReadReports = hasPermission(getInitialAuth(), "metadata:read");
   const [assets, users] = await Promise.all([catalog(), records.size ? [] : getUsers()]);
   if (!records.size) seed(assets, users);
   const rows = [...records.values()]
-    .filter((todo) => (!todo.deleted || canDelete) && [...references.get(todo.id)!].every((key) => assets.has(key)))
+    .filter((todo) => (!todo.deleted || canDelete) && (!todo.health || canReadReports)
+      && [...references.get(todo.id)!].every((key) => assets.has(key)))
     .map((todo) => withOverdue({ ...todo, assets: todo.assets.map((a) => assets.get(assetKey(a))!) }));
   return { assets, rows };
 }
@@ -209,10 +268,12 @@ async function save(input: TodoInput, target?: Pick<Todo, "id" | "version">) {
   if (!input.title.trim() || input.assets.length > 30) fail(422);
   const linked = input.assets.map(({ assetType, assetId }) => assets.get(assetType + ":" + assetId) ?? fail(422));
   if (new Set(linked).size !== linked.length) fail(422);
+  if (previous?.health && (linked.length !== previous.assets.length ||
+    linked.some((item, index) => item !== previous.assets[index]))) fail(422);
   const now = new Date().toISOString();
   return record({
     id: previous?.id ?? crypto.randomUUID(), version: (previous?.version ?? 0) + 1,
-    source: "manual", status: previous?.status ?? "pending", deleted: false, overdue: false,
+    source: previous?.source ?? "manual", health: previous?.health, status: previous?.status ?? "pending", deleted: false, overdue: false,
     createdAt: previous?.createdAt ?? now, createdBy: previous?.createdBy ?? user, updatedBy: user, updatedAt: now,
     title: input.title.trim(), description: input.description, note: input.note, resolution: input.resolution,
     priority: input.priority, assignee: input.assignee, dueDate: input.dueDate, assets: linked,

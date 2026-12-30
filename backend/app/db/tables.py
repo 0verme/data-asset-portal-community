@@ -20,6 +20,13 @@ from .governance_todos_v1 import (
     event as governance_todo_event,
     todo as governance_todo,
 )
+from .health_reports_v1 import (
+    binding as health_binding,
+    finding as health_finding,
+    receipt as health_receipt,
+    report as health_report,
+    tracking as health_tracking,
+)
 from .metadata import metadata
 
 # pyright: reportMissingImports=false

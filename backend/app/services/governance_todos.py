@@ -39,6 +39,10 @@ def _timestamp(value):
     return str(value).replace(" ", "T")
 
 
+def _references(items):
+    return {(a["assetType"], a["assetId"]) for a in items}
+
+
 def _assets(items):
     return ", ".join(sorted(f"{a['assetType']}:{a['assetId']}" for a in items))
 
@@ -96,6 +100,7 @@ def sync_assignee(db, username, replacement):
 class GovernanceTodos:
     def __init__(self, actor, permissions):
         self.actor = actor
+        self.permissions = permissions
         self.can_delete = DELETE in permissions
         self.today = date.today().isoformat()
         self.db = CoreAccess(
@@ -182,8 +187,13 @@ class GovernanceTodos:
 
     def _items(self, rows):
         assets = self.catalog.active([r["todo_id"] for r in rows])
+        items = [_to_item(r, assets[r["todo_id"]], self.today) for r in rows]
+        machine = {item["id"]: item for item in items if item["source"] in ("ai", "system")}
+        if machine:
+            from .health_reports import HealthReports
+            HealthReports(self).attach(machine)
         self._check_page(rows)
-        return [_to_item(r, assets[r["todo_id"]], self.today) for r in rows]
+        return items
 
     def page(self, query):
         filters, views = self._filters(query)
@@ -204,10 +214,12 @@ class GovernanceTodos:
             audit.operation_desc = "按授权范围导出治理待办"
             for start in range(0, len(rows), 200):
                 for item in self._items(rows[start:start + 200]):
+                    refs = _assets(item["assets"])
+                    if not refs and item.get("health"):
+                        asset = item["health"]["asset"]
+                        refs = f"{asset['module']}:{asset['assetId']}"
                     yield [item[k] for k in ("id", *FIELDS, "status", "source", "createdBy",
-                                              "createdAt", "updatedBy", "updatedAt", "deleted", "overdue")] + [
-                        _assets(item["assets"])
-                    ]
+                                              "createdAt", "updatedBy", "updatedAt", "deleted", "overdue")] + [refs]
 
     def _scope(self, key):
         clauses = [todo.c.todo_id == key, self.catalog.visible()]
@@ -235,8 +247,40 @@ class GovernanceTodos:
         ]
         return page
 
+    @staticmethod
+    def _new(actor, key, values, now, source):
+        return dict(**values, todo_id=key, row_version=1, source=source, created_by=actor,
+                    created_at=now, is_deleted="N", status="pending")
+
+    @classmethod
+    def create_findings(cls, tx, actor, source, tasks):
+        """Internal, bound first observations only. No update operation for machines."""
+        if source not in ("ai", "system"):
+            raise ValueError("invalid source")
+        rows, links, events = [], [], []
+        now = datetime.now()
+        for task in tasks:
+            key, asset = task["id"], task["asset"]
+            if not asset["bindingId"]:
+                raise ValueError("missing reviewed identity")
+            values = dict(title=task["title"], description=task["description"], note="", resolution="",
+                          priority=task["priority"], assignee=None, due_date=None, updated_by=actor, updated_at=now)
+            rows.append(cls._new(actor, key, values, now, source))
+            if task["native"]:
+                links.append(dict(todo_id=key, asset_type=task["native"], asset_pk=task["pk"], active="Y"))
+            reference = dict(assetType=task["native"] or asset["module"], assetId=asset["assetId"])
+            changes = _changes({}, _to_item(rows[-1], [reference], now.date().isoformat()))
+            events.append(cls._make_event(actor, key, 1, "create", "", changes))
+        tx.add(todo, rows)
+        tx.add(link, links)
+        tx.add(event, events)
+
     def _event(self, key, version, action, reason, changes):
-        return dict(todo_id=key, row_version=version, actor=self.actor, action=action, reason=reason,
+        return self._make_event(self.actor, key, version, action, reason, changes)
+
+    @staticmethod
+    def _make_event(actor, key, version, action, reason, changes):
+        return dict(todo_id=key, row_version=version, actor=actor, action=action, reason=reason,
                     changes_json=json.dumps(changes, ensure_ascii=False), created_at=datetime.now())
 
     def _lock(self, keys):
@@ -282,6 +326,8 @@ class GovernanceTodos:
                 if before.get("deleted"):
                     raise _conflict()
                 resolved = self.catalog.resolve(body.assets)
+                if before.get("health") and _references(before["assets"]) != _references(resolved.values()):
+                    raise TodoError(422, "ASSET_UNAVAILABLE", "体检关联不可变更")
                 values = body.model_dump(include=set(FIELDS))
                 values["due_date"] = values.pop("dueDate")
             else:
@@ -289,16 +335,14 @@ class GovernanceTodos:
             now = datetime.now()
             values.update(updated_by=self.actor, updated_at=now)
             if action == "create":
-                self.db.execute(insert(todo).values(**values, todo_id=key, row_version=1, source="manual",
-                                                    created_by=self.actor, created_at=now,
-                                                    is_deleted="N", status="pending"))
+                self.db.execute(insert(todo).values(**self._new(self.actor, key, values, now, "manual")))
             else:
                 changed = self.db.execute(update(todo).where(
                     todo.c.todo_id == key, todo.c.row_version == body.version
                 ).values(**values, row_version=body.version + 1))
                 if changed != 1:
                     raise _conflict()
-            if action in ("create", "update"):
+            if action in ("create", "update") and not before.get("health"):
                 self.catalog.replace(key, resolved)
             after = self.detail(key)
             changes = _changes(before, after)

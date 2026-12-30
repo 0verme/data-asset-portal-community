@@ -8,6 +8,7 @@ from unittest.mock import patch
 from sqlalchemy import create_mock_engine
 
 from backend.app.db.governance_todos_v1 import asset, event, todo
+from backend.app.db.health_reports_v1 import binding, finding, receipt, report, tracking
 from backend.app.migrations import governance_tables
 
 # pi-lens-ignore: reportMissingImports
@@ -163,6 +164,52 @@ class MigrationSchemaParityTests(unittest.TestCase):
                     self.assertEqual(3, ddl.count("utf8mb4_0900_ai_ci"))
                     self.assertIn("changes_json MEDIUMTEXT", ddl)
 
+    def test_health_increment_targets_existing_todo_and_retains_check_prefixed_column(self):
+        tables = (binding, report, finding, tracking, receipt)
+        for dialect in SUPPORTED_DIALECTS:
+            with self.subTest(dialect=dialect):
+                model = baseline_schema(dialect)
+                for table in tables:
+                    self.assertEqual(set(table.c.keys()), set(model.tables[table.name].columns))
+                stamp = model.tables[report.name].columns["checked_at"]
+                self.assertFalse(stamp.nullable)
+                detail = model.tables[finding.name]
+                self.assertEqual(stamp, detail.columns["checked_at"])
+                self.assertEqual(("finding_key", "checked_at", "report_id"),
+                                 detail.indexes["idx_health_finding"].columns)
+
+        for dialect, schema in (("sqlite", "dwp"), ("postgresql", "tenant"), ("mysql", None)):
+            with self.subTest(dialect=dialect):
+                statements = []
+
+                def record(statement, *args, **kwargs):
+                    statements.append(str(statement.compile(dialect=connection.dialect)))
+
+                connection = create_mock_engine(f"{dialect}://", record)
+                with patch.object(governance_tables, "op") as op, patch.object(governance_tables.sa, "inspect") as inspect:
+                    op.get_bind.return_value = connection
+                    op.get_context.return_value.opts = {"version_table_schema": schema}
+                    inspect.return_value.has_table.return_value = False
+                    with self.assertRaisesRegex(RuntimeError, "Missing governance parent p_governance_todo"):
+                        governance_tables.install_governance_tables(tables, strict=True, parents=(todo,))
+                    self.assertEqual([], statements)
+                    inspect.return_value.has_table.side_effect = lambda name, schema: name == todo.name
+                    governance_tables.install_governance_tables(tables, strict=True, parents=(todo,))
+
+                ddl = "\n".join(statements)
+                self.assertNotIn("__app__", ddl)
+                self.assertEqual(5, ddl.count("CREATE TABLE "))
+                self.assertEqual(8, ddl.count("CREATE INDEX "))
+                self.assertEqual(6, ddl.count("ON DELETE RESTRICT"))
+                target = "tenant.p_governance_todo" if dialect == "postgresql" else "p_governance_todo"
+                self.assertIn(f"REFERENCES {target} (todo_id) ON DELETE RESTRICT", ddl)
+                self.assertIn("uq_health_todo UNIQUE (todo_id)", ddl)
+                self.assertIn("p_health_finding (finding_key, checked_at, report_id)", ddl)
+                if dialect == "mysql":
+                    self.assertEqual(5, ddl.count("ENGINE=InnoDB"))
+                    self.assertEqual(5, ddl.count("utf8mb4_0900_ai_ci"))
+                    self.assertIn("result_json MEDIUMTEXT", ddl)
+
     def test_table_inventory_is_identical(self):
         expected = set(baseline_tables("sqlite"))
         for dialect in SUPPORTED_DIALECTS:
@@ -184,13 +231,13 @@ class MigrationSchemaParityTests(unittest.TestCase):
     def test_sqlite_postgresql_mysql_keep_physical_foreign_keys_and_dws_keeps_logical_contract(self):
         models = {dialect: baseline_schema(dialect) for dialect in SUPPORTED_DIALECTS}
         expected = set(DWS_LOGICAL_RELATIONSHIPS)
-        self.assertEqual(15, len(expected))
+        self.assertEqual(21, len(expected))
 
         for dialect in ("sqlite", "postgresql", "mysql"):
             with self.subTest(dialect=dialect):
                 inventory = _physical_relationship_inventory(models[dialect])
                 self.assertEqual(expected, inventory)
-                self.assertEqual(15, len(inventory))
+                self.assertEqual(21, len(inventory))
 
         dws = models["dws"]
         self.assertEqual(

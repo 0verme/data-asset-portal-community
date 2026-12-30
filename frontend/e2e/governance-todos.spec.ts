@@ -29,13 +29,49 @@ test("Mock: a reader opens the English mobile to-do list without maintenance con
   await expect(page).toHaveURL(/\/governance-todos$/);
   await expect(page.getByRole("heading", { name: "Governance To-Dos" })).toBeVisible();
   await expect(page.locator(".todo-table tbody tr").first()).toBeVisible();
-  await expect(page.getByRole("button", { name: /New to-do|Bulk edit|Export CSV|Edit/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /New to-do|Bulk edit|Export CSV|Edit|Health reports/ })).toHaveCount(0);
+  await expect(page.locator(".todo-table")).not.toContainText("MISSING_OWNER");
   await expect(page.getByRole("tab", { name: /Trash/ })).toHaveCount(0);
   await page.getByRole("button", { name: "核对销售额与净销售额的退款统计范围", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.locator(".todo-history li").first()).toBeVisible();
   await expect(dialog.getByRole("button", { name: /Edit|Delete|Submit for review/ })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test("Mock: health evidence links to a pinned to-do, issue history and the authorized asset", async ({ page }) => {
+  await mockSession(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+  await page.goto("/governance-todos?lang=en-US");
+  await page.getByRole("button", { name: "Health reports", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.locator(".health-report-list li")).toHaveCount(2);
+  await dialog.getByRole("searchbox").fill("review");
+  await expect(dialog.locator(".health-report-list li")).toHaveCount(1);
+  await dialog.getByRole("button", { name: "Warehouse review" }).click();
+  await expect(dialog.locator(".report-unchecked")).toContainText("Not checked");
+  await expect(dialog.locator(".report-finding")).toContainText("Truncated");
+  await expect(dialog.locator(".report-finding")).toContainText("owner_name");
+  await page.screenshot({ path: test.info().outputPath("health-report.png"), animations: "disabled" });
+  await dialog.getByRole("button", { name: "View to-do" }).click();
+  await dialog.getByRole("button", { name: "Edit", exact: true }).click();
+  await expect(dialog.locator(".todo-picker .todo-asset")).toContainText("dwm_product_sku_detail_di");
+  await expect(dialog.locator(".todo-picker button")).toHaveCount(0);
+  await dialog.getByRole("textbox", { name: "Work notes" }).fill("Waiting for an owner");
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(dialog.locator(".todo-history li").first()).toContainText("Work notes");
+  await dialog.getByRole("button", { name: "Latest report" }).click();
+  await expect(dialog.locator(".todo-detail h2")).toHaveText("Warehouse review");
+  await dialog.getByRole("button", { name: "View to-do" }).click();
+  await dialog.getByRole("button", { name: "Reports for this issue" }).click();
+  await expect(dialog.locator(".health-report-list li")).toHaveCount(2);
+  await dialog.getByRole("button", { name: "Warehouse baseline" }).click();
+  await dialog.getByRole("button", { name: "Asset health history" }).click();
+  await expect(dialog.locator(".health-report-list li")).toHaveCount(2);
+  await dialog.getByRole("button", { name: "Warehouse review" }).click();
+  await dialog.locator("button.todo-asset").click();
+  await expect(page).toHaveURL("/data-warehouse/dwm_product_sku_detail_di?assetId=1");
 });
 
 test("Mock: governance links open all four typed assets and incomplete lists", async ({ page }) => {

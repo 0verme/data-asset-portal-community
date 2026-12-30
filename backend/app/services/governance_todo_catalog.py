@@ -80,6 +80,8 @@ def _bad_asset():
 
 class TodoCatalog:
     def __init__(self, db, permissions):
+        from .health_reports import modules_for
+        self.modules = modules_for(permissions)
         self.db = db
         self.allowed = {k: v for k, v in CATALOG.items() if v.permission in permissions}
 
@@ -91,7 +93,11 @@ class TodoCatalog:
                  select(1).where(spec.pk == link.c.asset_pk, spec.live()).correlate(link).exists())
             for kind, spec in self.allowed.items()
         ]
-        return ~select(1).where(
+        from .health_reports import machine_task_visible
+        bound = todo.c.source == "manual"
+        if self.modules:
+            bound = or_(bound, and_(todo.c.source.in_(("ai", "system")), machine_task_visible(self.modules)))
+        return bound & ~select(1).where(
             link.c.todo_id == todo.c.todo_id, ~or_(false(), *permitted)
         ).correlate(todo).exists()
 

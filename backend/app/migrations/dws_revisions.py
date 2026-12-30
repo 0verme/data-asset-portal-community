@@ -2243,6 +2243,14 @@ class CatalogWriteCapacity(DwsRevisionAdapter):
             raise DwsMigrationError(self.revision, observed=result.summary, reason="manual catalog column repair required")
 
 
+class HealthReports(ManualGovernance):
+    revision = "0031_health_reports"
+    tables = (
+        "p_health_binding", "p_health_report", "p_health_finding",
+        "p_health_tracking", "p_health_receipt",
+    )
+
+
 class PortalExamples(SearchHotKeywords):
     revision = "0022_portal_examples"
     seed_plan = staticmethod(plan_example_upgrade)
@@ -2286,6 +2294,7 @@ ADAPTERS: tuple[DwsRevisionAdapter, ...] = (
     IndicatorSourceFieldLookup(),
     PushAuditCapacity(),
     CatalogWriteCapacity(),
+    HealthReports(),
 )
 
 _ADAPTERS_BY_REVISION: dict[str, DwsRevisionAdapter] = {

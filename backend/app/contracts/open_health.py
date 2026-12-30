@@ -3,6 +3,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field, model_validator
 
+from ..metric_ids import UUID_PATTERN
 from .open_catalog_types import Digest, Id, Label, Name, Wire
 
 HEALTH = "catalog.health"
@@ -21,6 +22,7 @@ class HealthGrant(Wire):
     parentId: Id | None = None
     parentKey: Name | None = None
     auditBatch: Digest | None = None
+    bindingId: Annotated[str, Field(pattern=UUID_PATTERN)] | None = None
 
     @model_validator(mode="after")
     def check_identity(self):

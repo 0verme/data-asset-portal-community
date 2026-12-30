@@ -9,13 +9,14 @@ from pydantic import ConfigDict, Field, model_validator
 from ..metric_ids import UUID_PATTERN
 
 from .open_catalog_types import Digest, Id, Label, Name, Wire
+from .open_governance import GOVERNANCE_SCOPES, RESULTS, SUBMIT, TODOS, Source, governance_mask
 from .open_health import HEALTH, HealthEvidence, HealthGrant, HealthIssues, HealthSummary
 from .open_lineage import Alias, Direction, Generator, LineageRootGrant, LineageSnapshotGrant, Timestamp
 
 METRIC = "catalog.metric.definition"
 LINEAGE = "catalog.lineage"
 SCOPES = ("catalog.search", "catalog.table.schema", METRIC, LINEAGE, HEALTH)
-Scope = Literal["catalog.search", "catalog.table.schema", METRIC, LINEAGE, HEALTH]
+Scope = Literal["catalog.search", "catalog.table.schema", METRIC, LINEAGE, HEALTH, SUBMIT, TODOS, RESULTS]
 MetricId = Annotated[str, Field(pattern=UUID_PATTERN)]
 
 class FieldGrant(Wire):
@@ -61,12 +62,18 @@ class Credential(Wire):
     digest: Digest
     issuedAt: int
     expiresAt: int
-    scopes: list[Scope] = Field(min_length=1, max_length=len(SCOPES))
+    scopes: list[Scope] = Field(min_length=1, max_length=len(SCOPES) + len(GOVERNANCE_SCOPES))
+
+    @property
+    def governance_mask(self):
+        return governance_mask(self.scopes)
 
     @model_validator(mode="after")
     def bounded_lifetime(self):
         if not 0 < self.expiresAt - self.issuedAt <= 30 * 86400:
             raise ValueError("invalid credential lifetime")
+        if self.governance_mask and HEALTH not in self.scopes:
+            raise ValueError("governance operations require catalog.health")
         return self
 
 
@@ -78,10 +85,13 @@ class Account(Wire):
     lineageRoots: list[LineageRootGrant] = Field(default_factory=list, max_length=128)
     lineageSnapshots: list[LineageSnapshotGrant] = Field(default_factory=list, max_length=16)
     health: list[HealthGrant] = Field(default_factory=list, max_length=128)
+    governanceSource: Source | None = None
     tokens: list[Credential] = Field(max_length=8)
 
     @model_validator(mode="after")
     def distinct_grants(self):
+        if not self.governanceSource and any(t.governance_mask for t in self.tokens):
+            raise ValueError("governance source requires explicit approval")
         tables = {t.assetId for t in self.tables}
         fields = [f.fieldId for t in self.tables for f in t.fields]
         if len(tables) != len(self.tables) or len(set(fields)) != len(fields) or len(fields) > 512:
@@ -112,7 +122,9 @@ class Account(Wire):
         ):
             raise ValueError("lineage bindings require table grants")
         approved = {table.assetId: table.name for table in self.tables}
-        if (len({(g.module, g.ref) for g in self.health}) != len(self.health)
+        bindings = [g.bindingId for g in self.health if g.bindingId]
+        if (len(bindings) != len(set(bindings))
+                or len({(g.module, g.ref) for g in self.health}) != len(self.health)
                 or len({(g.module, g.recordId) for g in self.health}) != len(self.health)):
             raise ValueError("duplicate health grant")
         for grant in self.health:

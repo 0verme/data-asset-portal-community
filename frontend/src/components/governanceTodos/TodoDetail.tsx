@@ -1,10 +1,13 @@
 import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { getTodo, getTodoHistory, type Todo, type TodoAction, type TodoAsset, type TodoHistory } from "../../api/governanceTodos.ts";
+import { getTodo, getTodoHistory, type Todo, type TodoAction, type TodoHistory } from "../../api/governanceTodos.ts";
 import { useTodoResource } from "../../hooks/useTodoResource.ts";
+import type { TodoDestination } from "../../routing/todoAssetTarget.ts";
 import { Badge, Button, Dialog, ErrorState, IconButton, TablePagination } from "../../ui/index.ts";
 import { formatDateTime } from "../../utils/date.ts";
 import { Icon } from "../ui.tsx";
+import { HealthAssetLink, HealthRule, HealthTime } from "./HealthDisplay.tsx";
+import type { ReportSelection } from "./HealthReports.tsx";
 import { actionsFor, assetKey, priorities, statuses, type TodoAccess } from "./model.ts";
 import { TodoActionDialog, TodoEditor } from "./TodoEditor.tsx";
 
@@ -91,15 +94,18 @@ interface DetailProps {
   onCancel: () => void;
   onSaved: (todo: Todo) => void;
   onUnavailable: () => void;
-  onOpenAsset: (asset: TodoAsset) => void;
+  onOpenAsset: (asset: TodoDestination) => void;
+  onOpenReports: ((selection: ReportSelection) => void) | null;
 }
 
-export function TodoDetail({ id, edit, access, onOpenAsset, onCancel, onSaved, onUnavailable }: DetailProps) {
+export function TodoDetail({ id, edit, access, onOpenAsset, onOpenReports, onCancel, onSaved, onUnavailable }: DetailProps) {
   const { t } = useTranslation("governanceTodos");
   const [editing, setEditing] = useState(edit);
   const [action, setAction] = useState<TodoAction | null>(null);
   const load = useCallback((signal: AbortSignal) => getTodo(id, signal), [id]);
   const { data: todo, error, reload, loading } = useTodoResource(load, onUnavailable);
+  const health = todo?.health;
+  const reportId = health?.reportId;
   const actions = todo ? actionsFor(todo, access) : [];
   if (todo && !todo.deleted && editing && access.canEdit) {
     return <TodoEditor todo={todo} onCancel={edit ? onCancel : () => setEditing(false)}
@@ -133,13 +139,27 @@ export function TodoDetail({ id, edit, access, onOpenAsset, onCancel, onSaved, o
           </dl>
           <h3>{t("fields.assets")}</h3>
           <div className="todo-row">
-            {!todo.assets.length && <small>{t("list.none")}</small>}
-            {todo.assets.map(asset =>
+            {!health && !todo.assets.length && <small>{t("list.none")}</small>}
+            {health ? <HealthAssetLink asset={health.asset} onOpen={onOpenAsset} /> : todo.assets.map(asset =>
               <button type="button" key={assetKey(asset)} className="todo-asset" onClick={() => onOpenAsset(asset)}>
                 <small>{t(`assetType.${asset.assetType}`)}</small>{asset.name}
                 <span className="todo-id">{asset.assetId}</span><Icon name="arrow" size={14} />
               </button>)}
           </div>
+          {health && <section className="todo-health">
+            <h3>{t("reports.issue")}</h3>
+            <p><HealthRule code={health.ruleCode} module={health.asset.module} /> · {t("reports.lastSeen")} <HealthTime value={health.lastSeenAt} /></p>
+            {onOpenReports && <div className="todo-row">
+              {reportId &&
+                <Button size="sm" onClick={() => onOpenReports({ reportId, todoId: id })}>
+                  {t("reports.latest")}
+                </Button>}
+              <Button size="sm" onClick={() => onOpenReports({ todoId: id })}>{t("reports.todoHistory")}</Button>
+              <Button size="sm" onClick={() => onOpenReports({ bindingId: health.asset.bindingId })}>
+                {t("reports.assetHistory")}
+              </Button>
+            </div>}
+          </section>}
           {(["note", "resolution"] as const).map(key =>
             <div key={key}><h3>{t(`fields.${key}`)}</h3><p>{todo[key] || t("detail.noValue")}</p></div>)}
           <div className="todo-row">

@@ -14,8 +14,38 @@ const asset = z.object({
 }).refine(({ assetType, assetId }) => assetType !== "table"
   || (/^[1-9]\d*$/.test(assetId) && Number.isSafeInteger(Number(assetId))));
 
+const count = z.number().int().nonnegative();
+const recordId = z.string().regex(/^[a-z0-9-]{1,36}$/);
+const todoStatus = z.enum(["pending", "in_progress", "review", "completed", "ignored"]);
+const moduleCode = z.enum(["dwm", "indicator", "report", "apiAsset", "upstream", "mapping", "root", "push", "codeTable", "lineage"]);
+const healthAsset = z.object({
+  bindingId: z.string().min(1), module: moduleCode, assetId: z.string().min(1), name: z.string(),
+}).refine(({ module, assetId }) => (module !== "dwm" && module !== "lineage" && module !== "mapping")
+  || (/^[1-9]\d*$/.test(assetId) && Number.isSafeInteger(Number(assetId))));
+const healthReport = z.object({
+  id: recordId, catalogId: z.string(), source: z.enum(["ai", "system"]), title: z.string(), summary: z.string(),
+  checkedAt: z.string(), policyRevision: count, severity: z.enum(["error", "warning", "unknown", "none"]),
+  issueCount: count, checkedCount: count,
+});
+const reportDetail = healthReport.extend({
+  coverage: z.array(z.object({
+    module: moduleCode, status: z.enum(["checked", "partial", "unknown", "unauthorized", "not_checked"]),
+    checked: count.nullable(), affected: count.nullable(), issues: count.nullable(), excluded: count.nullable(),
+    unknown: count.nullable(), sampled: count,
+  })),
+  findings: z.array(z.object({
+    position: count, asset: healthAsset, ruleCode: z.string().nullable(), severity: z.enum(["error", "warning"]).nullable(),
+    count, missingFields: z.array(z.string()), evidenceKind: z.string(),
+    impact: z.object({
+      coverage: z.enum(["unknown", "within_visible_boundary", "bounded", "unauthorized"]),
+      downstreamCount: count.nullable(), truncated: z.boolean(), snapshotId: z.string().nullable(),
+    }),
+    recommendation: z.string(), todo: z.object({ id: recordId, status: todoStatus, deleted: z.boolean() }).nullable(),
+  })),
+});
+
 const todo = z.object({
-  id: z.string().regex(/^[a-z0-9-]{1,36}$/),
+  id: recordId,
   version: z.number().int().positive(),
   title: z.string(),
   description: z.string(),
@@ -24,7 +54,7 @@ const todo = z.object({
   dueDate: z.string().nullable(),
   note: z.string(),
   resolution: z.string(),
-  status: z.enum(["pending", "in_progress", "review", "completed", "ignored"]),
+  status: todoStatus,
   source: z.enum(["manual", "system", "ai"]),
   deleted: z.boolean(),
   overdue: z.boolean(),
@@ -33,9 +63,11 @@ const todo = z.object({
   createdAt: z.string(),
   updatedAt: z.string(),
   assets: z.array(asset),
+  health: z.object({
+    asset: healthAsset, reportId: recordId.nullable(), ruleCode: z.string(), lastSeenAt: z.string(),
+  }).nullish(),
 });
 
-const count = z.number().int().nonnegative();
 const counts = z.object({
   all: count, mine: count, overdue: count, review: count, completed: count, deleted: count,
 });
@@ -64,6 +96,16 @@ export type TodoHistory = z.infer<typeof historyEntry>;
 export type TodoAction = Exclude<TodoHistory["action"], "create" | "update" | "batch">;
 export type TodoAssignee = z.infer<typeof assignee>;
 export type TodoList = z.infer<typeof todoList>;
+export type HealthAsset = z.infer<typeof healthAsset>;
+export type HealthReport = z.infer<typeof healthReport>;
+export type HealthReportDetail = z.infer<typeof reportDetail>;
+export interface ReportQuery {
+  q?: string;
+  todoId?: string;
+  bindingId?: string;
+  page?: number;
+  pageSize?: number;
+}
 export interface TodoPage<T> {
   items: T[];
   total: number;
@@ -118,6 +160,18 @@ function request(path: string, options: RemoteRequestOptions = {}) {
 export async function getTodos(query: TodoQuery, signal?: AbortSignal): Promise<TodoList> {
   if (loadMock) return (await loadMock()).getTodos(query);
   return todoList.parse(await request("", { params: { ...query }, signal }));
+}
+
+export async function getHealthReports(query: ReportQuery, signal?: AbortSignal): Promise<TodoPage<HealthReport>> {
+  if (loadMock) return (await loadMock()).getHealthReports(query);
+  return pageOf(healthReport).parse(await request("/reports", { params: { ...query }, signal }));
+}
+
+export async function getHealthReport(id: string, signal?: AbortSignal): Promise<HealthReportDetail> {
+  if (loadMock) return (await loadMock()).getHealthReport(id);
+  const { data } = z.object({ data: reportDetail }).parse(await request("/reports/" + recordId.parse(id), { signal }));
+  if (data.id !== id) throw new Error("Unexpected health report identity");
+  return data;
 }
 
 export async function getTodo(id: string, signal?: AbortSignal): Promise<Todo> {

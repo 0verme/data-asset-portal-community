@@ -255,6 +255,95 @@ class SchemaMigrateCliContractTests(unittest.TestCase):
                 with self.assertRaises(sqlite3.IntegrityError):
                     db.execute("INSERT INTO p_governance_todo_asset VALUES ('missing', 'table', 9, 'Y')")
 
+    def test_health_upgrade_recovers_partial_install_and_preserves_todos(self):
+        with tempfile.TemporaryDirectory() as directory:
+            database = Path(directory) / "health.sqlite"
+            backup = Path(directory) / "before.sqlite"
+            config = Path(directory) / "database.yaml"
+            config.write_text(
+                f"profiles:\n  test:\n    type: sqlite\n    database: {database.as_posix()}\n",
+                encoding="utf-8",
+            )
+            options = ["--profile", "test", "--config", str(config)]
+            profile = {"type": "sqlite", "database": str(database)}
+            previous = "0030_catalog_write_capacity"
+            with closing(connect(profile)) as db:
+                initialize(db, profile, "sqlite", initial_revision=previous)
+                db.executescript("""
+                    DROP TABLE dwp.p_health_receipt;
+                    DROP TABLE dwp.p_health_tracking;
+                    DROP TABLE dwp.p_health_finding;
+                    DROP TABLE dwp.p_health_report;
+                    DROP TABLE dwp.p_health_binding;
+                    INSERT INTO dwp.p_governance_todo VALUES (
+                        'task', 'Example', '', 'medium', NULL, NULL, '', '', 'manual', 'pending',
+                        'N', 1, 'member', 'member', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+                    );
+                """)
+            with closing(sqlite3.connect(database)) as db, closing(sqlite3.connect(backup)) as snapshot:
+                db.backup(snapshot)
+
+            for command in ("plan", "apply", "verify"):
+                result = _run_cli([command, *options])
+                self.assertEqual(0, result.returncode, result.stderr)
+            with closing(sqlite3.connect(database)) as db:
+                db.executescript("""
+                    PRAGMA foreign_keys = ON;
+                    INSERT INTO p_health_binding VALUES ('a', 'c', 'table', 1, 't', NULL, NULL, 'Y');
+                    INSERT INTO p_health_report VALUES (
+                        'r', 'c', 's', 'ai', 1, 'Demo', '', '{}', CURRENT_TIMESTAMP
+                    );
+                    INSERT INTO p_health_finding
+                        SELECT report_id, 1, 'a', 'owner', 'f', '{}', '', checked_at FROM p_health_report;
+                    INSERT INTO p_health_tracking VALUES ('f', 'task', 'a', 'r', CURRENT_TIMESTAMP);
+                    DROP TABLE p_health_receipt;
+                    DROP INDEX idx_health_subject;
+                    DROP INDEX idx_health_checked;
+                    CREATE INDEX idx_health_checked ON p_health_report (title);
+                """)
+                db.execute("UPDATE alembic_version SET version_num = ?", (previous,))
+                db.commit()
+            conflict = _run_cli(["apply", *options])
+            self.assertNotEqual(0, conflict.returncode)
+            self.assertIn("Incompatible governance index idx_health_checked", conflict.stderr)
+            with closing(sqlite3.connect(database)) as db:
+                self.assertEqual((previous,), db.execute("SELECT version_num FROM alembic_version").fetchone())
+                self.assertIsNone(db.execute("SELECT name FROM sqlite_master WHERE name = 'p_health_receipt'").fetchone())
+                db.execute("DROP INDEX idx_health_checked")
+
+            for command in ("apply", "apply", "verify"):
+                result = _run_cli([command, *options])
+                self.assertEqual(0, result.returncode, result.stderr)
+            with closing(sqlite3.connect(database)) as db:
+                db.execute("PRAGMA foreign_keys = ON")
+                self.assertEqual([("f", "task")], db.execute("SELECT finding_key, todo_id FROM p_health_tracking").fetchall())
+                latest = ("SELECT report_id, checked_at FROM p_health_finding WHERE finding_key=? "
+                          "ORDER BY checked_at DESC, report_id DESC LIMIT 1")
+                plan = " ".join(row[-1] for row in db.execute("EXPLAIN QUERY PLAN " + latest, ("f",)))
+                self.assertIn("COVERING INDEX idx_health_finding", plan)
+                self.assertNotIn("TEMP B-TREE", plan)
+                self.assertEqual(db.execute("SELECT report_id, checked_at FROM p_health_report").fetchone(),
+                                 db.execute(latest, ("f",)).fetchone())
+                with self.assertRaises(sqlite3.IntegrityError):
+                    db.execute("INSERT INTO p_health_finding VALUES ('r', 2, 'a', 'owner', 'f', '{}', '', NULL)")
+                with self.assertRaises(sqlite3.IntegrityError):
+                    db.execute("INSERT INTO p_health_tracking VALUES ('g', 'task', 'a', 'r', CURRENT_TIMESTAMP)")
+                with self.assertRaises(sqlite3.IntegrityError):
+                    db.execute("DELETE FROM p_governance_todo WHERE todo_id = 'task'")
+                with self.assertRaises(sqlite3.IntegrityError):
+                    db.execute("DELETE FROM p_health_binding WHERE binding_id = 'a'")
+                with self.assertRaises(sqlite3.IntegrityError):
+                    db.execute("INSERT INTO p_health_receipt VALUES ('k', 'hash', 'missing', '{}', CURRENT_TIMESTAMP)")
+                db.execute("INSERT INTO p_health_receipt VALUES ('k', 'hash', 'r', '{}', CURRENT_TIMESTAMP)")
+                with self.assertRaises(sqlite3.IntegrityError):
+                    db.execute("INSERT INTO p_health_receipt VALUES ('k', 'other', 'r', '{}', CURRENT_TIMESTAMP)")
+
+            with closing(sqlite3.connect(backup)) as snapshot, closing(sqlite3.connect(":memory:")) as restored:
+                snapshot.backup(restored)
+                self.assertEqual((previous,), restored.execute("SELECT version_num FROM alembic_version").fetchone())
+                self.assertEqual(("Example",), restored.execute("SELECT title FROM p_governance_todo").fetchone())
+                self.assertFalse(restored.execute("SELECT name FROM sqlite_master WHERE name LIKE 'p_health_%'").fetchall())
+
     def test_verify_accepts_only_the_known_sqlite_0017_types_at_head(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -810,7 +899,7 @@ class SchemaMigrateCliContractTests(unittest.TestCase):
         self.assertEqual(0, proc.returncode, proc.stderr)
         self.assertIn("verify=ok", proc.stdout)
         self.assertIn("0001_baseline", proc.stdout)
-        self.assertIn("tables=59", proc.stdout)
+        self.assertIn("tables=64", proc.stdout)
 
     def test_offline_verify_includes_mysql_baseline(self):
         proc = _run_cli(["verify", "--offline", "--dialect", "mysql"])

@@ -135,6 +135,25 @@ def _inspect(read, account, permissions, module, database, authority, retired):
                        issues=len(issues), excluded=excluded, unknown=unknown), issues
 
 
+def evidence_codes(issue):
+    kind = "catalog_record"
+    if issue.module == "lineage":
+        kind = "public_audit"
+    elif issue.ruleCode in ("FIELD_DESCRIPTION_GAPS", "DELETED_FIELD_REFERENCE"):
+        kind = "approved_fields"
+    missing = {
+        "MISSING_OWNER": ["owner_name"],
+        "MISSING_DESCRIPTION": ["table_desc" if issue.module == "dwm" else "system_desc"],
+        "MISSING_LAYER": ["layer_code"],
+        "MISSING_DOMAIN": ["domain_code"],
+        "REPORT_LINK_MISSING": ["related_tables", "related_indicators"],
+        "API_LINK_MISSING": ["api_relation"],
+        "MAPPING_FIELDS_MISSING": ["mapping_fields"],
+        "FIELD_MAPPING_GAPS": ["target_field_name"],
+    }.get(issue.ruleCode)
+    return kind, missing
+
+
 def health_result(read, account, permissions, params, database, authority, binding, expiry):
     query = params["health"]
     context = dict(catalogId=authority.catalog, policyRevision=params["revision"])
@@ -152,23 +171,9 @@ def health_result(read, account, permissions, params, database, authority, bindi
         issue = next((i for i in rows if i.ref == query.ref and i.ruleCode == query.ruleCode), None)
         if issue is None:
             raise MachineError("NOT_FOUND", 404)
-        kind = "catalog_record"
-        if issue.module == "lineage":
-            kind = "public_audit"
-        elif issue.ruleCode in ("FIELD_DESCRIPTION_GAPS", "DELETED_FIELD_REFERENCE"):
-            kind = "approved_fields"
-        grant = next(g for g in account.health if (g.module, g.ref) == (issue.module, issue.ref))
-        missing = {
-            "MISSING_OWNER": ["owner_name"],
-            "MISSING_DESCRIPTION": ["table_desc" if issue.module == "dwm" else "system_desc"],
-            "MISSING_LAYER": ["layer_code"],
-            "MISSING_DOMAIN": ["domain_code"],
-            "REPORT_LINK_MISSING": ["related_tables", "related_indicators"],
-            "API_LINK_MISSING": ["api_relation"],
-            "MAPPING_FIELDS_MISSING": ["mapping_fields"],
-            "FIELD_MAPPING_GAPS": ["target_field_name"],
-        }.get(issue.ruleCode)
+        kind, missing = evidence_codes(issue)
         if missing is None:
+            grant = next(g for g in account.health if (g.module, g.ref) == (issue.module, issue.ref))
             missing = evidence_fields(read, issue.module, grant, issue.ruleCode)
         return HealthEvidence(
             **context, moduleStatus=stats.status, evidenceKind=kind, issue=issue, missingFields=missing,

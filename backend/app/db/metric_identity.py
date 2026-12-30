@@ -178,6 +178,10 @@ def enroll(path, directory, catalog=None, rotate=False):
         raise ValueError("invalid catalog")
     with closing(sqlite3.connect(path.as_uri() + "?mode=rw", uri=True)) as db, db:
         db.execute("BEGIN IMMEDIATE")
+        # Rotation explicitly starts a new catalog after continuity was
+        # lost. Do not attach old reports to a subsequent occupant of a PK.
+        if rotate and db.execute("SELECT 1 FROM sqlite_master WHERE name='p_health_binding'").fetchone():
+            db.execute("UPDATE p_health_binding SET active='N' WHERE active='Y'")
         installed = db.execute(
             "SELECT 1 FROM sqlite_master WHERE name = 'p_machine_metric_generation'"
         ).fetchone()
@@ -241,6 +245,14 @@ def restore(path, backup, directory, catalog):
         source.execute("BEGIN")
         verify_catalog(directory, path, catalog, target)
         check_schema(source)
+        # This legacy metric recovery command replaces the whole file. It
+        # cannot prove continuity of governance receipts or human edits.
+        for db in (source, target):
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type='trigger' AND name GLOB 'health_*' LIMIT 1").fetchone():
+                raise MachineError()
+            if (db.execute("SELECT 1 FROM sqlite_master WHERE name='p_health_binding'").fetchone()
+                    and db.execute("SELECT 1 FROM p_health_binding LIMIT 1").fetchone()):
+                raise MachineError()
         history = (
             GENERATION,
             "SELECT metric_id, indicator_pk FROM p_machine_metric_id ORDER BY metric_id",

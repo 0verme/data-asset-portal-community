@@ -367,6 +367,10 @@ python -m unittest backend.tests.test_hybrid_cross_repo
 
 只有应用可独立切换、启动不调用旧版迁移工具且副本读写验证通过时，才可保留宽列与账本单独回退应用。Compose 的 [backend 启动脚本](deploy/compose/backend.sh)会执行 `apply` 和 `verify`，仅支持到 `0029` 的旧镜像无法识别 `0030`，不可直接换回。按[Compose 升级与回滚](#compose-升级与回滚)核对升级后写入、演练整库恢复和配套版本切换。
 
+升级到 `0031_health_reports` 前，停止写入并验证完整备份。按顺序运行 `status`、`plan`、`apply` 和 `verify`，再执行一次 `apply` 确认无待执行增量。检查原有待办和历史仍可读取。此迁移只增加[报告与跟踪结构](backend/schema/README.md#初始化与增量执行)，不授予机器写权限。生产与公网 Demo 保持机器写入关闭。
+
+从 `0031` 回退时先停止服务，撤销机器写权限，单独保留当前数据库与相关授权、身份记录以备核对。旧版缺少新的资产绑定可见性检查，禁止让旧版应用连接已有机器待办的数据库。核对备份时间点后的更改，先在隔离库还原升级前的完整备份，使用原版 CLI 核验版本、结构、原有待办历史和角色授权，再让原版前后端连接经验证的副本。保留新版副本，不自动删除报告、待办或审计记录。
+
 ### 5.1 Fresh database
 
 `schema_migrate.py apply` 按对应 profile 初始化 Schema，执行该方言的增量路径至当前 head，再初始化平台 RBAC 与默认菜单。生产 PostgreSQL 示例：

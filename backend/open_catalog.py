@@ -1,4 +1,4 @@
-"""Opt-in, single-process loopback listener for machine catalog reads. Run python -m backend.open_catalog --help."""
+"""Opt-in, single-process local machine catalog listener. Run python -m backend.open_catalog --help."""
 
 from __future__ import annotations
 
@@ -10,10 +10,12 @@ import re
 import socket
 import sqlite3
 import stat
+import sys
 from contextlib import asynccontextmanager, closing
 from pathlib import Path
 
 from backend.app.contracts.open_catalog import SCOPES
+from backend.app.contracts.open_governance import GOVERNANCE_SCOPES
 from backend.app.db.machine_lineage import prepare_lineage_index
 from backend.app.db.metric_identity import enroll, is_retired, restore, verify_catalog
 from backend.app.db.facade import get_db_profile, resolve_db_profile_name
@@ -21,12 +23,13 @@ from backend.app.db.machine_catalog import MachineCatalog
 from backend.app.fastapi.open_catalog import create_open_catalog
 from backend.app.security.machine_policy import (
     Authority,
+    CommitInProgress,
     issue,
     private_dir,
     private_fd,
     private_read,
 )
-from backend.app.settings import load_runtime_env
+from backend.app.settings import get_public_catalog_profile, get_runtime_environment, load_runtime_env
 
 
 def serve(args, directory):
@@ -39,6 +42,11 @@ def serve(args, directory):
     profile = resolve_db_profile_name()
     if profile == "public_demo":
         raise ValueError("Public Demo is ineligible")
+    if args.enable_governance_writes and (
+        sys.platform != "linux" or args.mcp_listen_fd is None or get_public_catalog_profile() != "internal"
+        or get_runtime_environment() not in ("development", "test")
+    ):
+        raise ValueError("governance requires an isolated test Unix listener")
     config = get_db_profile(profile)
     database = MachineCatalog(config)
     authority = Authority(directory, args.catalog)
@@ -52,8 +60,14 @@ def serve(args, directory):
         async def activate(reader, writer):
             # Local owner-only socket; one fixed operation, no user-provided paths or data.
             try:
-                raw = await asyncio.to_thread(private_read, directory / "policy.json", 1024 * 1024)
-                revision = authority.activate(raw)
+                async with asyncio.timeout(2.5):
+                    while True:
+                        raw = await asyncio.to_thread(private_read, directory / "policy.json", 1024 * 1024)
+                        try:
+                            revision = authority.activate(raw)
+                            break
+                        except CommitInProgress:
+                            await asyncio.sleep(0.01)
                 writer.write(f"active {revision}\n".encode())
             except Exception:
                 writer.write(b"activation rejected\n")
@@ -84,7 +98,10 @@ def serve(args, directory):
                         or sock.getsockname() != '/run/dap-mcp/catalog.sock'):
                     raise ValueError('invalid inherited MCP endpoint')
             os.set_inheritable(inherited, False)
-        app = create_open_catalog(authority, database, lifespan, inherited_unix=inherited is not None)
+        app = create_open_catalog(
+            authority, database, lifespan, inherited_unix=inherited is not None,
+            enable_governance_writes=args.enable_governance_writes,
+        )
         uvicorn.run(
             app,
             fd=inherited,
@@ -145,15 +162,18 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--state-dir", type=Path)
     actions = parser.add_subparsers(dest="command", required=True)
-    actions.add_parser("contract")
+    contract = actions.add_parser("contract")
     launch = actions.add_parser("serve")
+    for action in (contract, launch):
+        action.add_argument("--enable-governance-writes", action="store_true",
+                            help="include controlled report and todo operations (test Unix listener only)")
     launch.add_argument("--catalog", required=True)
     endpoint = launch.add_mutually_exclusive_group()
     endpoint.add_argument("--port", type=int, default=15101)
     endpoint.add_argument("--mcp-listen-fd", type=int, help="adopt the supervisor's reserved local socket instead of TCP")
     mint = actions.add_parser("issue")
     mint.add_argument(
-        "--scope", choices=SCOPES, action="append", required=True
+        "--scope", choices=SCOPES + GOVERNANCE_SCOPES, action="append", required=True
     )
     mint.add_argument("--days", type=int, default=30)
     mint.add_argument(
@@ -171,7 +191,9 @@ def main():
     reference.add_argument("--indicator-pk", type=int, required=True)
     args = parser.parse_args()
     if args.command == "contract":
-        print(json.dumps(create_open_catalog(None, None, None).openapi(), ensure_ascii=False, indent=2))
+        spec = create_open_catalog(None, None, None, inherited_unix=True,
+                                   enable_governance_writes=args.enable_governance_writes)
+        print(json.dumps(spec.openapi(), ensure_ascii=False, indent=2))
         return
     if args.state_dir is None:
         parser.error("--state-dir is required for this operation")

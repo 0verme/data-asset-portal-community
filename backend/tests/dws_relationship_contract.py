@@ -21,6 +21,24 @@ class LogicalRelationship:
 
 DWS_LOGICAL_RELATIONSHIPS = (
     LogicalRelationship(
+        "p_health_finding", ("report_id",), "p_health_report", ("report_id",), "RESTRICT"
+    ),
+    LogicalRelationship(
+        "p_health_finding", ("binding_id",), "p_health_binding", ("binding_id",), "RESTRICT"
+    ),
+    LogicalRelationship(
+        "p_health_tracking", ("todo_id",), "p_governance_todo", ("todo_id",), "RESTRICT"
+    ),
+    LogicalRelationship(
+        "p_health_tracking", ("binding_id",), "p_health_binding", ("binding_id",), "RESTRICT"
+    ),
+    LogicalRelationship(
+        "p_health_tracking", ("latest_report_id",), "p_health_report", ("report_id",), "RESTRICT"
+    ),
+    LogicalRelationship(
+        "p_health_receipt", ("report_id",), "p_health_report", ("report_id",), "RESTRICT"
+    ),
+    LogicalRelationship(
         "p_governance_todo_asset", ("todo_id",), "p_governance_todo", ("todo_id",), "RESTRICT"
     ),
     LogicalRelationship(

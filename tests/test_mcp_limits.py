@@ -76,6 +76,12 @@ class Limits(unittest.IsolatedAsyncioTestCase):
             await self.io.admit(b'{}')
         self.assertFalse(self.io.pending)
 
+    async def test_duplicate_write_flag_rejected_before_dispatch(self):
+        with self.assertRaises(stdio.StreamLimit):
+            await self.io.admit(b'{"jsonrpc":"2.0","id":1,"method":"tools/call","params":'
+                                b'{"name":"submit_health_todos","arguments":{"dryRun":true,"dryRun":false}}}')
+        self.assertFalse(self.io.pending)
+
     async def test_rate_and_reply_budgets(self):
         self.io.window.extend([stdio.time.monotonic()] * 24)
         os.write(self.input, b'{"method":"ping","id":1}\n')

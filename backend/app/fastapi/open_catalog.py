@@ -1,4 +1,4 @@
-"""Private HTTP read adapter. The regular web composition never mounts these routes."""
+"""Private machine HTTP adapter. The regular web composition never mounts these routes."""
 
 import asyncio
 import hashlib
@@ -53,6 +53,7 @@ from ..contracts.open_catalog_http import (
     describe_query,
     lineage_responses,
 )
+from ..contracts.open_governance import GOVERNANCE_SCOPES, GovernanceErrorDetail, GovernanceErrorResponse
 from ..contracts.open_health import HEALTH, EvidenceQuery, IssuesQuery, SummaryQuery
 from ..services.open_health_queries import health_result
 from ..db.machine_catalog import MachineCatalog, authorize
@@ -62,6 +63,8 @@ from ..security.machine_policy import Authority, MachineError, private_fd
 from ..services.assets_service import assets_service
 from ..services.open_lineage_queries import read_lineage
 from ..services.open_metric_queries import read_definition, resolve_metric
+
+from . import open_governance
 
 HEALTH_QUERIES = {
     "/open/v1/health/summary": (SummaryQuery, HealthSummaryResponse, "get_health_summary"),
@@ -137,6 +140,8 @@ def failure(error, request_id):
     response, detail = ErrorResponse, ErrorDetail
     if error.code in {"SNAPSHOT_CHANGED", "AMBIGUOUS_BINDING", "UNSUPPORTED_LEVEL"}:
         response, detail = LineageErrorResponse, LineageErrorDetail
+    if error.code == "IDEMPOTENCY_CONFLICT":
+        response, detail = GovernanceErrorResponse, GovernanceErrorDetail
     body = response(requestId=request_id, error=detail(code=error.code, retryable=error.status in (429, 503)))
     return JSONResponse(body.model_dump(), status_code=error.status, headers=headers)
 
@@ -237,22 +242,26 @@ class CheckedResponse(Response):
 
 
 class RequestBudget:
-    def __init__(self, app):
+    def __init__(self, app, *, governance=False):
         self.app = app
+        self.governance = governance
 
     async def __call__(self, scope, receive, send):
         if scope["type"] == "http":
             scope["dap_start"] = time.monotonic()
             query = scope["query_string"]
             headers = Request(scope).headers
-            if (
-                len(scope["raw_path"]) + bool(query) + len(query) > 4096
-                or headers.get("content-length", "0") != "0"
-                or "transfer-encoding" in headers
-            ):
-                await failure(MachineError("INVALID_ARGUMENT", 422), secrets.token_hex(12))(
-                    scope, receive, send
-                )
+            try:
+                if len(scope["raw_path"]) + bool(query) + len(query) > 4096 or "transfer-encoding" in headers:
+                    raise MachineError("INVALID_ARGUMENT", 422)
+                if self.governance and scope["method"] == "POST" and scope["path"] in open_governance.POSTS:
+                    if query or scope["raw_path"] != scope["path"].encode():
+                        raise MachineError("INVALID_ARGUMENT", 422)
+                    scope["dap_upload"] = open_governance.upload_size(headers)
+                elif headers.getlist("content-length") not in ([], ["0"]):
+                    raise MachineError("INVALID_ARGUMENT", 422)
+            except MachineError as exc:
+                await failure(exc, secrets.token_hex(12))(scope, receive, send)
                 return
         await self.app(scope, receive, send)
 
@@ -396,7 +405,8 @@ class Reads:
         try:
             while not task.done():
                 remaining = request.scope["dap_start"] + REQUEST_TIMEOUT - time.monotonic()
-                if remaining <= 0 or await request.is_disconnected():
+                # is_disconnected consumes ASGI messages, including pending request data.
+                if remaining <= 0 or (not request.scope.get("dap_upload") and await request.is_disconnected()):
                     return failure(MachineError("BUDGET_EXCEEDED"), rid)
                 await asyncio.wait({task}, timeout=min(0.02, remaining))
             return task.result()
@@ -408,7 +418,7 @@ class Reads:
             # The launcher binds loopback and disables proxy headers; trust the socket peer.
             local = (self.inherited_unix if request.client is None
                      else ipaddress.ip_address(request.client.host).is_loopback)
-            if not local:
+            if not local or (scope in GOVERNANCE_SCOPES and request.client is not None):
                 raise MachineError("SCOPE_DENIED", 403)
             headers = request.headers.getlist("authorization")
             if len(headers) != 1 or "cookie" in request.headers or "origin" in request.headers:
@@ -451,6 +461,12 @@ class Reads:
         try:
             check_budget()
             self.authority.require_scope(credential, scope)
+            if scope in GOVERNANCE_SCOPES:
+                body, release = await open_governance.handle(
+                    request, self.authority, self.database, scope, token, account, credential,
+                    revision, digest, stop, deadline, record,
+                )
+                return CheckedResponse(body, release, rid)
             params = parameters(request, scope)
             binding = None
             if scope == HEALTH:
@@ -540,11 +556,14 @@ class Reads:
         return failure(error, rid)
 
 
-def create_open_catalog(authority: Authority, database: MachineCatalog, lifespan, *, inherited_unix=False):
+def create_open_catalog(authority: Authority, database: MachineCatalog, lifespan, *, inherited_unix=False,
+                        enable_governance_writes=False):
+    if enable_governance_writes and not inherited_unix:
+        raise ValueError("governance requires a Unix listener")
     reads = Reads(authority, database, inherited_unix=inherited_unix)
     app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None, redirect_slashes=False, lifespan=lifespan)
 
-    app.add_middleware(RequestBudget)
+    app.add_middleware(RequestBudget, governance=enable_governance_writes)
 
     @app.exception_handler(HTTPException)
     async def unknown_route(request, exc):
@@ -622,4 +641,6 @@ def create_open_catalog(authority: Authority, database: MachineCatalog, lifespan
                 parameter["schema"] = parameter["schema"]["anyOf"][0]
         app.get(path, operation_id=operation, response_model=response, dependencies=auth, responses=errors,
                 openapi_extra={"parameters": parameters, "x-required-scope": HEALTH})(health)
+    if enable_governance_writes:
+        open_governance.register(app, reads, auth)
     return app

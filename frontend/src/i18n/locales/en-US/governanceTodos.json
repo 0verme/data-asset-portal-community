@@ -6,6 +6,30 @@
   "priority": { "urgent": "Urgent", "high": "High", "medium": "Medium", "low": "Low" },
   "assetType": { "table": "Warehouse table", "indicator": "Metric", "report": "Report", "api": "API" },
   "source": { "manual": "Manual", "system": "System", "ai": "AI" },
+  "reports": {
+    "title": "Health reports", "detail": "Health report details", "back": "Back to reports", "search": "Search health reports",
+    "all": "All reports", "empty": "No matching health reports", "latest": "Latest report", "todoHistory": "Reports for this issue",
+    "assetHistory": "Asset health history", "fixed": "You cannot add or remove assets on a health check to-do.",
+    "issue": "Health issue", "lastSeen": "Last observed", "openTodo": "View to-do",
+    "catalog": "Catalog", "policy": "Access policy revision", "checkedAt": "Checked", "results": "Results",
+    "summary": "Checked {{checked}} · Issues {{issues}}", "area": "Module", "scope": "Scope and coverage",
+    "scopeHint": "Counts cover approved objects only. A dash indicates unavailable data. Unchecked, unauthorized, unknown or truncated results cannot confirm a fix.",
+    "findings": "Check details", "occurrences": "Occurrences {{number}}", "evidence": "Evidence source", "missing": "Missing fields",
+    "impact": "Impact", "advice": "Recommendation", "snapshot": "Snapshot", "downstream": "Visible downstream assets {{number}}",
+    "truncated": "Truncated", "observation": "Checked object",
+    "severity": { "error": "Error", "warning": "Warning", "unknown": "Unknown risk", "none": "No issues observed in scope" },
+    "module": { "dwm": "Data warehouse", "indicator": "Metrics", "report": "Reports", "apiAsset": "API assets",
+      "upstream": "Upstream", "mapping": "Field mappings", "root": "Word roots", "push": "Data push", "codeTable": "Code tables", "lineage": "Lineage audit" },
+    "status": { "checked": "Checked", "partial": "Partial", "unknown": "Unknown", "unauthorized": "Unauthorized", "not_checked": "Not checked" },
+    "counts": { "checked": "Checked", "affected": "Affected", "issues": "Issues", "sampled": "With evidence", "unknown": "Unknown", "excluded": "Excluded" },
+    "rules": {
+      "systemDescription": "Missing system description", "METRIC_DEFINITION_GAPS": "Incomplete metric definition", "ROOT_DEFINITION_GAPS": "Incomplete word root",
+      "PUSH_JOB_GAPS": "Incomplete push job", "CODE_TABLE_GAPS": "Incomplete code table registration", "REPORT_LINK_MISSING": "Missing report links",
+      "API_LINK_MISSING": "Missing API links", "MAPPING_FIELDS_MISSING": "Missing mapping fields", "FIELD_MAPPING_GAPS": "Incomplete field mapping"
+    },
+    "kind": { "catalog_record": "Catalog record", "approved_fields": "Approved fields", "public_audit": "Public audit", "summary": "Check summary" },
+    "boundary": { "unknown": "Unknown", "within_visible_boundary": "Within visible scope", "bounded": "Limited scope", "unauthorized": "Unauthorized" }
+  },
   "fields": {
     "title": "Title", "description": "Description", "status": "Status", "priority": "Priority", "assignee": "Assignee",
     "dueDate": "Due date", "note": "Work notes", "resolution": "Resolution", "assets": "Linked assets",

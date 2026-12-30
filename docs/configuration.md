@@ -548,7 +548,7 @@ P1a 通过显式启动 `python -m backend.open_catalog --state-dir <私有目录
 4. 执行 `activate`，收到 `active <revision>` 才视为发布完成。尚未激活、策略文件不可读、权限不安全或磁盘内容与已批准摘要不符时关闭受保护读取。可以同时登记两枚新旧凭据平滑轮换；下一版移除旧 Token，或移除整个主体后激活以撤销。在同一进程中已退役的摘要不可重新纳入。
 5. 每次冷启动生成新的 256 位随机挑战与独立的游标签名密钥，起始状态为零授权。所有旧 Token 验证器和 cursor 失效，即使还原了旧磁盘文件也是如此。管理员必须针对新挑战重新发行、审核并激活。Token 撤销使用冷启动换钥，指标退役另由目录身份账本持久保存。进程内存镜像会复制活的挑战和签名密钥，禁止从这种镜像恢复服务。
 
-限额按主体共享，30 次/滚动分钟、burst 5、并发 2，入口全局并发 8。启动时桶为空，每 2 秒补 1。SQL 预算 2 秒，请求准许输出预算 3 秒；请求目标 4 KiB，REST 正文 64 KiB。请求取消或超时后，进行中的 I/O 仍计入并发，直至实际结束。同步审计适用于通过身份验证及配额准入的请求。审计只写时间、随机请求 ID、能力名、主体代号、非秘密 keyId、策略修订、耗时、决策和字节数，`release_check` 记录已进入最终授权检查的响应；任何必要审计失败均拒绝数据。审计文件需要可用空间和保留/轮转策略。
+限额按主体共享，30 次/滚动分钟、burst 5、并发 2，入口全局并发 8。启动时桶为空，每 2 秒补 1。SQL 预算 2 秒，请求准许输出预算 3 秒；请求目标 4 KiB，REST 响应正文 64 KiB。请求取消或超时后，进行中的 I/O 仍计入并发，直至实际结束。同步审计适用于通过身份验证及配额准入的请求。审计只写时间、随机请求 ID、能力名、主体代号、非秘密 keyId、策略修订、耗时、决策和字节数，`release_check` 记录已进入最终授权检查的响应；任何必要审计失败均拒绝数据。审计文件需要可用空间和保留/轮转策略。
 
 
 ### 可选 MCP 子进程
@@ -557,7 +557,7 @@ P1a 通过显式启动 `python -m backend.open_catalog --state-dir <私有目录
 
 1. 由受信管理器创建 `/run/dap-mcp`，属主 root、属组为工作负载组、权限 0750。路径各级不能为符号链接，不可由非 root 写入。在其中创建 root 所有、0644 的 `instance.json`，只包含五项：工作负载的数值 `uid`、`gid`、`catalog` 目录代号、`boot`（当前 `/proc/sys/kernel/random/boot_id`）及数值 `netns`（管理器选定的工作负载网络命名空间 inode）。从受管实例取值，不采信调用方提交的 PID 或路径；重启或替换命名空间后重新装配。
 2. 管理器绑定并保持监听 `/run/dap-mcp/catalog.sock`（Unix stream，root:工作负载组，0660）。只将此 FD 交给受信的专用机器监听器；不要将目录写权限交给监听器或客户端。使用 systemd 时，在 `.socket` 中配置 `ListenStream=/run/dap-mcp/catalog.sock`、`SocketUser=root`、对应 `SocketGroup` 和 `SocketMode=0660`；配对的 service 单独以监听器身份运行 `python -m backend.open_catalog --state-dir <私有目录> serve --catalog <目录代号> --mcp-listen-fd 3`，只传一个监听 FD。该实例仅继承此本地端点，不另行绑定 TCP。普通 P1 TCP 启动方式不变，但 MCP 不再接入 TCP。
-3. 在工作负载身份下启动可信客户端，通过私有环境为子进程注入 `DAP_MCP_TOKEN`，显式设置 `DAP_MCP_CATALOG` 和 `DAP_MCP_TOOLS`。旧 `DAP_MCP_PORT` 配置会导致启动被拒绝，没有兼容回退。启动检查身份和独占目录锁；发送每个 GET 前复查授权实例和 socket 身份、所有权、模式。不得在运行中替换实例；换证时重启子进程，服务端撤销立即生效。见[客户端配置](../adapters/mcp/README.md)。
+3. 在工作负载身份下启动可信客户端，通过私有环境为子进程注入 `DAP_MCP_TOKEN`，显式设置 `DAP_MCP_CATALOG` 和 `DAP_MCP_TOOLS`。旧 `DAP_MCP_PORT` 配置会导致启动被拒绝，没有兼容回退。启动检查身份和独占目录锁；发送每个请求前复查授权实例和 socket 身份、所有权、模式。不得在运行中替换实例；换证时重启子进程，服务端撤销立即生效。见[客户端配置](../adapters/mcp/README.md)。
 
 ### 指标身份登记和恢复
 
@@ -567,6 +567,10 @@ P1a 通过显式启动 `python -m backend.open_catalog --state-dir <私有目录
 2. 逐主体审核 policy.json 的 metrics。每项含 metricId、attributes 与 sources。attributes 的键是契约定义的七个属性名，值含原始 UTF-8 登记值的 SHA-256 digest 与 dependencies（获准表字段元组）。只有确认文本无需引用其他对象时才提交空 dependencies。自由文本审批须人工检查对象名、凭据与连接信息。sources 和 dependencies 中每个 assetId/fieldId 须已在同主体 tables 中批准。每主体上限是 64 个指标、256 个来源元组，每属性 32 个依赖。指标请求另行发行 `--scope catalog.metric.definition`；保留旧 Token 的原作用域。
 3. 登记后使用 DAP 的 SQLite 适配器写入。指标改码保留 UUID，软删或硬删先持久化外部退役标记。重试相同的新建会按唯一性失败，更新同一存续记录使用 UPDATE。导入须先写指标，再写来源。SQLite REPLACE、原地复活与编辑指标 PK 会被拒绝。通用导出、整库同步和管理工具的原始写连接不具备机器身份注册回调。全量导入或镜像重建后使用新目录代际。如果事务在写入外部退役标记后回滚，以退役处理为准，避免恢复旧 UUID。
 4. 保存快照使用 SQLite backup API。恢复前停止监听器、Web 和外部写入任务，保留当前数据库与控制目录。运行 `metric-restore --catalog <catalogId> --backup <SQLite 备份文件>`。只有同代际、现有文件身份有效、双方指标账本及表字段身份一致时才原地恢复。机器凭据在重启后重新签发和激活。如果原库已丢失、身份历史不一致或连续性无法验证，在恢复好的隔离文件上执行 `metric-rotate`，它返回新的 catalogId 并重新发行 UUID。以新 catalogId 审批全部引用，重签全部 Token。把旧目录和控制目录一起回滚超出恢复协议。
+
+   原库或备份中只要一方已安装 `health_*` 触发器或存在治理绑定，就不允许使用仅验证指标历史的 `metric-restore` 覆盖原库。此命令会替换整个文件，可能回滚已退役的绑定、已提交的回执和人工处置。停机后使用隔离副本核验完整备份和后续变更，保留原库及控制目录，按[迁移回退说明](../backend/schema/README.md)处理。不得让旧门户连接含机器待办的新库。
+
+   仅在确认无法证明目录连续性且需要新目录时才执行 `metric-rotate`。此命令会在轮换事务内退役该库所有有效治理绑定，原报告和机器待办随之隐藏。请在新目录重新核准身份，不能沿用旧登记。
 
 
 ### 表级血缘审批
@@ -616,6 +620,39 @@ P1a 通过显式启动 `python -m backend.open_catalog --state-dir <私有目录
 发布递增 revision 后，按[适配器指南](../adapters/mcp/README.md#资产体检)明确列出获准工具。需要核实一跳影响时再单独申请 `catalog.lineage` 和根、快照、图证据许可。体检别名仅在审批上下文内定位问题，恢复、重建或重新使用业务键前应撤销并重新核准。不得自动枚举目录生成审批。体检不提供业务检索、指标原文、浏览器待办权限或任何写入能力。
 
 回退时先撤销含体检授权的凭据，移除 health 字段并按更高 revision 重新激活，客户端移除体检工具并重启。旧版监听器不识别新策略字段，回退程序后按新 epoch 重新签发原有只读凭据。沿用原有私有状态及指标退役记录，无需回退数据库。
+
+### 机器治理回写
+
+**默认关闭。** 仅限专用 Linux 隔离测试实例和合成数据，禁止在生产、公网 Demo、共享网关或 TCP 入口启用。原有七个 GET、MCP 工具以及 `dapm_` 凭据保持原能力。新增的两个提交接口和整改查询接口均须启用专用监听器，`contract --enable-governance-writes` 可离线查看扩展契约。
+
+1. 按[机器只读入口](#机器只读入口)和[专用实例要求](#可选-mcp-子进程)分离监听器、工作负载与私有状态目录。监听器和维护命令显式设置 `APP_ENV=test`（隔离开发环境也可用 `development`）、`PUBLIC_CATALOG_PROFILE=internal`、`ASSET_DB_PROFILE=community_sqlite` 和私有 `ASSET_DB_CONFIG_PATH`。`STATE` 是仓外私有目录，`CATALOG` 是稳定目录代号。先完成文件型 SQLite 迁移，按需完成指标登记或血缘准备。客户端不接触数据库文件、监听器账号和私有状态。
+2. 停止监听器和目录写入，人工核准[体检对象](#机器体检配置)。将 `health` 数组本身写入 `$STATE/health-approvals.json`（0600 普通文件，至多 1 MiB）。每批 1–128 个不同对象，首次登记和重新核准均省略 `bindingId`。使用监听器身份在仓根离线执行下列命令。
+
+   ```sh
+   python backend/scripts/schema_migrate.py apply --profile community_sqlite --config "$ASSET_DB_CONFIG_PATH"
+   python -m backend.app.db.health_identity --state-dir "$STATE" --catalog "$CATALOG"
+   ```
+
+   按输出的 `module`、`ref` 逐一核对，将 `bindingId` 补入对应的 `accounts[].health[]`，保留其余登记字段。`ref` 仅用于本次审批。命令为已登记的资产身份安装 SQLite 触发器，重复登记同一有效身份会复用绑定。删除、替换、关键身份变化或恢复备份后须核查连续性，无法证明时停止使用旧绑定。切勿手工重建触发器来沿用历史绑定。缺失、失效或越权的绑定会阻止请求，不会创建无关联待办。
+3. 由管理器将唯一的 `/run/dap-mcp/catalog.sock` 监听 FD 传给服务。以下为 FD 3 的示例，须由已配置好上述环境的受信管理器启动。
+
+   ```ini
+   ExecStart=/path/to/core-env/bin/python -m backend.open_catalog --state-dir /private/dap-test/state serve --catalog reviewed-catalog --mcp-listen-fd 3 --enable-governance-writes
+   ```
+
+4. 在工作负载账号上指定 `governanceSource` 为 `ai` 或 `system`。保留 `metadata:read`、相关模块读取权限和每主体共 128 个体检对象的上限，另需 `governance_todo:read`。每个新 scope 都须在同一枚新凭据中同时签发 `catalog.health`，仅选择已审批操作。预演和实际提交使用相同授权。
+
+| scope | 工具 | 额外角色权限 |
+| --- | --- | --- |
+| `catalog.health.report` | `submit_health_report` | `governance_todo:write` |
+| `catalog.health.todos` | `submit_health_todos` | `governance_todo:write`、`governance_todo:batch:write` |
+| `catalog.health.results` | `get_health_results` | 无需写权限 |
+
+例如，仅需复检时，用[私有管道交付流程](../adapters/mcp/README.en.md#3-approve-the-policy-and-issue-privately)执行 `python -m backend.open_catalog --state-dir "$STATE" issue --scope catalog.health --scope catalog.health.results --days 1 --output-fd FD`。`FD` 替换为私有管道写端编号。新 `dapw_` 凭据绑定签发时核准的治理操作，将旧凭据改写为新 scope 无效。将返回的 `credential` 写入对应账号，原子替换策略并执行 `python -m backend.open_catalog --state-dir "$STATE" activate`。收到 `active <revision>` 后向子进程私下注入新 Token，按[操作示例](../adapters/mcp/README.md#受控治理回写)明确列出 `DAP_MCP_TOOLS`。
+
+- 先读取当前 `policyRevision` 和证据。提交默认预演，持久化需显式 `dryRun=false`。POST 仅限 `/open/v1/health/reports` 和 `/open/v1/health/todos`，要求 `application/json` 和固定 `Content-Length`，最多 12 KiB、每批 1–20 项。禁止重复键、压缩、分块和查询参数。复检通过 `GET /open/v1/health/results`。原有每主体每分钟 30 次、并发 2 和 SQL 预算继续生效。
+- `commit_check` 为提交前同步审计，实际结果还须核对事务内的操作记录和幂等回执。审计失败、撤权或策略漂移阻止提交。超时可能发生在提交之后，重试须保留原请求 UUID 和内容。冲突时停止重试，过期时重新核对授权和证据。异常消失或覆盖未知均无权自动关闭待办。
+- 撤权时从策略删除凭据，递增修订并激活，核实旧 Token 返回 `UNAUTHENTICATED`。先前已经进入提交临界区的事务可在撤权生效前结束。未收到激活确认时应停用监听器和 socket 自动拉起，核对审计后再恢复。整体停用时移除治理凭据、工具、策略中的 `governanceSource` 和 `bindingId` 以及监听器开关，重启并按新 epoch 重签只读凭据。保留历史报告、绑定和审计。
 
 ### 业务投影审批
 
