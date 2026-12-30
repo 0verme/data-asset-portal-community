@@ -111,20 +111,24 @@ class FieldMappingCoreQueryTests(unittest.TestCase):
         self.assertIn("coalesce(length(trim(", stats_sql)
         self.assertIn("count(__app__.p_field_mapping_field.field_pk)", stats_sql)
         self.assertNotIn("count(distinct __app__.p_field_mapping_field", stats_sql)
-        self.assertIn("count(distinct __app__.p_upstream_system.system_pk)", stats_sql)
-        self.assertIn("count(distinct __app__.p_field_mapping_table.table_pk)", stats_sql)
+        self.assertIn("count(distinct __app__.p_field_mapping_table.upstream_system_id)", stats_sql)
+        self.assertEqual(1, stats_sql.count("count(distinct"))
+        self.assertIn("group by __app__.p_field_mapping_field.table_pk", stats_sql)
+        self.assertIn("count(*) as source_table_count", stats_sql)
 
-        self.service._db.fetch_rows = MagicMock(side_effect=[[{"total": 1}], [self.table_row]])
+        self.service._db.fetch_rows = MagicMock(return_value=[dict(self.table_row, total=1)])
         result = self.service._get_table_mappings({"page": 1, "pageSize": 10})
-        statements = [call.args[0] for call in self.service._db.fetch_rows.call_args_list]
-        for statement in statements:
-            self._assert_portable(statement)
+        self.service._db.fetch_rows.assert_called_once()
+        statement = self.service._db.fetch_rows.call_args.args[0]
+        self._assert_portable(statement)
+        self.assertEqual(1, result["total"])
         self.assertEqual(result["items"][0]["fieldCount"], 2)
         self.assertEqual(result["items"][0]["tablePk"], 301)
-        self.assertIn(
-            "coalesce(length(trim(",
-            str(statements[1].compile(dialect=sqlite.dialect())).lower(),
-        )
+        page_sql = str(statement.compile(dialect=sqlite.dialect())).lower()
+        self.assertIn("coalesce(length(trim(", page_sql)
+        self.assertIn("exists (select", page_sql)
+        self.assertIn("count(*) over", page_sql)
+        self.assertEqual(1, page_sql.count("group by"))
 
     def test_empty_comment_filters_use_null_safe_numeric_comparisons(self):
         for empty_comment in ("yes", "no"):

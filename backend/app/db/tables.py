@@ -168,8 +168,8 @@ asset_change_log = _table(
 
 upstream_system = _table(
     "p_upstream_system",
-    Column("system_pk", Integer, primary_key=True),
-    Column("data_source_id", Integer),
+    Column("system_pk", BigInteger().with_variant(Integer(), "sqlite"), primary_key=True),
+    Column("data_source_id", BigInteger().with_variant(Integer(), "sqlite")),
     Column("system_id", String(64), nullable=False),
     Column("system_abbr", String(32), nullable=False),
     Column("system_name", String(256), nullable=False),
@@ -192,7 +192,7 @@ upstream_system = _table(
 upstream_unload_time = _table(
     "p_upstream_unload_time",
     Column("time_pk", Integer, primary_key=True),
-    Column("system_pk", Integer, nullable=False),
+    Column("system_pk", BigInteger().with_variant(Integer(), "sqlite"), nullable=False),
     Column("unload_time", String(5), nullable=False),
     Column("display_order", Integer, nullable=False),
     Column("is_deleted", String(1), nullable=False),
@@ -205,7 +205,7 @@ upstream_unload_time = _table(
 upstream_change_log = _table(
     "p_upstream_change_log",
     Column("change_id", Integer, primary_key=True),
-    Column("system_pk", Integer),
+    Column("system_pk", BigInteger().with_variant(Integer(), "sqlite")),
     Column("system_id", String(64), nullable=False),
     Column("change_type", String(64), nullable=False),
     Column("change_summary", String(512)),
@@ -217,7 +217,7 @@ upstream_change_log = _table(
 
 data_source = _table(
     "p_data_source",
-    Column("source_id", Integer, primary_key=True),
+    Column("source_id", BigInteger().with_variant(Integer(), "sqlite"), primary_key=True),
     Column("source_code", String(64), nullable=False),
     Column("source_name", String(256), nullable=False),
     Column("source_type", String(64), nullable=False),
@@ -233,8 +233,8 @@ data_source = _table(
 mapping_table = _table(
     "p_field_mapping_table",
     Column("table_pk", BigInteger().with_variant(Integer(), "sqlite"), primary_key=True),
-    Column("data_source_id", Integer),
-    Column("upstream_system_id", Integer, nullable=False),
+    Column("data_source_id", BigInteger().with_variant(Integer(), "sqlite")),
+    Column("upstream_system_id", BigInteger().with_variant(Integer(), "sqlite"), nullable=False),
     Column("source_table_name", String(128), nullable=False),
     Column("source_table_cn", String(256)),
     Column("target_layer_code", String(32), nullable=False),

@@ -125,6 +125,34 @@ class FieldMappingSourceSystemIdentityTests(unittest.TestCase):
         self.assertEqual(200, exact_table.status_code, exact_table.text)
         self.assertEqual(["MEMBER_B"], [item["srcTable"] for item in exact_table.json()["items"]])
 
+    def test_wire_aliases_keep_scope_even_when_an_earlier_key_is_blank(self):
+        app = create_fastapi_app(
+            identity_resolver=lambda _request: None,
+            field_mapping_service_instance=self.service,
+        )
+        with TestClient(app) as client:
+            for query, expected in (
+                ({"sourceSystemId": "  ", "source_system_id": "102", "upstreamSystemId": "101"}, [202]),
+                ({"sourceSystemId": "101", "source_system_id": "102"}, [201]),
+                ({"sourceSystemId": "up_member_test", "dataSourceId": "1"}, [202]),
+                ({"source_system_id": "００１０１"}, [201]),
+                ({"tablePk": "201", "upstreamSystemId": "102"}, []),
+                ({"dataSourceId": "not-a-number"}, []),
+                ({"tablePk": "0"}, []),
+            ):
+                for endpoint in ("fields", "tables"):
+                    with self.subTest(query=query, endpoint=endpoint):
+                        resp = client.get(f"/api/field-mappings/{endpoint}", params=query)
+                        self.assertEqual(200, resp.status_code, resp.text)
+                        self.assertEqual(expected, [item["tablePk"] for item in resp.json()["items"]])
+                        self.assertEqual(len(expected), resp.json()["total"])
+                        self.assertEqual(50, resp.json()["pageSize"])
+            url = "/api/field-mappings/fields"
+            page = client.get(url, params={"limit": "1", "page": "2"}).json()
+            self.assertEqual((2, 1, 1), (page["total"], page["pageSize"], len(page["items"])))
+            page = client.get(url, params={"limit": "1", "pageSize": "2"}).json()
+            self.assertEqual((2, 2), (page["pageSize"], len(page["items"])))
+
 
 if __name__ == "__main__":
     unittest.main()

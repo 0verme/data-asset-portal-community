@@ -116,7 +116,7 @@ def _register_field_mapping_routes(app: FastAPI, service: Any) -> None:
             # sourceSystemId is the canonical primary-key filter. Keep the
             # legacy aliases separate so dataSourceId is never mistaken for
             # an upstream_system primary key.
-            "sourceSystemId": source_system_id or source_system_id_snake,
+            "sourceSystemId": (source_system_id or "").strip() or source_system_id_snake,
             "upstreamSystemId": upstream_system_id,
             "dataSourceId": data_source_id,
             "srcSystem": src_system,
@@ -319,12 +319,15 @@ def _register_field_mapping_routes(app: FastAPI, service: Any) -> None:
 
     @router.get("/fields", response_model=None)
     def get_field_mappings(
+        limit: str | None = Query(default=None),
         params: dict[str, str | None] = Depends(mapping_query_parameters),
         current_service: Any = Depends(get_service),
         context: RequestContext = Depends(get_request_context),
         authorization: Any = Depends(get_authorization_service),
     ):
         try:
+            if not params.get("pageSize") and limit is not None:
+                params = {**params, "pageSize": limit}
             data = current_service.get_field_mappings(params)
         except FieldMappingDataSourceError as error:
             return _service_error_response(error, 500)

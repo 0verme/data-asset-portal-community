@@ -1,0 +1,175 @@
+"""Live table pages and independent statistics on all pagination providers."""
+
+from contextlib import contextmanager
+from secrets import randbits
+from unittest.mock import patch
+
+from sqlalchemy import BigInteger, delete, literal
+from sqlalchemy.sql import visitors
+from sqlalchemy.sql.selectable import Subquery
+
+from backend.app.db.core import _compile_for_jdbc
+from backend.app.db.facade import database_transaction
+from backend.app.db.tables import data_source, mapping_field, mapping_table, upstream_system
+from backend.app.services.field_mapping_service import FieldMappingService
+from backend.app.services.upstream_service import UpstreamService
+
+
+class MappingReadContract:
+    def _mapping_fixture(self):
+        service = FieldMappingService()
+        db = service._db
+        # Keys are unique to this transaction, including in shared provider tests.
+        base = 2**54 + randbits(53) * 256
+        tables = [base + i for i in range(8)]
+        source = base + 31
+        system = base + 41
+        # Seed the physical BIGINT columns independently of the service's
+        # inferred bind types, so a 32-bit read regression reaches the query.
+        source_pk = literal(source, BigInteger())
+        system_pk = literal(system, BigInteger())
+        with database_transaction():
+            db.execute(data_source.insert().values(
+                source_id=source_pk, source_code=self.prefix, source_name=self.prefix + "catalog", source_type="demo",
+            ))
+            db.execute(upstream_system.insert().values(
+                system_pk=system_pk, data_source_id=source_pk, system_id=self.prefix + "legacy-system",
+                system_abbr=self.prefix, system_name=self.prefix + "system", db_type="mysql", host_name="fixture.invalid",
+            ))
+            for i, pk in enumerate(tables):
+                db.execute(mapping_table.insert().values(
+                    table_pk=pk, upstream_system_id=system_pk, data_source_id=source_pk if i else None,
+                    source_table_name=self.prefix + "same", target_table_name="target",
+                    load_mode=("full", "FULL", "full ", "incr", "incr_zip", "full_zip", "full", "full")[i],
+                    is_deleted="Y" if i == 6 else "N",
+                ))
+            db.insert_rows(mapping_field, [
+                dict(field_pk=base + i * 3 + j, table_pk=pk, field_order=j,
+                     source_field_name=self.prefix + ("_%~hit" if j == 1 else "other"),
+                     source_field_comment=" " if j == 1 else "present",
+                     target_field_name="value" if j == 1 else "  ",
+                     is_deleted="Y" if j == 2 or i == 7 else "N")
+                for i, pk in enumerate(tables) for j in range(3)
+            ])
+
+        def cleanup():
+            with database_transaction():
+                db.execute(delete(mapping_field).where(mapping_field.c.table_pk.in_(tables)))
+                db.execute(delete(mapping_table).where(mapping_table.c.table_pk.in_(tables)))
+                db.execute(delete(upstream_system).where(upstream_system.c.system_pk == system_pk))
+                db.execute(delete(data_source).where(data_source.c.source_id == source_pk))
+
+        self.addCleanup(cleanup)
+        return service, tables[:6], source, system
+
+    @contextmanager
+    def _mapping_query(self, service, row_limit):
+        reads = []
+        fetch = service._db.fetch_rows
+
+        def observe(statement):
+            rows = fetch(statement)
+            reads.append((statement, len(rows)))
+            return rows
+
+        self.executed_sql.clear()
+        with patch.object(service._db, "fetch_rows", side_effect=observe):
+            yield reads
+        sql = [s for s, _, _ in self.executed_sql if s.lstrip().lower().startswith(("select", "with"))]
+        self.assertEqual(1, len(sql), sql)
+        self.assertEqual(1, len(reads))
+        statement, rows = reads[0]
+        self.assertLessEqual(rows, row_limit)
+        if self.provider == "sqlite":
+            jdbc, params, _ = _compile_for_jdbc(
+                "offline", statement, config={"type": "gaussdb", "schema": "dap"},
+            )
+            self.assertIn("dap.p_field_mapping", jdbc)
+            self.assertNotIn("POSTCOMPILE", jdbc)
+            self.assertNotIn(self.prefix, jdbc)
+            self.assertEqual(jdbc.count("?"), len(params))
+
+    def test_mapping_read_keys_before_aggregation(self):
+        service, tables, _, _ = self._mapping_fixture()
+        for extra, count in (({}, 2), ({"srcField": "_%~hit"}, 1), ({"keyword": "_%~hit"}, 1)):
+            for page in (1, 2, 3, 4, 2**31, 2**63, 10**80):
+                with self.subTest(filters=extra, page=page):
+                    params = dict(extra, srcTable=self.prefix, page=page, pageSize=2)
+                    with self._mapping_query(service, 2) as reads:
+                        result = service.get_table_mappings(params)
+                    self.assertEqual((6, page, 2), (result["total"], result["page"], result["pageSize"]))
+                    self.assertEqual(tables[2 * page - 2:2 * page], [r["tablePk"] for r in result["items"]])
+                    for row in result["items"]:
+                        self.assertEqual((count, 1, 1), (row["fieldCount"], row["mappedCount"], row["emptyCommentCount"]))
+                    # The selected page must contain only table keys and the full count.
+                    narrow = {q.element for q in visitors.iterate(reads[0][0])
+                              if isinstance(q, Subquery) and q.element._limit_clause is not None}
+                    self.assertEqual(1, len(narrow))
+                    keys = narrow.pop()
+                    self.assertEqual(["table_pk", "total"], list(keys.selected_columns.keys()))
+                    self.assertEqual(2, keys._limit_clause.value)
+
+    def test_mapping_read_keyword_and_stats_stay_independent(self):
+        service, tables, _, _ = self._mapping_fixture()
+        for term, count, configured in (
+            ("same", 12, 4), ("_%~hit", 6, 4), ("catalog", 10, 3), ("not_in_fixture", 0, 0),
+        ):
+            with self.subTest(term=term):
+                query = {"keyword": self.prefix + term}
+                with self._mapping_query(service, 1) as reads:
+                    stats = service.get_stats(query)
+                self.assertEqual((count, configured), (stats["fieldCount"], stats["configuredTableCount"]))
+                self.assertEqual(1 if count else 0, stats["sourceSystemCount"])
+                self.assertEqual(6 if term == "_%~hit" else count // 2, stats["mappedFieldCount"])
+                grouped = {q.element for q in visitors.iterate(reads[0][0]) if isinstance(q, Subquery)
+                           and len(q.element._group_by_clauses)}
+                self.assertEqual(1, len(grouped))
+                self.assertEqual([mapping_field.c.table_pk], list(grouped.pop()._group_by_clauses))
+                with self._mapping_query(service, 2):
+                    page = service.get_table_mappings(dict(query, pageSize=2))
+                self.assertEqual(stats["sourceTableCount"], page["total"])
+                self.assertEqual(5 if term == "catalog" else (6 if count else 0), page["total"])
+                wanted = tables[1:3] if term == "catalog" else tables[:2] if count else []
+                self.assertEqual(wanted, [row["tablePk"] for row in page["items"]])
+
+    def test_mapping_read_cost_is_independent_of_off_page_fields(self):
+        service, tables, _, _ = self._mapping_fixture()
+        params = {"srcTable": self.prefix, "pageSize": 2}
+        with self._mapping_query(service, 2):
+            before = service.get_table_mappings(params)
+        self.assertEqual(6, before["total"])
+        with database_transaction():
+            service._db.insert_rows(mapping_field, [
+                dict(field_pk=tables[0] + 100 + i, table_pk=tables[-1],
+                     source_field_name=f"extra_{i}", field_order=10 + i)
+                for i in range(100)
+            ])
+        with self._mapping_query(service, 1):
+            self.assertEqual(112, service.get_stats(params)["fieldCount"])
+        with self._mapping_query(service, 2):
+            self.assertEqual(before, service.get_table_mappings(params))
+        with self._mapping_query(service, 2):
+            last = service.get_table_mappings(dict(params, page=3))
+        self.assertEqual([2, 102], [row["fieldCount"] for row in last["items"]])
+
+    def test_mapping_read_wide_scope_and_empty_pages(self):
+        service, tables, source, system = self._mapping_fixture()
+        wide = str(system)
+        for query, size in (
+            ({"sourceSystemId": wide}, 6), ({"upstreamSystemId": wide}, 6),
+            ({"source_system_id": wide, "sourceSystemId": "  "}, 6),
+            ({"sourceSystemId": self.prefix + "legacy-system"}, 6),
+            ({"dataSourceId": str(source)}, 5), ({"tablePk": str(tables[0])}, 1),
+            ({"sourceSystemId": wide, "tablePk": "²"}, 0),
+            ({"dataSourceId": "damaged"}, 0), ({"sourceSystemId": str(2**63)}, 0),
+            ({"tablePk": "4" * 4500}, 0),
+        ):
+            with self.subTest(keys=list(query), size=size):
+                params = dict(query, srcTable=self.prefix)
+                self.assertEqual(size, service.get_stats(params)["sourceTableCount"])
+                self.assertEqual(size, service.get_table_mappings(params)["total"])
+                with self._mapping_query(service, 1):
+                    fields = service.get_field_mappings(dict(params, page=2**63))
+                self.assertEqual((size * 2, []), (fields["total"], fields["items"]))
+        item = UpstreamService().get_system_detail(self.prefix + "legacy-system")
+        self.assertEqual(system, item["upstreamSystemId"])

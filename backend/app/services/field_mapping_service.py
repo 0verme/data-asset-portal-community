@@ -23,10 +23,8 @@ from typing import Any
 from sqlalchemy import (  # pyright: ignore[reportMissingImports]
     and_,
     case,
-    distinct,
     func,
     insert,
-    or_,
     select,
     update,
 )
@@ -47,9 +45,9 @@ from ..db.facade import (
 )
 from ..db.service import CoreAccess
 from ..db.tables import data_source, mapping_field, mapping_table, upstream_system
-from ..utils.like_utils import LIKE_ESCAPE_CHAR, escape_like_keyword
 from ..settings import get_page_size_limits
 from ..utils.service_perf import log_slow_service_call
+from .field_mapping_queries import MappingFilters, active_mappings, mapping_stats, table_page
 from .readiness import present
 from .operation_log_service import (
     OPERATION_TYPE_IMPORT,
@@ -70,7 +68,6 @@ FIELD_SORT_COLUMNS = {
     "mappingRule": mapping_field.c.mapping_rule,
 }
 FIELD_MAPPING_EXPORT_BATCH_SIZE = 200
-_SUPPORTED_LOAD_MODES = ("full", "incr", "incr_zip", "full_zip")
 
 
 class FieldMappingDataSourceError(Exception):
@@ -165,140 +162,8 @@ class FieldMappingService(AuditActorMixin):
         return text[:10] if len(text) >= 10 else text
 
     @staticmethod
-    def _base_from():
-        # ``upstream_system_id`` is the mapping identity.  ``data_source`` is
-        # an older, optional catalog relation and must not decide which
-        # upstream system owns a mapping.
-        return (
-            mapping_table.join(
-                upstream_system,
-                and_(
-                    mapping_table.c.upstream_system_id == upstream_system.c.system_pk,
-                    mapping_table.c.is_deleted == "N",
-                    upstream_system.c.is_deleted == "N",
-                ),
-            )
-            .outerjoin(
-                data_source,
-                data_source.c.source_id == mapping_table.c.data_source_id,
-            )
-            .join(
-                mapping_field,
-                and_(
-                    mapping_table.c.table_pk == mapping_field.c.table_pk,
-                    mapping_field.c.is_deleted == "N",
-                ),
-            )
-        )
-
-    @staticmethod
-    def _append_like(clauses, column, value):
-        text = str(value or "").strip().lower()
-        if text:
-            escaped = escape_like_keyword(text)
-            clauses.append(
-                func.lower(func.coalesce(column, "")).like(
-                    f"%{escaped}%", escape=LIKE_ESCAPE_CHAR
-                )
-            )
-
-    def _build_where(self, params=None):
-        params = params or {}
-        clauses = []
-
-        # The canonical filter is the upstream table's primary key.  The
-        # historical upstreamSystemId alias is also resolved against that
-        # table (and may still carry the old unique technical system_id).
-        source_system_id = str(
-            params.get("sourceSystemId") or params.get("source_system_id") or ""
-        ).strip()
-        legacy_upstream_system_id = str(params.get("upstreamSystemId") or "").strip()
-        if source_system_id:
-            if source_system_id.isdigit():
-                clauses.append(
-                    upstream_system.c.system_pk == self._safe_int(source_system_id)
-                )
-            else:
-                clauses.append(upstream_system.c.system_id == source_system_id)
-        elif legacy_upstream_system_id:
-            if legacy_upstream_system_id.isdigit():
-                clauses.append(
-                    upstream_system.c.system_pk
-                    == self._safe_int(legacy_upstream_system_id)
-                )
-            else:
-                clauses.append(upstream_system.c.system_id == legacy_upstream_system_id)
-        else:
-            # dataSourceId remains a deprecated catalog compatibility filter;
-            # it is never promoted to an upstream identity.
-            data_source_id = str(params.get("dataSourceId") or "").strip()
-            if data_source_id.isdigit():
-                clauses.append(
-                    data_source.c.source_id == self._safe_int(data_source_id)
-                )
-
-        # srcSystem is retained only as a non-identity, deprecated display
-        # filter.  If names collide it intentionally returns every matching
-        # upstream system instead of choosing one.
-        src_system = str(params.get("srcSystem") or "").strip()
-        if src_system:
-            clauses.append(upstream_system.c.system_name == src_system)
-
-        self._append_like(
-            clauses, mapping_table.c.source_table_name, params.get("srcTable")
-        )
-        self._append_like(
-            clauses, mapping_field.c.source_field_name, params.get("srcField")
-        )
-        self._append_like(
-            clauses, mapping_table.c.target_table_name, params.get("targetTable")
-        )
-        table_pk = str(params.get("tablePk") or "").strip()
-        if table_pk.isdigit() and int(table_pk) > 0:
-            clauses.append(mapping_table.c.table_pk == int(table_pk))
-        self._append_like(
-            clauses, mapping_field.c.target_field_name, params.get("targetField")
-        )
-
-        empty_comment = str(params.get("emptyComment") or "").strip()
-        comment_length = func.coalesce(
-            func.length(func.trim(mapping_field.c.source_field_comment)), 0
-        )
-        if empty_comment == "yes":
-            clauses.append(comment_length == 0)
-        elif empty_comment == "no":
-            clauses.append(comment_length > 0)
-
-        keyword = str(params.get("keyword") or "").strip().lower()
-        if keyword:
-            escaped = escape_like_keyword(keyword)
-            pattern = f"%{escaped}%"
-            searchable = (
-                upstream_system.c.system_name,
-                upstream_system.c.system_abbr,
-                upstream_system.c.system_id,
-                data_source.c.source_name,
-                data_source.c.source_code,
-                mapping_table.c.source_table_name,
-                mapping_table.c.source_table_cn,
-                mapping_field.c.source_field_name,
-                mapping_field.c.source_field_type,
-                mapping_field.c.source_field_comment,
-                mapping_table.c.target_table_name,
-                mapping_field.c.target_field_name,
-                mapping_field.c.mapping_rule,
-            )
-            clauses.append(
-                or_(
-                    *(
-                        func.lower(func.coalesce(column, "")).like(
-                            pattern, escape=LIKE_ESCAPE_CHAR
-                        )
-                        for column in searchable
-                    )
-                )
-            )
-        return clauses
+    def _build_where(params=None):
+        return MappingFilters.from_params(params).joined()
 
     def _resolve_paging(self, params=None):
         default_page_size, max_page_size = get_page_size_limits(50)
@@ -1159,7 +1024,7 @@ class FieldMappingService(AuditActorMixin):
                 upstream_system.c.system_abbr.label("system_code"),
                 func.count().label("count"),
             )
-            .select_from(self._base_from())
+            .select_from(active_mappings())
             .group_by(
                 upstream_system.c.system_pk,
                 data_source.c.source_id,
@@ -1192,73 +1057,7 @@ class FieldMappingService(AuditActorMixin):
         ]
 
     def get_stats(self, params=None):
-        statement = (
-            select(
-                func.count(distinct(upstream_system.c.system_pk)).label(
-                    "source_system_count"
-                ),
-                func.count(distinct(mapping_table.c.table_pk)).label(
-                    "source_table_count"
-                ),
-                func.count(
-                    distinct(
-                        case(
-                            (
-                                and_(
-                                    func.coalesce(
-                                        func.length(
-                                            func.trim(mapping_table.c.target_layer_code)
-                                        ),
-                                        0,
-                                    )
-                                    > 0,
-                                    func.coalesce(
-                                        func.length(
-                                            func.trim(mapping_table.c.target_table_name)
-                                        ),
-                                        0,
-                                    )
-                                    > 0,
-                                    mapping_table.c.load_mode.in_(_SUPPORTED_LOAD_MODES),
-                                ),
-                                mapping_table.c.table_pk,
-                            ),
-                            else_=None,
-                        )
-                    )
-                ).label("configured_table_count"),
-                # Each active field joins to exactly one mapping table and one
-                # upstream system; data_source is a PK lookup. These field
-                # aggregates therefore need no DISTINCT temporary sets.
-                func.count(mapping_field.c.field_pk).label("field_count"),
-                func.count(
-                    case(
-                        (
-                            present(mapping_field.c.target_field_name),
-                            1,
-                        ),
-                        else_=None,
-                    )
-                ).label("mapped_field_count"),
-                func.count(
-                    case(
-                        (
-                            func.coalesce(
-                                func.length(
-                                    func.trim(mapping_field.c.source_field_comment)
-                                ),
-                                0,
-                            )
-                            == 0,
-                            1,
-                        ),
-                        else_=None,
-                    )
-                ).label("empty_comment_count"),
-            )
-            .select_from(self._base_from())
-            .where(*self._build_where(params))
-        )
+        statement = mapping_stats(MappingFilters.from_params(params))
         row = (
             self._fetch_rows_logged(
                 statement,
@@ -1307,7 +1106,7 @@ class FieldMappingService(AuditActorMixin):
         if include_total:
             total_statement = (
                 select(func.count().label("total"))
-                .select_from(self._base_from())
+                .select_from(active_mappings())
                 .where(*where)
             )
             total_rows = self._fetch_rows_logged(
@@ -1319,10 +1118,12 @@ class FieldMappingService(AuditActorMixin):
                 keyword=(params or {}).get("keyword"),
             )
             total = self._safe_int(total_rows[0].get("total")) if total_rows else 0
+            if offset >= total:
+                return {"items": [], "total": total, "page": page, "pageSize": page_size}
 
         statement = (
             select(*self._field_select())
-            .select_from(self._base_from())
+            .select_from(active_mappings())
             .where(*where)
             .order_by(*self._resolve_field_order(params))
             .limit(page_size)
@@ -1404,32 +1205,11 @@ class FieldMappingService(AuditActorMixin):
     ):
         page, page_size = self._resolve_paging(params)
         offset = (page - 1) * page_size
-        where = self._build_where(params)
-
-        total = None
-        if include_total:
-            counted = (
-                select(mapping_table.c.table_pk)
-                .select_from(self._base_from())
-                .where(*where)
-                .group_by(mapping_table.c.table_pk)
-                .subquery("counted")
-            )
-            count_statement = select(func.count().label("total")).select_from(counted)
-            total_rows = self._fetch_rows_logged(
-                count_statement,
-                purpose="mapping table total",
-                method="get_table_mappings",
-                page=page,
-                page_size=page_size,
-                keyword=(params or {}).get("keyword"),
-            )
-            total = self._safe_int(total_rows[0].get("total")) if total_rows else 0
-
+        filters = MappingFilters.from_params(params)
         source_table_cn = func.coalesce(
             mapping_table.c.source_table_cn, mapping_table.c.source_table_name
         ).label("source_table_cn")
-        field_count_expression = func.count()
+        field_count_expression = func.count(mapping_field.c.field_pk)
         mapped_count_expression = func.sum(
             case(
                 (
@@ -1499,8 +1279,6 @@ class FieldMappingService(AuditActorMixin):
                     )
                 ).label("updated_at"),
             )
-            .select_from(self._base_from())
-            .where(*where)
             .group_by(
                 data_source.c.source_id,
                 mapping_table.c.table_pk,
@@ -1515,18 +1293,31 @@ class FieldMappingService(AuditActorMixin):
                 mapping_table.c.load_mode,
             )
             .order_by(*order_terms)
-            .limit(page_size)
-            .offset(offset)
         )
-        items = []
-        for row in self._fetch_rows_logged(
+        if include_total:
+            tree, count = table_page(filters, order_terms, page_size, offset)
+            statement = statement.add_columns(count).select_from(tree)
+        else:
+            # CSV ordering can depend on aggregate values across the full match.
+            statement = (
+                statement.select_from(active_mappings()).where(*filters.joined())
+                .limit(page_size).offset(offset)
+            )
+        rows = self._fetch_rows_logged(
             statement,
             purpose="mapping table page",
             method="get_table_mappings",
             page=page,
             page_size=page_size,
             keyword=(params or {}).get("keyword"),
-        ):
+        )
+        total = None
+        if include_total:
+            total = self._safe_int(rows[0]["total"]) if rows else 0
+            if offset >= total:
+                return {"items": [], "total": total, "page": page, "pageSize": page_size}
+        items = []
+        for row in rows:
             source_system_id = row.get(
                 "source_system_id", row.get("upstream_system_id")
             )
