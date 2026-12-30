@@ -34,8 +34,13 @@ class KeywordSQL:
         return f"CAST({column['expr']} AS {target})"
 
     def _match(self, column, pattern):
+        value = f"LOWER(COALESCE({self._text(column)}, ''))"
+        if pattern is None:
+            # The page's (key, pattern) pairs are bound in VALUES.
+            self.params.append(self.escape)
+            return f"{value} LIKE chosen.term ESCAPE ?"
         self.params.extend((pattern, self.escape))
-        return f"LOWER(COALESCE({self._text(column)}, '')) LIKE ? ESCAPE ?"
+        return f"{value} LIKE ? ESCAPE ?"
 
     def _field_conditions(self, patterns):
         return " OR ".join(
@@ -167,6 +172,28 @@ class KeywordSQL:
         trim = "TRIM" if self.dialect == "sqlite" else "BTRIM"
         return f"LENGTH({trim}({' || '.join(values)}, ?)) > 0"
 
+    def _postgres_evidence(self, keys_by_pattern, select, limit):
+        # A global window can force a complete hash join of the field
+        # catalog for a page of indicators. Let the indexed source lookup
+        # stop at the first displayable rows of each requested parent.
+        spec = self.child
+        page = spec["postgres_evidence"]
+        pairs = []
+        for pattern, keys in keys_by_pattern.items():
+            for key in keys:
+                self.params.extend((key, pattern))
+                pairs.append("(CAST(? AS BIGINT), CAST(? AS TEXT))")
+        sql = (
+            f"SELECT page.* FROM (VALUES {', '.join(pairs)}) AS chosen(parent_key, term) "
+            f"CROSS JOIN LATERAL (SELECT {', '.join(select)}, {page['select']} "
+            f"FROM {spec['table']} WHERE {spec['active_where']} "
+            f"AND {spec['field_key']} = chosen.parent_key AND ({self._field_conditions([None])}) "
+            f"AND {self._displayable()} ORDER BY {spec['order']} LIMIT ?) AS page "
+            f"ORDER BY chosen.parent_key, {page['order']}"
+        )
+        self.params.append(limit)
+        return sql, self.params
+
     def evidence(self, keys_by_pattern, *, include_field_ids):
         spec = self.child
         key = spec["field_key"]
@@ -174,6 +201,9 @@ class KeywordSQL:
         select = [key, *spec["display"]]
         if include_field_ids and spec.get("field_id"):
             select.append(f"{spec['field_id']} AS matched_field_id")
+        key_count = sum(map(len, keys_by_pattern.values()))
+        if self.dialect == "postgres" and key_count > 1 and spec.get("postgres_evidence"):
+            return self._postgres_evidence(keys_by_pattern, select, limit)
         parts = []
         for pattern, keys in keys_by_pattern.items():
             placeholders = ", ".join("?" for _ in keys)
@@ -188,7 +218,7 @@ class KeywordSQL:
             source += f" AND {self._displayable()}"
         self.params.append(limit)
         projection = ", ".join(select)
-        if sum(map(len, keys_by_pattern.values())) == 1:
+        if key_count == 1:
             sql = f"SELECT {projection} {source} ORDER BY {spec['order']} LIMIT ?"
         else:
             sql = (

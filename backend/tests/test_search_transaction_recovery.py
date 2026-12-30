@@ -63,13 +63,17 @@ class SearchTransactionRecoveryTests(unittest.TestCase):
     def setUp(self):
         self.provider = KeywordSearchProvider()
         self.provider._db_profile = "gaussdb"
+        profile = patch("backend.app.db.facade.get_db_profile", return_value={"type": "gaussdb"})
+        self.profile_reads = profile.start()
+        self.addCleanup(profile.stop)
         self.configs = [
             {"type": "asset", "statement": "asset-search"},
             {"type": "indicator", "statement": "indicator-search"},
         ]
 
     def _run(self, connections):
-        def search_one(connection, config, query, limit, profile=None):
+        def search_one(state, config, query, limit, profile=None):
+            connection = state.connection
             # A module always starts in a clean transaction. Results from this
             # module are fully materialized before the transaction is rolled back.
             if connection.transaction_open:
@@ -167,9 +171,11 @@ class SearchTransactionRecoveryTests(unittest.TestCase):
                 self.assertTrue(exact.closed)
                 self.assertEqual(connect.call_count, 2 if expands else 1)
                 self.assertEqual(search.call_count, connect.call_count)
+                self.profile_reads.assert_called_once_with("gaussdb")
+                self.profile_reads.reset_mock()
                 self.assertEqual(result["total"], int(expands))
                 if expands:
-                    self.assertIs(search.call_args.args[0], fresh)
+                    self.assertIs(search.call_args.args[0].connection, fresh)
                     self.assertTrue(fresh.closed)
                     self.assertEqual(fresh.rollback_calls, 1)
 

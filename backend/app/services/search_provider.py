@@ -34,7 +34,6 @@ from ..db.facade import (
     _prepare_execute_args,
     _rollback_if_needed,
     connect_with_profile,
-    fetch_all,
     resolve_db_profile_name,
 )
 from ..security.public_field_policy import (
@@ -74,8 +73,10 @@ class SearchDataSourceError(Exception):
 class _SearchConnectionState:
     """Mutable owner for the connection used across isolated search groups."""
 
-    def __init__(self, connection):
-        self.connection = connection
+    def __init__(self):
+        self.connection = None
+        self.db_profile = None
+        self.db_config = None
 
 
 class SearchProvider(ABC):
@@ -111,22 +112,14 @@ class KeywordSearchProvider(SearchProvider):
     def _profile(self):
         return self._db_profile or resolve_db_profile_name()
 
-    def _fetch_rows(self, sql, params=None):
+    def _open_connection(self, state):
         try:
-            columns, rows = fetch_all(self._profile(), sql, params=params)
-        except FileNotFoundError as error:
-            raise SearchDataSourceError("数据库配置文件不存在") from error
-        except KeyError as error:
-            raise SearchDataSourceError("数据库服务暂不可用，请稍后重试") from error
-        except RuntimeError as error:
-            raise SearchDataSourceError("数据库服务暂不可用，请稍后重试") from error
-        except Exception as error:
-            raise SearchDataSourceError("数据库查询失败") from error
-        return [dict(zip(columns, row)) for row in rows]
-
-    def _open_connection(self):
-        try:
-            return connect_with_profile(self._profile())
+            # Use one database definition for the connection, SQL dialect
+            # and all bindings in this search, including a replacement.
+            if state.db_config is None:
+                state.db_profile = self._profile()
+                state.db_config = facade.get_db_profile(state.db_profile)
+            return connect_with_profile(state.db_profile, config=state.db_config)
         except FileNotFoundError as error:
             raise SearchDataSourceError("数据库配置文件不存在") from error
         except KeyError as error:
@@ -146,7 +139,8 @@ class KeywordSearchProvider(SearchProvider):
 
     @contextmanager
     def _connection(self):
-        state = _SearchConnectionState(self._open_connection())
+        state = _SearchConnectionState()
+        state.connection = self._open_connection(state)
         try:
             yield state
         finally:
@@ -173,15 +167,17 @@ class KeywordSearchProvider(SearchProvider):
         if not has_more_groups:
             return
         try:
-            state.connection = self._open_connection()
+            state.connection = self._open_connection(state)
         except SearchDataSourceError as error:
             LOGGER.warning("search connection replacement unavailable: %s", error.message)
 
-    def _fetch_rows_with_conn(self, conn, sql, params=None):
+    def _fetch_rows_with_conn(self, state, sql, params=None):
         curs = None
         try:
-            curs = conn.cursor()
-            normalized_sql, normalized_params = _prepare_execute_args(self._profile(), sql, params=params)
+            curs = state.connection.cursor()
+            normalized_sql, normalized_params = _prepare_execute_args(
+                state.db_profile, sql, params=params, config=state.db_config
+            )
             if normalized_params is None:
                 curs.execute(normalized_sql)
             else:
@@ -338,14 +334,14 @@ class KeywordSearchProvider(SearchProvider):
         }
 
     def _search_one_safe(
-        self, conn, config, query, limit, profile=None, *, include_field_ids=False
+        self, state, config, query, limit, profile=None, *, include_field_ids=False
     ):
         try:
             if include_field_ids:
                 return self._search_one(
-                    conn, config, query, limit, profile, include_field_ids=True
+                    state, config, query, limit, profile, include_field_ids=True
                 )
-            return self._search_one(conn, config, query, limit, profile)
+            return self._search_one(state, config, query, limit, profile)
         except SearchDataSourceError as error:
             LOGGER.warning("search degraded for type=%s: %s", config["type"], error.message)
             raise SearchDataSourceError("部分搜索模块暂时不可用，请重试。") from error
@@ -353,24 +349,25 @@ class KeywordSearchProvider(SearchProvider):
             LOGGER.exception("search unexpected failure for type=%s", config["type"])
             raise SearchDataSourceError("部分搜索模块暂时不可用，请重试。")
 
-    def _keyword_sql(self, entity, profile):
-        dialect = facade.get_db_profile(self._profile())["type"]
-        return KeywordSQL(entity, profile, self.LIKE_ESCAPE, dialect)
+    def _keyword_sql(self, state, entity, profile):
+        return KeywordSQL(entity, profile, self.LIKE_ESCAPE, state.db_config["type"])
 
     def _load_field_matches(
-        self, conn, config, rows, pattern, profile=None, *, include_field_ids=False
+        self, state, config, rows, pattern, profile=None, *, include_field_ids=False
     ):
         """Fetch evidence only for this page and each parent's winning term."""
         spec = config.get("field_match")
         if not spec or not rows:
             return {}
-        query = self._keyword_sql(config, profile)
+        query = self._keyword_sql(state, config, profile)
         if not query.fields:
             return {}
         keys_by_pattern = {}
+        seen = set()
         for row in rows:
             key = row.get(spec["row_key"])
-            if key is not None:
+            if key is not None and key not in seen:
+                seen.add(key)
                 selected = row.get("evidence_pattern", pattern)
                 keys_by_pattern.setdefault(selected, []).append(key)
         if not keys_by_pattern:
@@ -378,7 +375,7 @@ class KeywordSearchProvider(SearchProvider):
 
         sql, params = query.evidence(keys_by_pattern, include_field_ids=include_field_ids)
         matches = {}
-        for row in self._fetch_rows_with_conn(conn, sql, params=params):
+        for row in self._fetch_rows_with_conn(state, sql, params=params):
             value = asset_field_match_value(row)
             if not value:
                 continue
@@ -388,18 +385,18 @@ class KeywordSearchProvider(SearchProvider):
             matches.setdefault(row[spec["row_key"]], []).append(field)
         return matches
 
-    def _search_one(self, conn, config, query, limit, profile=None, *, include_field_ids=False):
+    def _search_one(self, state, config, query, limit, profile=None, *, include_field_ids=False):
         started_at = time.perf_counter()
         page_limit = min(SEARCH_MAX_LIMIT, max(1, int(limit or SEARCH_MODULE_LIMIT)))
         expansion = query if isinstance(query, SearchExpansion) else None
         terms = expansion.terms if expansion else (query,)
         patterns = [self._like_pattern(term) for term in terms]
-        builder = self._keyword_sql(config, profile)
+        builder = self._keyword_sql(state, config, profile)
         if expansion:
             sql, params = builder.expanded_page(patterns, page_limit)
         else:
             sql, params = builder.page(patterns[0], page_limit)
-        rows = self._fetch_rows_with_conn(conn, sql, params=params)
+        rows = self._fetch_rows_with_conn(state, sql, params=params)
         # The search endpoint always requests the first page with a positive
         # limit. An empty page therefore proves an exact zero.
         total = int(rows[0]["matched_total"]) if rows else 0
@@ -415,7 +412,7 @@ class KeywordSearchProvider(SearchProvider):
                 row["expansion_term"] = terms[index]
 
         field_matches = self._load_field_matches(
-            conn, config, rows, patterns[0], profile, include_field_ids=include_field_ids,
+            state, config, rows, patterns[0], profile, include_field_ids=include_field_ids,
         )
         row_key = builder.child["row_key"] if builder.child else None
         items = []
@@ -454,14 +451,13 @@ class KeywordSearchProvider(SearchProvider):
     ):
         groups, failed_groups = [], []
         for index, config in enumerate(configs):
-            conn = connection_state.connection
-            if conn is None:
+            if connection_state.connection is None:
                 failed_groups.append(config["type"])
                 continue
             try:
                 search_options = {"include_field_ids": True} if include_field_ids else {}
                 group = self._search_one_safe(
-                    conn,
+                    connection_state,
                     config,
                     keyword,
                     normalized_limit,
@@ -524,7 +520,7 @@ class KeywordSearchProvider(SearchProvider):
                     if connection_state.connection is None:
                         # Rollback after the last exact group discarded the
                         # connection. Open another only if expansion is needed.
-                        connection_state.connection = self._open_connection()
+                        connection_state.connection = self._open_connection(connection_state)
                     groups, failed_groups = self._run_keyword_search(
                         connection_state,
                         configs,

@@ -121,6 +121,28 @@ class KeywordSearchContract:
         self.assertEqual(before, after)
         self.assertEqual(reads, [1, 3])
 
+    def test_keyword_search_indicator_evidence_uses_each_parents_term(self):
+        with database_transaction():
+            execute_statements_core(self.profile, [
+                update(indicator_source).where(indicator_source.c.indicator_pk == self.indicator_ids[i])
+                .values(source_field_id=self.field_ids[i]) for i in (1, 2)
+            ])
+        query = self.prefix + "absent"
+        terms = tuple(self.prefix + f"live_field_{i}" for i in (2, 1, 0))
+        result, reads = self._keyword(query, "indicator", 5, terms=terms, include_field_ids=True)
+        self.assertEqual(result["total"], 7)
+        self.assertEqual(result["expandedTerms"], list(terms))
+        items = result["groups"][0]["items"]
+        order = (2, 1, 0, 3, 4)
+        self.assertEqual([item["id"] for item in items], [self.indicator_codes[i] for i in order])
+        for item, index in zip(items, (2, 1, 0, 0, 0)):
+            term = self.prefix + f"live_field_{index}"
+            self.assertEqual(item["matchedFields"], [
+                {"label": "同义词扩展", "value": f"{query} → {term}"},
+                {"label": "来源表/字段", "value": term, "fieldId": self.field_ids[index]},
+            ])
+        self.assertEqual(reads, [0, 5, 5])
+
     def test_keyword_search_skips_blank_source_evidence_before_ranking(self):
         start = next_pk(self.profile, indicator_source, indicator_source.c.source_pk)
         with database_transaction():

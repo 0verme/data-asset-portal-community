@@ -317,6 +317,11 @@ register_search_entity({
         ],
         "display": ("f.field_name", "f.field_cn_name", "f.field_desc"),
         "order": "s.source_order, f.field_name, s.source_pk",
+        # Keep the inner top-three order after joining multiple page keys.
+        "postgres_evidence": {
+            "select": "s.source_order, s.source_pk",
+            "order": "page.source_order, page.field_name, page.source_pk",
+        },
         "max_fields": 3,
     },
     "select": (
