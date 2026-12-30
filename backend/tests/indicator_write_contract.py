@@ -280,6 +280,26 @@ class IndicatorWriteContract:
                 self.assertEqual(original, service.get_indicator_detail(code))
                 self.assertEqual(previous, service._fetch_rows(history))
 
+    def test_indicator_write_never_locks_an_empty_source_range(self):
+        service = self.indicator
+        body = self._indicator_body()
+        edit = dict(body, sources=[{"assetId": self.asset_ids[1]}])
+
+        def updates():
+            self.executed_sql.clear()
+            service._update_indicator(body["id"], edit)
+            return [sql.lower() for sql, _, _ in self.executed_sql
+                    if sql.strip().lower().startswith(("update ", "insert "))]
+
+        with self._indicator_transaction():
+            service._create_indicator(body)
+            self.assertFalse(any("p_indicator_source" in sql for sql in updates() if sql.startswith("update ")))
+            statements = updates()
+            history = next(i for i, sql in enumerate(statements) if "p_indicator_change_log" in sql)
+            retire = next(i for i, sql in enumerate(statements) if "p_indicator_source" in sql)
+            self.assertLess(history, retire)
+            self.assertEqual(1, len(service.get_indicator_detail(body["id"])["sources"]))
+
     def test_indicator_write_rechecks_duplicate_code_after_rollback(self):
         service = self.indicator
         code = self.indicator_codes[0]

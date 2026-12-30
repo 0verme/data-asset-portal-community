@@ -935,16 +935,13 @@ class IndicatorService(AuditActorMixin):
             raise IndicatorNotFoundError(indicator_id)
         return self._row_int(rows, "indicator_pk"), self.get_indicator_detail(indicator_id)
 
-    def _write_indicator(self, statements, item, indicator_pk, change, *, recheck):
+    def _write_indicator(self, statements, item, indicator_pk, *, recheck):
         sources = item["sources"]
-        if not sources:
-            with key_write(recheck):
-                self._execute([*statements, change])
-            return
-
-        first_pk = self._next_id(indicator_source, indicator_source.c.source_pk)
+        first_pk = self._next_id(indicator_source, indicator_source.c.source_pk) if sources else None
         with key_write(recheck):
             self._execute(statements)
+            if first_pk is None:
+                return
             for start in range(0, len(sources), 400):
                 self._db.insert_rows(indicator_source, [
                     dict(
@@ -959,7 +956,6 @@ class IndicatorService(AuditActorMixin):
                     )
                     for index, source in enumerate(sources[start:start + 400], start=start)
                 ])
-            self._execute([change])
 
     def _insert_change_log(self, *, change_id, indicator_pk, indicator_id, change_type, before=None, after=None):
         return insert(indicator_change_log).values(
@@ -1003,7 +999,7 @@ class IndicatorService(AuditActorMixin):
             after=item,
         )
         self._write_indicator(
-            [self._insert_item(item, indicator_pk)], item, indicator_pk, change,
+            [self._insert_item(item, indicator_pk), change], item, indicator_pk,
             recheck=lambda: self._ensure_available(item["id"]),
         )
         return item
@@ -1061,8 +1057,14 @@ class IndicatorService(AuditActorMixin):
                 updated_by=self._default_operator,
                 updated_at=func.current_timestamp(),
             ),
+            # Claim the change key before locking any source ranges. Two
+            # writers can otherwise deadlock on a source gap and the same
+            # MAX+1 primary key in InnoDB, even for different indicators.
+            change,
         ]
-        if current.get("sources") or item.get("sources"):
+        # The owner is locked. A legacy snapshot without a persisted relation
+        # needs no UPDATE (and no gap lock) when its first source is added.
+        if any(source.get("relationId") is not None for source in current.get("sources") or ()):
             statements.append(update(indicator_source).where(
                 and_(indicator_source.c.indicator_pk == indicator_pk, indicator_source.c.is_deleted == "N")
             ).values(
@@ -1070,7 +1072,7 @@ class IndicatorService(AuditActorMixin):
                 updated_by=self._default_operator,
                 updated_at=func.current_timestamp(),
             ))
-        self._write_indicator(statements, item, indicator_pk, change, recheck=check_code)
+        self._write_indicator(statements, item, indicator_pk, recheck=check_code)
         return current, item
 
     @actor_aware
