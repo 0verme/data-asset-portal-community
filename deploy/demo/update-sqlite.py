@@ -15,7 +15,7 @@ from contextlib import ExitStack, closing
 from pathlib import Path
 
 from sqlite_maintenance import (
-    Refused, canonical, database_identity, file_identity, fsync_directory,
+    IDENTITY_ERROR, Refused, canonical, check_replaceable, database_identity, file_identity, fsync_directory,
     restore_sqlite, sidecars, sqlite_backup, temporary_file, verify_copy,
 )
 
@@ -59,7 +59,8 @@ def validate_target(target):
     if config['type'] != 'sqlite' or Path(config['database']) != target:
         raise Refused('effective database is not the authorized Demo SQLite file')
     if config.get('metric_identity_dir'):
-        raise Refused('inode-bound metric catalogs require their identity-aware recovery procedure')
+        raise Refused(IDENTITY_ERROR)
+    check_replaceable(target)
     profile_path = Path(os.environ.get('ASSET_DB_CONFIG_PATH') or DEFAULT_CONFIG_PATH).resolve(strict=True)
     if '\n' in str(profile_path):
         raise Refused('unsupported database profile path')
@@ -139,6 +140,7 @@ def checkpoint(action, target, state):
         return
     candidate_state = state / 'candidate-files.json'
     if action == 'candidate-state':
+        check_replaceable(target)
         data = stopped_database_state(target)
         with ExitStack() as stack:
             temp, fd = temporary_file(stack, state, '.candidate-files-')

@@ -21,6 +21,7 @@ from unittest.mock import patch
 from backend.app import settings
 from backend.app.contracts.metadata_ingestion import MetadataSource, metadata_source_key
 from backend.app.db.facade import clear_engine_cache
+from backend.app.db.metric_identity import enroll
 from backend.app.services.ai_credentials import _seal
 from backend.app.services.field_mapping_service import FieldMappingService
 from demo.seed_loader import community_seed_plan
@@ -117,11 +118,62 @@ class DemoResetTests(unittest.TestCase):
 
     def assert_refused_without_writes(self, message):
         before = [(self.database, self.database.read_bytes()), (self.other, self.other.read_bytes())]
+        backups = list(self.backups.iterdir())
         self.assertIn(message, self.reset(1))
         self.assertEqual(self.commands, [])
-        self.assertEqual(list(self.backups.iterdir()), [])
+        self.assertEqual(list(self.backups.iterdir()), backups)
         for path, content in before:
             self.assertEqual(path.read_bytes(), content)
+
+    def test_refuses_configured_or_enrolled_catalog_even_if_config_was_lost(self):
+        identity = self.root / "identity"
+        identity.mkdir(mode=0o700)
+        data = json.loads(self.config.read_text())
+        data["profiles"]["public_demo"]["metric_identity_dir"] = str(identity)
+        self.config.write_text(json.dumps(data))
+        self.assert_refused_without_writes("inode-bound metric catalogs")
+
+        self.write_profile(self.database)
+        self.reset(0)
+        self.commands.clear()
+        inode = self.database.stat().st_ino
+        enroll(self.database, identity, "demo")
+        records = {p.name: p.read_bytes() for p in identity.iterdir()}
+        self.assert_refused_without_writes("inode-bound metric catalogs")
+        self.assertEqual(self.database.stat().st_ino, inode)
+        self.assertEqual({p.name: p.read_bytes() for p in identity.iterdir()}, records)
+
+    def test_rechecks_for_partial_enrollment_after_preflight(self):
+        def register_at_stop(command, *, env=None):
+            self.run_command(command, env=env)
+            if self.state == "inactive":
+                with closing(sqlite3.connect(self.database)) as db:
+                    db.execute("CREATE TABLE p_machine_metric_id(metric_id TEXT)")
+
+        inode = self.database.stat().st_ino
+        with patch.dict(GLOBALS, {"run_command": register_at_stop}):
+            self.assertIn("inode-bound metric catalogs", self.reset(1))
+        self.assertEqual(self.database.stat().st_ino, inode)
+        self.assertEqual(self.commands, ["stop", "start"])
+        self.assertEqual(list(self.backups.iterdir()), [])
+
+    def test_new_enrollment_after_seed_blocks_start_and_automatic_rollback(self):
+        identity = self.root / "identity"
+        identity.mkdir(mode=0o700)
+
+        def enroll_after_seed(command, *, env=None):
+            self.run_command(command, env=env)
+            if command[1] == "demo/seed_sqlite.py":
+                enroll(self.database, identity, "new-demo")
+
+        with patch.dict(GLOBALS, {"run_command": enroll_after_seed}):
+            logs = self.reset(1)
+        self.assertIn("stage=prepare-security (inode-bound metric catalogs", logs)
+        self.assertIn("ROLLBACK: FAIL (inode-bound metric catalogs", logs)
+        self.assertNotIn("start", self.commands)
+        self.assertEqual(self.state, "inactive")
+        self.assertEqual(len(list(self.backups.iterdir())), 1)
+        self.assertEqual(enroll(self.database, identity, "new-demo"), "new-demo")
 
     def test_rejects_wrong_profile_provider_target_and_aliases(self):
         with patch.dict(os.environ, {"ASSET_DB_PROFILE": "another"}):
@@ -357,8 +409,8 @@ os._exit(0)
         self.commands.clear()
         corrupt = b"corrupt SQLite fixture"
         self.database.write_bytes(corrupt)
-        self.assertIn("stage=backup", self.reset(1))
-        self.assertEqual(self.commands, ["stop", "start"])
+        self.assertIn("stage=preflight", self.reset(1))
+        self.assertEqual(self.commands, [])
         self.assertEqual(self.database.read_bytes(), corrupt)
         self.assertEqual(list(self.backups.iterdir()), [])
 

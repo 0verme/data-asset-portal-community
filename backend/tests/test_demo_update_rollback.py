@@ -1,6 +1,7 @@
 """Public Demo checkpoint and write-gate contracts (disposable SQLite only)."""
 
 import fcntl
+import json
 import os
 from pathlib import Path
 import sqlite3
@@ -56,6 +57,36 @@ class DemoCheckpointTests(unittest.TestCase):
         ], pass_fds=(fd,), text=True, capture_output=True, timeout=10)
         self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
         return result.stdout + result.stderr
+
+    def test_target_rejects_identity_directory_and_wal_only_enrollment(self):
+        config = self.root / 'database.yaml'
+        profile = {'type': 'sqlite', 'database': str(self.db), 'metric_identity_dir': str(self.root)}
+        with patch.dict(os.environ, {'ASSET_DB_PROFILE': 'public_demo', 'ASSET_DB_CONFIG_PATH': str(config)}):
+            config.write_text(json.dumps({'profiles': {'public_demo': profile}}))
+            self.assertIn('inode-bound metric catalogs', self.action('target', 1))
+            del profile['metric_identity_dir']
+            config.write_text(json.dumps({'profiles': {'public_demo': profile}}))
+            self.action('target')
+            with closing(sqlite3.connect(self.db)) as writer:
+                writer.execute('PRAGMA journal_mode=WAL')
+                writer.execute('PRAGMA wal_autocheckpoint=0')
+                writer.execute('CREATE TABLE P_MACHINE_METRIC_GENERATION(generation TEXT)')
+                self.assertNotIn(b'P_MACHINE_METRIC_GENERATION', self.db.read_bytes())
+                self.assertIn('inode-bound metric catalogs', self.action('target', 1))
+                self.assertIn('inode-bound metric catalogs', self.action('capture', 1))
+        self.assertEqual(list(self.state.iterdir()), [])
+        self.assertFalse(self.marker.exists())
+
+    def test_partial_enrollment_prevents_candidate_start_and_automatic_rollback(self):
+        self.action('capture')
+        self.action('freeze')
+        self.sql('CREATE TRIGGER machine_metric_create BEFORE INSERT ON usage BEGIN SELECT 1; END')
+        before = self.db.stat().st_ino, self.db.read_bytes()
+        self.assertIn('inode-bound metric catalogs', self.action('candidate-state', 1))
+        self.assertIn('inode-bound metric catalogs', self.action('restore', 1))
+        self.assertEqual((self.db.stat().st_ino, self.db.read_bytes()), before)
+        self.assertTrue((self.state / 'database.sqlite').is_file())
+        self.assertTrue(self.marker.exists())
 
     def test_partial_commit_restores_same_ledger_rows_and_permissions(self):
         self.action('capture')
