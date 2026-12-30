@@ -151,7 +151,7 @@
     "confirmId": "Enter the indicator ID to confirm"
   },
   "validation": {
-    "sources": "Select a valid table and field or remove the source with the invalid ID.",
+    "sources": "Source {{number}} has an invalid ID. Select a valid source or remove this reference.",
     "id": "Indicator ID is required",
     "name": "Chinese indicator name is required",
     "registrar": "Registrant is required",

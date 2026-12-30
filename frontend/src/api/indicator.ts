@@ -137,6 +137,11 @@ function normalizeIndicator(item: unknown): MockIndicatorItem {
       }];
     })
     : [];
+  // Complete source rows take precedence over stale legacy counts, especially
+  // after signed placeholders have been marked as unknown.
+  const active = sources.filter(source => source.availability === 'available').length;
+  const unknown = sources.length - active;
+  const status = active ? (unknown ? 'partial' : 'configured') : 'unknown';
 
   return {
     id: String(record['id'] || ''),
@@ -149,9 +154,10 @@ function normalizeIndicator(item: unknown): MockIndicatorItem {
     sourceAssetQualifiedName: firstPresentNullable(record, ['sourceAssetQualifiedName', 'source_asset_qualified_name'], null),
     resultFieldId,
     sources,
-    sourceRelationsStatus: firstPresent(record, ['sourceRelationsStatus'], sources.length ? 'configured' : 'unconfigured') as NonNullable<MockIndicatorItem['sourceRelationsStatus']>,
-    sourceCount: Number.isSafeInteger(record['sourceCount']) ? Number(record['sourceCount']) : sources.filter((source) => source.availability === 'available').length,
-    sourceUnknownCount: Number.isSafeInteger(record['sourceUnknownCount']) ? Number(record['sourceUnknownCount']) : sources.filter((source) => source.availability === 'unknown').length,
+    sourceRelationsStatus: sources.length ? status
+      : firstPresent(record, ['sourceRelationsStatus'], 'unconfigured') as NonNullable<MockIndicatorItem['sourceRelationsStatus']>,
+    sourceCount: sources.length ? active : Number.isSafeInteger(record['sourceCount']) ? Number(record['sourceCount']) : 0,
+    sourceUnknownCount: sources.length ? unknown : Number.isSafeInteger(record['sourceUnknownCount']) ? Number(record['sourceUnknownCount']) : 0,
     aggregation,
     semanticState,
     dimension,

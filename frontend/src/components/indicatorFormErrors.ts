@@ -19,6 +19,15 @@ export interface IndicatorFormValidationValues {
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
+export function invalidIndicatorSource(sources: IndicatorSource[] = []) {
+  for (const [index, source] of sources.entries()) {
+    const asset = positiveCatalogId(source.assetId);
+    if (source.assetId != null && !asset) return { index, table: true };
+    if (source.fieldId != null && !positiveCatalogId(source.fieldId)) return { index, table: !asset };
+  }
+  return undefined;
+}
+
 /** Keep local IndicatorEditor validation keyed to the rendered field paths. */
 export function validateIndicatorForm(form: IndicatorFormValidationValues, t = i18n.getFixedT(null, "indicator")): FormFieldErrors {
   const errors: Record<string, string> = {};
@@ -26,10 +35,8 @@ export function validateIndicatorForm(form: IndicatorFormValidationValues, t = i
   if (!form.name.trim()) errors["name"] = t("validation.name");
   if (!form.registrar.trim()) errors["registrar"] = t("validation.registrar");
   if (!DATE_RE.test(form.registeredAt.trim())) errors["registeredAt"] = t("validation.registeredAt");
-  if (form.sources?.some(source => (source.assetId != null && !positiveCatalogId(source.assetId)) ||
-      (source.fieldId != null && !positiveCatalogId(source.fieldId)))) {
-    errors["sources"] = t("validation.sources");
-  }
+  const invalid = invalidIndicatorSource(form.sources);
+  if (invalid) errors["sources"] = t("validation.sources", { number: invalid.index + 1 });
   if (!form.path.trim()) errors["path"] = t("validation.path");
   return errors;
 }

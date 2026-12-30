@@ -280,6 +280,32 @@ class IndicatorWriteContract:
                 self.assertEqual(original, service.get_indicator_detail(code))
                 self.assertEqual(previous, service._fetch_rows(history))
 
+    def test_indicator_write_legacy_snapshot_is_not_proof_of_field_ownership(self):
+        service = self.indicator
+        code, pk = self.indicator_codes[0], self.indicator_ids[0]
+        with self._indicator_transaction():
+            service._db.execute(update(indicator_source).where(
+                indicator_source.c.indicator_pk == pk,
+            ).values(is_deleted="Y"))
+            for asset, field, resolved in (
+                (self.asset_ids[0], self.field_ids[0], True),
+                (self.asset_ids[0], 0, False),
+                (self.asset_ids[0], -1, False),
+                (self.asset_ids[1], self.field_ids[0], False),
+                (self.asset_ids[1], None, True),
+            ):
+                service._db.execute(update(indicator_item).where(
+                    indicator_item.c.indicator_pk == pk,
+                ).values(source_asset_id=asset, result_field_id=field, result_field_name="snapshot"))
+                with self._indicator_reads(calls=2, rows=1):
+                    detail = service.get_indicator_detail(code)
+                self.assertEqual("configured" if resolved else "unknown", detail["sourceRelationsStatus"])
+                self.assertEqual((int(resolved), int(not resolved)),
+                                 (detail["sourceCount"], detail["sourceUnknownCount"]))
+                self.assertEqual("available" if resolved else "unknown", detail["sources"][0]["availability"])
+                if not resolved:
+                    self.assertEqual("snapshot", detail["sources"][0]["fieldName"])
+
     def test_indicator_write_never_locks_an_empty_source_range(self):
         service = self.indicator
         body = self._indicator_body()

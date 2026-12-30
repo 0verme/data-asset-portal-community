@@ -26,7 +26,7 @@ import {
   Textarea,
   type FormFieldErrors,
 } from "../ui/index.ts";
-import { indicatorErrorMessage, type IndicatorFailure, validateIndicatorForm } from "./indicatorFormErrors.ts";
+import { indicatorErrorMessage, type IndicatorFailure, invalidIndicatorSource, validateIndicatorForm } from "./indicatorFormErrors.ts";
 
 const INDICATOR_FORM_ID = "indicator-editor-form";
 const SEMANTIC_STATE_OPTIONS = ["candidate", "certified", "deprecated"] as const;
@@ -262,6 +262,8 @@ export function IndicatorEditor({
 
   // The Select can restore its initial value when an off-page item disappears.
   // Remount on a changed ID, returning focus only after a user selection.
+  const invalidSource = errors["sources"] ? invalidIndicatorSource(form.sources) : undefined;
+  const sourceMarker = { id: formFieldElementId(INDICATOR_FORM_ID, "sources"), "data-form-field": "sources" };
   const sourceFocus = React.useRef("");
   React.useLayoutEffect(() => {
     if (!sourceFocus.current) return;
@@ -423,13 +425,14 @@ export function IndicatorEditor({
             <label>{t("fields.meaning")}</label>
             <Textarea aria-label={t("fields.meaning")} className="ta" value={form.meaning} onChange={(event) => setValue("meaning", event.target.value)} placeholder={t("placeholder.meaning")} />
           </div>
-          <div className="fl full" id={formFieldElementId(INDICATOR_FORM_ID, "sources")} data-form-field="sources" tabIndex={-1}>
+          <div className="fl full">
             <label>{t("fields.sourceReferences")}</label>
-            {errors["sources"] && <div className="match-hint" role="alert" style={{ color: "var(--danger)" }}>{errors["sources"]}</div>}
             {form.sources.length > 0 && <div className="match-hint">{t("source.searchHint")}</div>}
             {form.sources.map((source, index) => {
               const tableTitle = t("source.tableNumber", { number: index + 1 });
               const fieldTitle = t("source.fieldNumber", { number: index + 1 });
+              const invalidTable = invalidSource?.index === index && invalidSource.table;
+              const invalidField = invalidSource?.index === index && !invalidSource.table;
               const showTables = options.tableRow === index;
               const showFields = options.fieldRow?.index === index && options.fieldRow.assetId === source.assetId;
               const tableItems = showTables ? tables.items.filter(tableSelectable) : [];
@@ -451,12 +454,13 @@ export function IndicatorEditor({
                 : [];
               return (
                 <div className="form-grid" key={index}>
-                  <div className="fl">
+                  <div className="fl" {...(invalidTable ? sourceMarker : {})}>
                     <label htmlFor={`indicator-source-table-${index}`}>{tableTitle}</label>
                     <Select<string | number>
                       key={source.assetId ?? "none"}
                       id={`indicator-source-table-${index}`}
                       aria-label={tableTitle}
+                      aria-invalid={invalidTable || undefined}
                       className="inp"
                       onOpenChange={open => { if (open) options.showTables(index); }}
                       items={[
@@ -471,12 +475,13 @@ export function IndicatorEditor({
                     {showTables && <IndicatorSourceSearch title={tableTitle} kind="assets" page={tables}
                       masked={tableItems.length !== tables.items.length} />}
                   </div>
-                  <div className="fl">
+                  <div className="fl" {...(invalidField ? sourceMarker : {})}>
                     <label htmlFor={`indicator-source-field-${index}`}>{t("source.optionalField")}</label>
                     <Select<string | number>
                       key={`${source.assetId}-${source.fieldId}`}
                       id={`indicator-source-field-${index}`}
                       aria-label={fieldTitle}
+                      aria-invalid={invalidField || undefined}
                       className="inp"
                       disabled={!positiveCatalogId(source.assetId)}
                       onOpenChange={open => { if (open) options.showFields(index, positiveCatalogId(source.assetId)); }}
@@ -492,6 +497,9 @@ export function IndicatorEditor({
                     {showFields && <IndicatorSourceSearch title={fieldTitle} kind="fields" page={fields}
                       masked={fieldItems.length !== fields.items.length} />}
                   </div>
+                  {invalidSource?.index === index && (
+                    <div className="fl full match-hint" role="alert" style={{ color: "var(--danger)" }}>{errors["sources"]}</div>
+                  )}
                   <div className="fl full">
                     <button
                       className="btn"

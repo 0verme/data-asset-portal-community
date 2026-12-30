@@ -373,11 +373,12 @@ test("Remote strict collection response keeps adjacent BIGINT sources distinct o
   expect(legacy).toEqual([]);
 });
 
-test("Remote historical placeholder keys require repair and do not trigger catalog lookups", async ({ page }) => {
+test("Remote strict collection response historical placeholder keys require repair and do not trigger catalog lookups", async ({ page }) => {
   const requests: string[][] = [];
   const sources = [
-    { relationId: -1, assetId: 0, fieldId: -1, tableName: "old_table", fieldName: "old_field", availability: "unknown" },
     { relationId: 0, assetId: 1, fieldId: 1001, tableName: "orders", fieldName: "current", availability: "available" },
+    { relationId: -2, assetId: 1, fieldId: -2, tableName: "orders", fieldName: "stale", availability: "unknown" },
+    { relationId: -1, assetId: 0, fieldId: -1, tableName: "old_table", fieldName: "old_field", availability: "unknown" },
   ];
   const { saved, legacy } = await editor(page, sources, async (route, path, params) => {
     requests.push(params.getAll("ids"));
@@ -385,14 +386,19 @@ test("Remote historical placeholder keys require repair and do not trigger catal
     await route.fulfill({ json: { items, page: 1, pageSize: 1, total: 1 } });
   });
   await page.goto("/indicator-maintenance/TEST_42/edit", { waitUntil: "domcontentloaded" });
-  await expect(page.getByRole("combobox", { name: "来源表 1", exact: true })).toContainText("old_table");
-  await expect(page.getByRole("combobox", { name: "来源字段 1", exact: true })).toContainText("old_field");
-  await expect(page.getByRole("combobox", { name: "来源字段 2", exact: true })).toContainText("f1001");
+  await expect(page.getByRole("combobox", { name: "来源表 3", exact: true })).toContainText("old_table");
+  await expect(page.getByRole("combobox", { name: "来源字段 3", exact: true })).toContainText("old_field");
+  await expect(page.getByRole("combobox", { name: "来源字段 1", exact: true })).toContainText("f1001");
   const save = page.getByRole("button", { name: "保存修改", exact: true });
-  await save.click();
-  await expect(page.getByText(/历史来源编号无效/).first()).toBeVisible();
-  expect(saved).toEqual([]);
-  await page.getByRole("button", { name: "移除来源" }).first().click();
+  for (const name of ["来源字段 2", "来源表 2"]) {
+    await save.click();
+    const invalid = page.getByRole("combobox", { name, exact: true });
+    await expect(invalid).toBeFocused();
+    await page.getByRole("button", { name: /第 2 条历史来源编号无效/ }).click();
+    await expect(invalid).toBeFocused();
+    expect(saved).toEqual([]);
+    await page.getByRole("button", { name: "移除来源" }).nth(1).click();
+  }
   await save.click();
   await expect.poll(() => saved.length).toBe(1);
   expect(saved[0]!.sources).toMatchObject([{ assetId: 1, fieldId: 1001 }]);

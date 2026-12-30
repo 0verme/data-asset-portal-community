@@ -100,6 +100,13 @@ def _source_values(payload, defaults):
     return payload.get("sources"), asset, field
 
 
+def _source_available(asset_id, field_id, table_name, field_name):
+    """Only the live, owner-checked join can resolve a reference, never a saved label."""
+    return bool(asset_id and asset_id > 0 and table_name and (
+        field_id is None or (field_id > 0 and field_name)
+    ))
+
+
 def _optional_int(value):
     try:
         return int(value) if value is not None else None
@@ -564,6 +571,11 @@ class IndicatorService(AuditActorMixin):
         source_asset_qualified_name = row.get("source_asset_qualified_name") or None
         resolved_field_name = row.get("resolved_result_field_name") or None
         resolved_field_asset_id = _optional_int(row.get("resolved_result_field_asset_id"))
+        has_source = source_asset_id is not None or result_field_id is not None
+        available = _source_available(
+            source_asset_id, result_field_id, source_asset_name,
+            resolved_field_name if resolved_field_asset_id == source_asset_id else None,
+        )
         if source_asset_id is not None and source_asset_name:
             result_table_name = source_asset_name
         if result_field_id is not None and resolved_field_name and (
@@ -588,9 +600,9 @@ class IndicatorService(AuditActorMixin):
             "caliberFormula": row.get("caliber_formula") or "",
             "caliberSql": row.get("caliber_sql") or "",
             "sources": [],
-            "sourceRelationsStatus": "unknown" if source_asset_id is not None or result_field_id is not None else "unconfigured",
-            "sourceCount": 0,
-            "sourceUnknownCount": 1 if source_asset_id is not None or result_field_id is not None else 0,
+            "sourceRelationsStatus": "configured" if available else "unknown" if has_source else "unconfigured",
+            "sourceCount": int(available),
+            "sourceUnknownCount": int(has_source and not available),
             "path": row.get("path_desc") or "",
             "status": row["status_code"],
             "registrar": row["registrar_name"],
@@ -694,7 +706,7 @@ class IndicatorService(AuditActorMixin):
                 field_id = _optional_int(row.get("source_field_id"))
                 table_name = row.get("source_table_name") or ""
                 field_name = row.get("source_field_name") or ""
-                available = bool(table_name) and (field_id is None or bool(field_name))
+                available = _source_available(asset_id, field_id, table_name, field_name)
                 if not available:
                     unknown_count += 1
                     if asset_id == item.get("sourceAssetId"):
@@ -713,9 +725,7 @@ class IndicatorService(AuditActorMixin):
                     "availability": "available" if available else "unknown",
                 })
             if not sources and (item.get("sourceAssetId") is not None or item.get("resultFieldId") is not None):
-                active = bool(item.get("sourceAssetName")) and (
-                    item.get("resultFieldId") is None or bool(item.get("resultFieldName"))
-                )
+                active = item.get("sourceRelationsStatus") == "configured"
                 sources.append({
                     "assetId": item.get("sourceAssetId"),
                     "fieldId": item.get("resultFieldId"),
