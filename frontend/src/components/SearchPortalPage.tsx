@@ -92,7 +92,7 @@ function isStudioLocation() {
 
 export interface SearchPortalPageProps {
   onNavigate?:
-    | ((target: SearchNavigationTarget, term: string) => void)
+    | ((target: SearchNavigationTarget, term: string, keywordMode?: "expanded") => void)
     | undefined;
   onOpenModule?: (module: ModuleId) => void;
   onViewChange?: (view: "home" | "search" | "development") => void;
@@ -1218,6 +1218,13 @@ export function SearchPortalPage({
     itemOrGroup: SearchNavigationTarget,
     term: string,
   ): void => {
+    // Groups and older results without IDs open the asset list. Direct
+    // links with a canonical identity keep their own detail destination.
+    if (itemOrGroup.type === "asset" && result?.expandedFrom === term
+        && ("items" in itemOrGroup || itemOrGroup.assetId == null)) {
+      onNavigate?.(itemOrGroup, term, "expanded");
+      return;
+    }
     onNavigate?.(itemOrGroup, term);
   };
 

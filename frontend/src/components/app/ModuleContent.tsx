@@ -86,9 +86,10 @@ function toPortalRef(value: unknown): PortalTarget["ref"] {
   return value as NonNullable<PortalTarget["ref"]>;
 }
 
-function toNavigationTarget(target: SearchNavigationTarget): PortalNavigationTarget {
+function toNavigationTarget(target: SearchNavigationTarget, keywordMode?: "expanded"): PortalNavigationTarget {
   const navigationTarget: PortalNavigationTarget = {};
   if (isModuleId(target.module)) navigationTarget.module = target.module;
+  if (keywordMode) navigationTarget.keywordMode = keywordMode;
   if ("ref" in target) {
     const ref = toPortalRef(target.ref);
     if (ref) navigationTarget.ref = ref;
@@ -123,7 +124,7 @@ const MODULE_RENDERERS: Record<ModuleId, ModuleRenderer> = {
     <SearchPortalPage
       key={context.askHistoryOwner}
       askHistoryOwner={context.askHistoryOwner}
-      onNavigate={(target, term) => context.goToModuleWithQuery(toNavigationTarget(target), term)}
+      onNavigate={(target, term, mode) => context.goToModuleWithQuery(toNavigationTarget(target, mode), term)}
       onOpenModule={(module) => context.goToModuleWithQuery(module)}
       availableModules={context.visibleModuleKeys}
       publicAccessReady={context.businessAccessReady}

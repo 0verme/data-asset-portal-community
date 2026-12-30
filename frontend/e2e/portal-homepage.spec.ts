@@ -53,6 +53,52 @@ async function routePortal(page: Page) {
   });
 }
 
+test("expanded asset search opens one paged request and editing restores literal matching", async ({ page }) => {
+  await routePortal(page);
+  const requests: Array<{ keyword: string | null; mode: string | null; page: string | null }> = [];
+  await page.route(/\/api\/search\?/, (route) => route.fulfill({ json: {
+    query: "客户", scope: "asset", total: 2, expandedFrom: "客户", expandedTerms: ["member"],
+    groups: [{
+      type: "asset", label: "主题表", module: "dwm", count: 2, hasMore: true,
+      items: [{
+        id: "member_1", assetId: 1, title: "member_1", subtitle: "会员", meta: "DWM",
+        module: "dwm", type: "asset", category: "asset", ref: "member_1", matchedFields: [],
+      }],
+    }],
+  } }));
+  await page.route(/\/api\/assets\/tables\?/, (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    const keyword = params.get("keyword");
+    const mode = params.get("keywordMode");
+    requests.push({ keyword, mode, page: params.get("page") });
+    const names = mode === "expanded" ? ["member_1", "member_2"] : keyword === "member" ? ["member_exact"] : [];
+    const items = names.map((name, i) => ({ name, assetId: i + 1, layer: "DWM", fieldCount: 2, fields: [] }));
+    return route.fulfill({ json: { items, total: items.length, page: 1, pageSize: Number(params.get("pageSize")) } });
+  });
+
+  await page.goto("/?q=客户&scope=asset");
+  await page.locator(".sp-group-more").click();
+  const list = page.locator(".asset-page");
+  await expect(list).toContainText("member_2");
+  await expect(page).toHaveURL(/keywordMode=expanded/);
+  await page.reload();
+  await expect(list).toContainText("member_2");
+
+  const input = page.locator("#global-search input");
+  await input.fill("member");
+  await expect(list).toContainText("member_exact");
+  await input.fill("客户");
+  await expect.poll(() => requests.at(-1)?.keyword).toBe("客户");
+  await expect(list).not.toContainText("member_exact");
+  await expect(page).not.toHaveURL(/keywordMode/);
+  expect(requests).toEqual([
+    { keyword: "客户", mode: "expanded", page: "1" },
+    { keyword: "客户", mode: "expanded", page: "1" },
+    { keyword: "member", mode: null, page: "1" },
+    { keyword: "客户", mode: null, page: "1" },
+  ]);
+});
+
 const appearances = [
   { name: "light", theme: "light", accent: { kind: "preset", preset: "purple" }, density: "comfortable", language: "zh-CN" },
   { name: "dark", theme: "dark", accent: { kind: "preset", preset: "purple" }, density: "comfortable", language: "zh-CN" },

@@ -89,6 +89,7 @@ export interface UseNavigationControllerOptions {
 
 /** Portal search / cross-module target with canonical asset identity. */
 export interface ModuleNavigationTarget extends PortalTarget {
+  keywordMode?: 'expanded';
   module?: ModuleId;
   mappingRoute?: MappingRoute;
   indicatorRoute?: IndicatorRoute;
@@ -272,6 +273,10 @@ export function useNavigationController({
             assetId,
             ...(fieldId != null ? { fieldId } : {}),
           };
+        } else if (nextModule === 'dwm') {
+          next.route = next.query.trim() && pushTarget?.keywordMode === 'expanded'
+            ? { ...DEFAULT_ASSET_ROUTE, keywordMode: 'expanded' }
+            : DEFAULT_ASSET_ROUTE;
         }
         if (nextModule === 'indicator') next.indicatorRoute = pushTarget?.indicatorRoute || DEFAULT_INDICATOR_ROUTE;
         if (nextModule === 'report') {

@@ -111,6 +111,7 @@ export interface UseAssetModuleResult {
   assetBack: () => void;
   assetOpen: (table: AssetTableItem | string) => void;
   assetGoList: () => void;
+  changeAssetQuery: (value: string) => void;
   assetGoDetail: (tableName: string, assetId?: CatalogId | null) => void;
   assetCreate: () => void;
   assetEdit: (tableName: string, assetId?: CatalogId | null) => void;
@@ -220,7 +221,8 @@ export function useAssetModule({
   }, [initialDetailTab]);
 
   const facetKey = JSON.stringify([viewerKey, selectedLayer || '', domain || '']);
-  const pageKey = JSON.stringify([facetKey, page, pageSize, query.trim(), route.readiness]);
+  const keywordMode = query.trim() ? route.keywordMode : undefined;
+  const pageKey = JSON.stringify([facetKey, page, pageSize, query.trim(), keywordMode, route.readiness]);
   const needsPage = route.page !== 'detail';
 
   const loadHomeData = useCallback(async (): Promise<void> => {
@@ -245,6 +247,7 @@ export function useAssetModule({
           page,
           pageSize,
           keyword: query.trim() || undefined,
+          keywordMode,
           domain: domain || undefined,
           layer: selectedLayer || undefined,
         }),
@@ -268,7 +271,7 @@ export function useAssetModule({
     } finally {
       if (requestId === homeRequestRef.current) setHomeLoading(false);
     }
-  }, [domain, facetKey, needsPage, page, pageKey, pageSize, query, selectedLayer, route.readiness]);
+  }, [domain, facetKey, keywordMode, needsPage, page, pageKey, pageSize, query, selectedLayer, route.readiness]);
 
   const detailRequestRef = useRef<AbortController | null>(null);
   const loadDetailData = useCallback(async (identity: AssetIdentity): Promise<void> => {
@@ -296,7 +299,7 @@ export function useAssetModule({
 
   useEffect(() => {
     setPage(1);
-  }, [domain, query, selectedLayer, route.readiness]);
+  }, [domain, keywordMode, query, selectedLayer, route.readiness]);
 
   useLayoutEffect(() => {
     if (!active) {
@@ -329,16 +332,32 @@ export function useAssetModule({
     return () => { detailRequestRef.current?.abort(); };
   }, [active, route.page, route.assetId, route.table, loadDetailData]);
 
-  // Carry the originating queue through edit, save and detail. Only list URLs serialize it.
   const navigateAsset = useCallback((next: AssetRoute) => {
-    setRoute(route.readiness ? { ...next, readiness: route.readiness } : next);
-  }, [route.readiness, setRoute]);
+    setRoute({
+      ...next,
+      ...(keywordMode ? { keywordMode } : {}),
+      ...(route.readiness ? { readiness: route.readiness } : {}),
+    });
+  }, [keywordMode, route.readiness, setRoute]);
+
+  // Editing is a fresh literal search. A detail's back stack would restore
+  // the prior keyword and filters over the text that was just entered.
+  const changeAssetQuery = (value: string): void => {
+    setQuery(value);
+    if (route.page === 'home' && !route.keywordMode) return;
+    clearModuleNavigationState('dwm');
+    setRoute({
+      ...getModuleListRoute('dwm') as AssetRoute,
+      ...(route.readiness ? { readiness: route.readiness } : {}),
+    });
+    scrollMainToTop();
+  };
 
   const assetBack = useSmartBack<AssetNavigationSnapshot>({
     moduleKey: 'dwm',
     onRestore: restoreNavigationSnapshot,
     onFallback: () => {
-      if (!route.readiness) setQuery('');
+      if (!route.readiness && !keywordMode) setQuery('');
       navigateAsset(getModuleListRoute('dwm') as AssetRoute);
       scrollMainToTop();
     },
@@ -420,7 +439,7 @@ export function useAssetModule({
         await deleteAssetTable({ assetId: route.assetId ?? detailAsset?.assetId, tableName });
         invalidateCatalog();
         clearModuleNavigationState('dwm');
-        if (!route.readiness) setQuery('');
+        if (!route.readiness && !keywordMode) setQuery('');
         navigateAsset(getModuleListRoute('dwm') as AssetRoute);
         scrollMainToTop();
       },
@@ -521,6 +540,7 @@ export function useAssetModule({
     assetBack,
     assetOpen,
     assetGoList,
+    changeAssetQuery,
     assetGoDetail,
     assetCreate,
     assetEdit,

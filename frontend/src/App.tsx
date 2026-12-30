@@ -544,7 +544,7 @@ function AppSession({ authSession, branding, showFooterExternalLinks, publicCata
     requireLogin,
   });
 
-  const { assetBack, resetAssetNavigation } = asset;
+  const { changeAssetQuery, resetAssetNavigation } = asset;
   const { rootBack } = root;
   const { indicatorBack } = indicator;
   const { reportBack } = report;
@@ -602,6 +602,7 @@ function AppSession({ authSession, branding, showFooterExternalLinks, publicCata
   const goToModuleWithQuery = (target: NavigationTarget, nextQuery?: string): void => {
     const nextModule = typeof target === "string" ? target : target.module;
     if (!nextModule) return;
+    if (nextModule === "dwm" && module === "portal") resetAssetNavigation();
     navigateToModuleWithQuery(target, nextQuery, { systemRoute: systemLandingRoute });
     setSidebarOpen(false);
     setSystemActionIntent("");
@@ -823,9 +824,9 @@ function AppSession({ authSession, branding, showFooterExternalLinks, publicCata
   );
 
   const handleGlobalSearchQueryChange = (nextQuery: string): void => {
+    if (module === "dwm") return changeAssetQuery(nextQuery);
     setQuery(nextQuery);
     if (module === "governanceTodos") return;
-    if (!isPush && !isIndicator && !isReport && !isRoot && !isUpstream && !isMapping && route.page !== "home") assetBack();
     if (isIndicator && indicatorRoute.page !== "list") indicatorBack();
     if (isReport && reportRoute.page !== "list") reportBack();
     if (isPush && pushRoute.page !== "systems") pushGoList();
@@ -871,7 +872,7 @@ function AppSession({ authSession, branding, showFooterExternalLinks, publicCata
           query={query}
           searchPlaceholder={searchPlaceholder}
           onQueryChange={handleGlobalSearchQueryChange}
-          onClearQuery={() => setQuery("")}
+          onClearQuery={() => module === "dwm" ? changeAssetQuery("") : setQuery("")}
           theme={theme}
           themeToggleLabel={themeToggleLabel}
           onToggleTheme={toggleTheme}

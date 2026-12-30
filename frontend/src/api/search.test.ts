@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { getAssetTablePage } from "./assets.ts";
+import { getAssetTablePage, getAssetTables } from "./assets.ts";
 import { DWM_TABLES } from "../data/tables.ts";
 import {
   buildMockSearchResult,
@@ -177,6 +177,30 @@ test("mock asset search results are always recallable by the mock asset list", a
     assert.ok(page.total >= group.count);
     assert.ok(group.count > 0);
   }
+});
+
+test("expanded asset results stay reachable through the original keyword and explicit mode", async () => {
+  const keyword = "用户";
+  const result = buildMockSearchResult(keyword, "asset", 50, ALL_MODULES);
+  const group = assetGroup(result);
+  assert.equal(result.expandedFrom, keyword);
+  assert.ok(group.count > 0);
+  assert.equal((await getAssetTablePage({ keyword })).total, 0);
+
+  const params = { keyword, keywordMode: "expanded" } as const;
+  const rows = await getAssetTables(params);
+  const listed = new Set(rows.map((row) => row.name));
+  for (const item of group.items) assert.ok(listed.has(item.id));
+  const page = await getAssetTablePage({ ...params, page: 2, pageSize: 1 });
+  assert.ok(page.total > 1);
+  assert.equal(page.total, rows.length);
+  assert.deepEqual(page.items.map((row) => row.name), rows.slice(1, 2).map((row) => row.name));
+  assert.deepEqual(page.items[0]?.fields, []);
+  const unmapped = { keyword: FIELD_ONLY_KEYWORD };
+  assert.deepEqual(
+    await getAssetTablePage({ ...unmapped, keywordMode: "expanded" }),
+    await getAssetTablePage(unmapped),
+  );
 });
 
 test("mock non-asset entities keep their existing contract", () => {

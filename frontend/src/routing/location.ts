@@ -318,31 +318,29 @@ export function parseInitialLocation(): LocationSnapshot {
   if (top === "lineage") return { ...base, module: "lineage", lineageRoute };
   if (top === "data-warehouse") {
     if (invalidDetailPath) return notFound;
+    const mode = base.query.trim() && searchParams.get("keywordMode") === "expanded"
+      ? { keywordMode: "expanded" as const } : {};
     if (segments[1] === "new") {
-      return { ...base, module: "dwm", assetRoute: { page: "new", table: null } };
-    }
-    if (segments[1] && segments[2] === "edit") {
-      return {
-        ...base,
-        module: "dwm",
-        assetRoute: assetId !== null
-          ? { page: "edit", table: decodeURIComponent(segments[1]), assetId }
-          : { page: "edit", table: decodeURIComponent(segments[1]) },
-      };
+      return { ...base, module: "dwm", assetRoute: { page: "new", table: null, ...mode } };
     }
     if (segments[1]) {
+      const table = decodeURIComponent(segments[1]);
+      const identity = assetId !== null ? { assetId } : {};
+      if (segments[2] === "edit") {
+        return { ...base, module: "dwm", assetRoute: { page: "edit", table, ...identity, ...mode } };
+      }
       if (searchParams.has("fieldId") && (fieldId === null || assetId === null)) return notFound;
       return {
         ...base,
         assetDetailTab: fieldId !== null ? DEFAULT_DETAIL_TAB : base.assetDetailTab,
         module: "dwm",
-        assetRoute: assetId !== null
-          ? { page: "detail", table: decodeURIComponent(segments[1]), assetId, ...(fieldId !== null ? { fieldId } : {}) }
-          : { page: "detail", table: decodeURIComponent(segments[1]) },
+        assetRoute: { page: "detail", table, ...identity, ...mode, ...(fieldId !== null ? { fieldId } : {}) },
       };
     }
-    return { ...base, module: "dwm", assetRoute: incomplete
-      ? { ...DEFAULT_ASSET_ROUTE, readiness: "incomplete" } : DEFAULT_ASSET_ROUTE };
+    return {
+      ...base, module: "dwm",
+      assetRoute: { ...DEFAULT_ASSET_ROUTE, ...mode, ...(incomplete ? { readiness: "incomplete" as const } : {}) },
+    };
   }
   if (top === "upstream") {
     if (invalidDetailPath) return notFound;
@@ -575,7 +573,10 @@ export function buildNavigationLocation({
   const normalizedQuery = String(query || "").trim();
 
   if (module === "dwm") {
-    if (normalizedQuery) params.set("q", normalizedQuery);
+    if (normalizedQuery) {
+      params.set("q", normalizedQuery);
+      if (routes.asset?.keywordMode === "expanded") params.set("keywordMode", "expanded");
+    }
     if (asset.domain) params.set("domain", asset.domain);
     if (asset.selectedLayer) params.set("layer", asset.selectedLayer);
     if (assetLayout !== DEFAULT_LAYOUT) params.set("layout", assetLayout);

@@ -383,6 +383,27 @@ test("asset deep links carry the canonical assetId without changing the legacy t
   assert.equal(built.url, "/data-warehouse/orders?assetId=42");
 });
 
+test("asset expansion travels with the query through list and detail URLs only when explicit", () => {
+  for (const url of [
+    "/data-warehouse?q=user&keywordMode=expanded",
+    "/data-warehouse/member?q=user&keywordMode=expanded&assetId=42",
+    "/data-warehouse/member/edit?q=user&keywordMode=expanded&assetId=42",
+    "/data-warehouse/new?q=user&keywordMode=expanded",
+  ]) {
+    const { assetRoute, query } = parseLocation(url);
+    assert.equal(assetRoute.keywordMode, "expanded");
+    const routes = { ...emptyRoutes, asset: assetRoute };
+    const rebuilt = buildNavigationLocation({ module: "dwm", query, routes }).url;
+    assert.equal(new URL(rebuilt, "http://localhost").searchParams.get("keywordMode"), "expanded");
+    assert.deepEqual(parseLocation(rebuilt).assetRoute, assetRoute);
+    assert.doesNotMatch(buildNavigationLocation({ module: "dwm", query: "  ", routes }).url, /keywordMode/);
+    assert.doesNotMatch(buildNavigationLocation({ module: "report", query, routes }).url, /keywordMode/);
+  }
+  for (const params of ["keywordMode=expanded", "q=user", "q=user&keywordMode=unknown"]) {
+    assert.equal(parseLocation("/data-warehouse?" + params).assetRoute.keywordMode, undefined);
+  }
+});
+
 test("source field deep links preserve both stable asset and field identity", () => {
   const parsed = parseLocation("/data-warehouse/orders?assetId=42&fieldId=99");
   assert.deepEqual(parsed.assetRoute, {
