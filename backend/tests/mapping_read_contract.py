@@ -1,4 +1,4 @@
-"""Live table pages and independent statistics on all pagination providers."""
+"""Live field and table pages and independent statistics on all pagination providers."""
 
 from contextlib import contextmanager
 from secrets import randbits
@@ -88,6 +88,66 @@ class MappingReadContract:
             self.assertNotIn("POSTCOMPILE", jdbc)
             self.assertNotIn(self.prefix, jdbc)
             self.assertEqual(jdbc.count("?"), len(params))
+
+    def test_mapping_read_field_pages_interleave_same_sources(self):
+        service, tables, _, _ = self._mapping_fixture()
+        # Six tables tied on source. A page boundary falls inside each
+        # field ordinal, including the transition between the two ordinals.
+        expected = [tables[0] + i * 3 + j for j in (0, 1) for i in range(6)]
+        for filters, wanted in (
+            ({"srcTable": self.prefix}, expected),
+            ({"keyword": self.prefix + "same", "sortKey": "srcComment"}, expected),
+            ({"keyword": self.prefix + "_%~hit"}, expected[6:]),
+            ({"srcTable": self.prefix, "emptyComment": "yes", "sortKey": "targetLayer"}, expected[6:]),
+            ({"keyword": self.prefix + "absent"}, []),
+        ):
+            for page in (1, 2, 3, 4, 2**63):
+                with self.subTest(filters=filters, page=page):
+                    with self._mapping_query(service, 5) as reads:
+                        result = service.get_field_mappings(dict(filters, page=page, pageSize=5))
+                    self.assertEqual((len(wanted), page, 5), (result["total"], result["page"], result["pageSize"]))
+                    self.assertEqual(wanted[5 * page - 5:5 * page], [r["fieldPk"] for r in result["items"]])
+                    # Wide comments and rules must only be fetched after the page of keys.
+                    pages = {q.element for q in visitors.iterate(reads[0][0])
+                             if isinstance(q, Subquery) and q.element._limit_clause is not None}
+                    self.assertEqual(1, len(pages))
+                    keys = pages.pop()
+                    self.assertEqual(5, keys._limit_clause.value)
+                    self.assertEqual({"field_pk", "table_pk"}, set(keys.selected_columns.keys()) - {"pos"})
+                    if filters.get("sortKey") != "srcComment":
+                        self.assertIsNone(keys._offset_clause)
+
+    def test_mapping_read_field_page_spans_multiple_sources(self):
+        service, tables, _, system = self._mapping_fixture()
+        with database_transaction():
+            service._db.execute(mapping_table.update().where(mapping_table.c.table_pk == tables[-1]).values(
+                source_table_name=self.prefix + "zzz",
+            ))
+        params = {"sourceSystemId": str(system), "pageSize": 4, "page": 3}
+        with self._mapping_query(service, 4):
+            before = service.get_field_mappings(params)
+        self.assertEqual(12, before["total"])
+        self.assertEqual([tables[0] + i for i in (10, 13, 15, 16)], [r["fieldPk"] for r in before["items"]])
+        with database_transaction():
+            service._db.insert_rows(mapping_field, [
+                dict(field_pk=tables[0] + 100 + i, table_pk=tables[-1],
+                     source_field_name=f"extra_{i}", field_order=10 + i)
+                for i in range(100)
+            ])
+        with self._mapping_query(service, 4):
+            self.assertEqual(dict(before, total=112), service.get_field_mappings(params))
+
+        # MySQL can compare a combining accent equal to the empty string.
+        # The nonblank name must still be ordered before all blank names.
+        with database_transaction():
+            for table, name in ((tables[-2], "\u0301"), (tables[-1], "")):
+                service._db.execute(mapping_table.update().where(mapping_table.c.table_pk == table).values(
+                    source_table_name=name,
+                ))
+        with self._mapping_query(service, 10):
+            blank = service.get_field_mappings(dict(params, page=2, pageSize=10))
+        self.assertEqual(112, blank["total"])
+        self.assertEqual([tables[0] + i for i in (15, 16)], [r["fieldPk"] for r in blank["items"][:2]])
 
     def test_mapping_read_keys_before_aggregation(self):
         service, tables, _, _ = self._mapping_fixture()

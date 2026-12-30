@@ -700,6 +700,8 @@ Base Path: `/api/field-mappings`
 - `sortKey`：排序字段，允许 `srcSystem` / `srcTable` / `srcField` / `srcType` / `srcComment` / `targetTable` / `targetField` / `mappingRule`
 - `sortDirection`：`asc` / `desc`
 
+字段列表的精确总数和本页明细来自同一条 SQL。默认按上游系统名称、简称、系统主键和来源表名排序。同一系统下来源表名相同时，先按字段顺序和来源字段名排列，再按目标表名、目标字段名、`tablePk` 和 `fieldPk` 排列。因此不同映射表的字段可能交错出现在同一页。指定有效的排序字段时先按该列排序，同值再按默认顺序排列。文本列中的空值、空串和仅含普通空格的值排在其他值之后。未知排序字段沿用默认顺序。
+
 ### 3.4 字段分页返回
 
 ```json

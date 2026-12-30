@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from sqlalchemy import BigInteger, and_, case, distinct, false, func, literal, or_, select
+from sqlalchemy import BigInteger, and_, case, distinct, false, func, literal, or_, select, true
 
 from ..db.code_ownership import ExactCode
 from ..db.tables import data_source, mapping_field, mapping_table, upstream_system
@@ -105,9 +105,9 @@ class MappingFilters:
             _F.target_field_name, _F.mapping_rule,
         )))
 
-    def joined(self):
+    def joined(self, *, lookup_parents=False):
         clauses = self.tables + self.fields
-        return clauses + (self._keyword(lookup=False),) if self.keyword else clauses
+        return clauses + (self._keyword(lookup=lookup_parents),) if self.keyword else clauses
 
     def active_fields(self):
         """Predicates that can run before joining table headers on broad reads."""
@@ -167,15 +167,20 @@ def _matching_table_keys(filters):
     )
 
 
+def _position(value):
+    # Only the comparisons saturate. The response echoes the requested page.
+    return literal(min(value, 2**63 - 1), BigInteger())
+
+
 def table_page(filters, order, size, offset):
     """One statement for exact total, ordered page keys and page-local detail."""
     base = _matching_table_keys(filters).add_columns(func.count().over().label("total"))
-    start = literal(min(offset, 2**63 - 1), BigInteger())
+    start = _position(offset)
     if offset:
         # A later empty page still needs the total from this same snapshot. Keep
         # one key in that case, but never probe any of its fields. Cap only the
         # positional comparisons at the largest representable row count.
-        end = literal(min(offset + size, 2**63 - 1), BigInteger())
+        end = _position(offset + size)
         ranked = base.add_columns(func.row_number().over(order_by=order).label("pos")).subquery("ranked")
         selected = select(ranked.c.table_pk, ranked.c.total).where(or_(
             and_(ranked.c.pos > start, ranked.c.pos <= end),
@@ -191,3 +196,115 @@ def table_page(filters, order, size, offset):
         isouter=bool(offset),
     )
     return page, func.max(keys.c.total).label("total")
+
+
+def _blank_rank(column):
+    return case((_length(column) == 0, 1), else_=0)
+
+
+def text_order(column, direction="ASC"):
+    value = column.desc() if direction == "DESC" else column.asc()
+    return [_blank_rank(column).asc(), value]
+
+
+def source_order():
+    return [
+        *text_order(_U.system_name), *text_order(_U.system_abbr), _U.system_pk.asc(),
+        *text_order(_T.source_table_name),
+    ]
+
+
+def _within_source_order():
+    return [
+        case((_F.field_order.is_(None), 1), else_=0).asc(), _F.field_order.asc(),
+        *text_order(_F.source_field_name), *text_order(_T.target_table_name),
+        *text_order(_F.target_field_name), _T.table_pk.asc(), _F.field_pk.asc(),
+    ]
+
+
+def field_order(custom):
+    return [*custom, *source_order(), *_within_source_order()]
+
+
+def _source_spans(filters):
+    counts = select(_F.table_pk, func.count().label("n"))
+    if filters.tables:
+        counts = counts.select_from(active_mappings()).where(*filters.joined())
+    else:
+        counts = counts.where(*filters.active_fields())
+    counts = counts.group_by(_F.table_pk).subquery("counts")
+
+    # RANGE ends at the last peer. Tables with the same source interleave
+    # by field order. Include the blank flag even on accent-insensitive DBs
+    # where a nonblank combining mark may compare equal to an empty string.
+    through = func.sum(counts.c.n).over(order_by=source_order(), range_=(None, 0))
+    width = func.sum(counts.c.n).over(partition_by=(
+        _U.system_pk, _blank_rank(_T.source_table_name), _T.source_table_name,
+    ))
+    return (
+        select(_T.table_pk, through.label("through_row"), width.label("peer_count"))
+        .select_from(active_tables().join(counts, counts.c.table_pk == _T.table_pk))
+        .cte("spans")
+    )
+
+
+def _default_field_page(filters, size, start, end):
+    spans = _source_spans(filters)
+    total = select(func.max(spans.c.through_row).label("total")).subquery("matched")
+    preceding = spans.c.through_row - spans.c.peer_count
+    hits = (
+        select(spans.c.table_pk, preceding.label("rows_before"))
+        .where(spans.c.through_row > start, preceding < end)
+        .subquery("hits")
+    )
+    # Each hit has at least one matching field in this statement. Preserve
+    # the left side to let SQLite probe fields only for the selected sources.
+    page_sources = hits.join(active_tables(), hits.c.table_pk == _T.table_pk).outerjoin(
+        mapping_field, and_(_F.table_pk == _T.table_pk, _F.is_deleted == "N", *filters.joined()),
+    )
+    row = func.row_number().over(partition_by=hits.c.rows_before, order_by=_within_source_order())
+    ranked = (
+        select(_F.field_pk, _F.table_pk, (row + hits.c.rows_before).label("pos"))
+        .select_from(page_sources).subquery("ranked")
+    )
+    keys = (
+        select(ranked).where(ranked.c.pos > start, ranked.c.pos <= end)
+        .limit(size).subquery("page_fields")
+    )
+    return total, keys, [keys.c.pos]
+
+
+def _sorted_field_page(filters, order, size, start):
+    # A user-selected field can order rows across unrelated sources. Guard
+    # the global sort with the count and carry only the two keys to the page.
+    where = filters.joined(lookup_parents=not filters.tables)
+    total = (
+        select(func.count().label("total")).select_from(active_mappings())
+        .where(*where).cte("matched")
+    )
+    in_range = select(total.c.total).scalar_subquery() > start
+    keys = (
+        select(_F.field_pk, _F.table_pk).select_from(active_mappings()).where(*where, in_range)
+        .order_by(*order).limit(size).offset(start).subquery("page_fields")
+    )
+    return total, keys, order
+
+
+def field_page(filters, columns, custom, size, offset):
+    """Hydrate page keys only. Keep one total row even on an empty page."""
+    start = _position(offset)
+    if custom:
+        total, keys, order = _sorted_field_page(filters, field_order(custom), size, start)
+    else:
+        total, keys, order = _default_field_page(filters, size, start, _position(offset + size))
+    page = (
+        total.outerjoin(keys, true())
+        .outerjoin(
+            mapping_field,
+            and_(_F.field_pk == keys.c.field_pk, _F.table_pk == keys.c.table_pk, _F.is_deleted == "N"),
+        )
+        .outerjoin(mapping_table, _T.table_pk == _F.table_pk)
+        .outerjoin(upstream_system, _U.system_pk == _T.upstream_system_id)
+        .outerjoin(data_source, _D.source_id == _T.data_source_id)
+    )
+    return select(*columns, total.c.total).select_from(page).order_by(*order)
