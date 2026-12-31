@@ -99,6 +99,7 @@ def _register_indicator_routes(app: FastAPI, service: Any) -> None:
         context: RequestContext = Depends(get_request_context),
         authorization: Any = Depends(get_authorization_service),
     ):
+        profile = profile_for_request(context, authorization)
         try:
             if any(value is not None for value in (page, page_size, limit)):
                 payload = current_service.get_indicator_page(
@@ -106,18 +107,20 @@ def _register_indicator_routes(app: FastAPI, service: Any) -> None:
                     dimension_unassigned=dimension_unassigned, status=status, page=page,
                     page_size=page_size if page_size is not None else limit,
                     sort_key=sort_key, sort_direction=sort_direction,
-                    profile=profile_for_request(context, authorization),
+                    profile=profile,
                     **readiness,
                 )
             else:
                 payload = {"items": current_service.get_indicators(
                     keyword=keyword, dimension=dimension,
                     dimension_unassigned=dimension_unassigned, status=status,
-                    **readiness,
+                    profile=profile, **readiness,
                 )}
         except IndicatorDataSourceError as error:
             return _service_error_response(error, 500)
-        payload = project_for_request(payload, context, authorization)
+        # The service has merged counts under visible labels. Names like
+        # "owner" are dimension values, not keys identifying person fields.
+        payload["items"] = project_public_catalog_value(payload["items"], profile=profile)
         return JSONResponse(content=validate_contract(payload, IndicatorListResponse))
 
     @router.get(
@@ -133,6 +136,8 @@ def _register_indicator_routes(app: FastAPI, service: Any) -> None:
     )
     def get_indicator_dimensions(
         current_service: Any = Depends(get_service),
+        context: RequestContext = Depends(get_request_context),
+        authorization: Any = Depends(get_authorization_service),
     ):
         try:
             items = current_service.get_dimension_catalog()
@@ -140,7 +145,7 @@ def _register_indicator_routes(app: FastAPI, service: Any) -> None:
             return _service_error_response(error, 500)
         return JSONResponse(
             content=validate_contract(
-                {"items": items}, IndicatorDimensionListResponse
+                {"items": project_for_request(items, context, authorization)}, IndicatorDimensionListResponse
             )
         )
 

@@ -58,24 +58,26 @@ class ManualCodeTableCoreCrudTests(unittest.TestCase):
     def test_paginated_table_list_has_filtered_count_and_global_statistics(self):
         stats = {"total": 10, "enabled": 7, "disabled": 3, "styleCount": 4}
         self.service._db.fetch_rows = MagicMock(side_effect=[
-            [{"total": 3}], [self.row], [stats],
-            [{"value": "status", "count": 4}, {"value": "enum", "count": 2}],
-            [{"value": "enabled", "count": 5}, {"value": "disabled", "count": 2}],
+            [
+                {"style": "status", "status": "enabled", "total": 4, "matched": 4},
+                {"style": "enum", "status": "enabled", "total": 2, "matched": 2},
+                {"style": "status", "status": "disabled", "total": 2, "matched": 2},
+                {"style": "map", "status": "disabled", "total": 1, "matched": 1},
+                {"style": "custom", "status": "enabled", "total": 1, "matched": 0},
+            ],
+            [self.row],
         ])
 
         result = self.service.get_tables_page(
             keyword="customer", style="status", status="enabled", page="2", page_size="1"
         )
 
-        self.assertEqual((3, 2, 1), (result["total"], result["page"], result["pageSize"]))
+        self.assertEqual((4, 2, 1), (result["total"], result["page"], result["pageSize"]))
         self.assertEqual(stats, result["stats"])
         self.assertEqual(["CUSTOMER_STATUS"], [item["tableCode"] for item in result["items"]])
-        count_statement, page_statement, stats_statement, style_facet_statement, status_facet_statement = [
-            call.args[0] for call in self.service._db.fetch_rows.call_args_list
-        ]
-        for statement in (count_statement, page_statement, stats_statement, style_facet_statement, status_facet_statement):
-            self._assert_portable(statement)
+        count_statement, page_statement = [call.args[0] for call in self.service._db.fetch_rows.call_args_list]
         for statement in (count_statement, page_statement):
+            self._assert_portable(statement)
             compiled = str(statement.compile(dialect=sqlite.dialect()))
             self.assertIn("table_style", compiled)
             self.assertIn("status_code", compiled)
@@ -83,12 +85,11 @@ class ManualCodeTableCoreCrudTests(unittest.TestCase):
         page_sql = str(page_statement.compile(dialect=sqlite.dialect())).upper()
         self.assertIn("LIMIT", page_sql)
         self.assertIn("OFFSET", page_sql)
-        style_facet_sql = str(style_facet_statement.compile(dialect=sqlite.dialect()))
-        status_facet_sql = str(status_facet_statement.compile(dialect=sqlite.dialect()))
-        self.assertIn("status_code", style_facet_sql)
-        self.assertIn("table_style", status_facet_sql)
-        self.assertEqual({"styleTotal": 6, "styles": {"status": 4, "enum": 2}, "statusTotal": 7,
-                          "statuses": {"enabled": 5, "disabled": 2}}, result["facets"])
+        counts = str(count_statement.compile(dialect=sqlite.dialect())).upper()
+        self.assertIn("GROUP BY", counts)
+        self.assertIn("COUNT(CASE", counts)
+        self.assertEqual({"styleTotal": 6, "styles": {"status": 4, "enum": 2}, "statusTotal": 6,
+                          "statuses": {"enabled": 4, "disabled": 2}}, result["facets"])
 
     def test_legacy_list_remains_complete_without_database_limit(self):
         self.service._db.fetch_rows = MagicMock(return_value=[self.row, {**self.row, "table_id": 8, "table_code": "ORDER_STATUS"}])
@@ -158,9 +159,8 @@ class ManualCodeTableCoreCrudTests(unittest.TestCase):
         }
         self.service._db.fetch_rows = MagicMock(side_effect=[
             [self.row],
-            [{"total": 3}],
+            [{"total": 9, "matched": 3}],
             [value],
-            [{"total": 9}],
         ])
 
         result = self.service.get_code_values_page(
@@ -173,11 +173,12 @@ class ManualCodeTableCoreCrudTests(unittest.TestCase):
             "id": "31", "code": "PAID", "label": "已支付", "description": "支付完成",
             "status": "enabled", "updatedAt": "2026-11-17 10:00:00",
         }, result["items"][0])
-        table_statement, count_statement, page_statement, stats_statement = [
+        table_statement, count_statement, page_statement = [
             call.args[0] for call in self.service._db.fetch_rows.call_args_list
         ]
         self._assert_portable(table_statement)
-        for statement in (count_statement, page_statement, stats_statement):
+        self.assertIn("COUNT(CASE", str(count_statement.compile(dialect=sqlite.dialect())).upper())
+        for statement in (count_statement, page_statement):
             self._assert_portable(statement, "p_code_item")
         page_sql = str(page_statement.compile(dialect=sqlite.dialect())).upper()
         self.assertIn("LIMIT", page_sql)

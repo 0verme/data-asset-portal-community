@@ -53,6 +53,13 @@ def connect(config: dict):
         except BaseException:
             connection.close()
             raise
+    register_catalog_functions(connection)
+    connection.execute("PRAGMA foreign_keys = ON")
+    return connection
+
+
+def register_catalog_functions(connection):
+    """Keep Core catalog expressions available on standalone SQLite handles."""
     connection.create_function(
         "dap_fold_projected_label", 2,
         lambda value, profile: fold_catalog_label(projected_catalog_label(value, profile)) if isinstance(value, str) else None,
@@ -68,5 +75,3 @@ def connect(config: dict):
     )
     connection.create_function("dap_internal_label", 1, _internal_label, deterministic=True)
     connection.create_function("dap_reference_label", 2, redact_reference_text, deterministic=True)
-    connection.execute("PRAGMA foreign_keys = ON")
-    return connection

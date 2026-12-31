@@ -106,16 +106,16 @@ def _register_manual_code_table_routes(app: FastAPI, service: Any) -> None:
         context: Any = Depends(get_request_context),
         authorization: Any = Depends(get_authorization_service),
     ):
+        profile = profile_for_request(context, authorization)
         try:
             items = current_service.get_tables(
-                keyword=keyword, style=style, status=status
+                profile=profile, keyword=keyword, style=style, status=status
             )
         except (
             ManualCodeTableValidationError,
             ManualCodeTableDataSourceError,
         ) as error:
             return error_response(error)
-        profile = profile_for_request(context, authorization)
         items = [redact_public_manual_code_table(item, profile=profile) for item in items]
         return JSONResponse(
             content=validate_contract({"items": items}, ManualCodeTableListResponse)
@@ -132,9 +132,10 @@ def _register_manual_code_table_routes(app: FastAPI, service: Any) -> None:
         context: Any = Depends(get_request_context),
         authorization: Any = Depends(get_authorization_service),
     ):
+        profile = profile_for_request(context, authorization)
         try:
             payload = current_service.get_tables_page(
-                keyword=keyword,
+                profile=profile, keyword=keyword,
                 style=style,
                 status=status,
                 page=page,
@@ -145,7 +146,6 @@ def _register_manual_code_table_routes(app: FastAPI, service: Any) -> None:
             ManualCodeTableDataSourceError,
         ) as error:
             return error_response(error)
-        profile = profile_for_request(context, authorization)
         payload["items"] = [
             redact_public_manual_code_table(item, profile=profile)
             for item in payload["items"]
@@ -164,16 +164,16 @@ def _register_manual_code_table_routes(app: FastAPI, service: Any) -> None:
         context: Any = Depends(get_request_context),
         authorization: Any = Depends(get_authorization_service),
     ):
+        profile = profile_for_request(context, authorization)
         try:
             items = current_service.get_tables(
-                keyword=keyword, style=style, status=status
+                profile=profile, keyword=keyword, style=style, status=status
             )
         except (
             ManualCodeTableValidationError,
             ManualCodeTableDataSourceError,
         ) as error:
             return error_response(error)
-        profile = profile_for_request(context, authorization)
         items = [redact_public_manual_code_table(item, profile=profile) for item in items]
         rows = ((item["tableCode"], item["tableName"], style_labels.get(item["style"], item["style"]),
                  item.get("owner", ""), status_labels.get(item["status"], item["status"]), item["remark"],
@@ -209,10 +209,11 @@ def _register_manual_code_table_routes(app: FastAPI, service: Any) -> None:
         context: Any = Depends(get_request_context),
         authorization: Any = Depends(get_authorization_service),
     ):
+        profile = profile_for_request(context, authorization)
         try:
             payload = current_service.get_code_values_page(
                 table_id,
-                keyword=keyword,
+                profile=profile, keyword=keyword,
                 status=status,
                 page=page,
                 page_size=page_size,
@@ -223,7 +224,6 @@ def _register_manual_code_table_routes(app: FastAPI, service: Any) -> None:
             ManualCodeTableDataSourceError,
         ) as error:
             return error_response(error)
-        profile = profile_for_request(context, authorization)
         payload = {
             **payload,
             "items": [
@@ -244,6 +244,7 @@ def _register_manual_code_table_routes(app: FastAPI, service: Any) -> None:
         try:
             data = current_service.get_code_value(table_id, item_id)
         except (
+            ManualCodeTableValidationError,
             ManualCodeTableNotFoundError,
             ManualCodeValueNotFoundError,
             ManualCodeTableDataSourceError,

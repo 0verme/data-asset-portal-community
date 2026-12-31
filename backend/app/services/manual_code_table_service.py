@@ -8,7 +8,7 @@ from __future__ import annotations
 import os
 import re
 
-from sqlalchemy import case, delete, func, insert, or_, select, update
+from sqlalchemy import case, delete, func, insert, select, update
 
 from ..application import AuditActorMixin, actor_aware
 from ..db.code_ownership import ExactCode, HeaderCode
@@ -17,7 +17,9 @@ from ..contracts.parameter_dictionary import MANUAL_VALUE_PROTECTED_CODES, RESER
 from ..db.manual_governance import registration
 from ..db.tables import code_category, code_item, manual_code_table
 from ..utils.catalog_id import decimal_catalog_id
-from ..utils.like_utils import LIKE_ESCAPE_CHAR, escape_like_keyword
+from ..db.facade import database_read_snapshot
+from ..security.public_field_policy import FIELD_CLASS_PERSON, public_field_class_visible, redact_public_text
+from .catalog_page import matching_count, visible_keyword
 from ..utils.pagination import resolve_paging
 from .operation_log_service import (
     OPERATION_TYPE_CREATE,
@@ -35,6 +37,12 @@ CODE_VALUE_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,63}$")
 TABLE_STYLES = {"enum", "dim", "status", "map", "custom"}
 TABLE_STATUSES = {"enabled", "disabled"}
 CODE_VALUE_STATUSES = {"enabled", "disabled"}
+
+
+def _canonical_enum(column, allowed):
+    # Use the same column collation as the CHECK constraint and list filters.
+    # MySQL can accept e.g. "ÉNUM" for "enum" on historical imports.
+    return case({key: key for key in sorted(allowed)}, value=column, else_=column)
 
 
 class ManualCodeTableNotFoundError(Exception):
@@ -239,28 +247,11 @@ class ManualCodeTableService(AuditActorMixin):
         )
 
     @staticmethod
-    def _code_value_filters(table_code, keyword=None, status=None):
-        clauses = [
+    def _code_value_filters(table_code):
+        return [
             code_item.c.category_code == table_code,
             func.upper(func.trim(code_item.c.category_code)).not_in(RESERVED_PARAM_CATEGORY_CODES),
         ]
-        if status:
-            clauses.append(code_item.c.is_active == ("Y" if status == "enabled" else "N"))
-        if keyword:
-            escaped = escape_like_keyword(str(keyword).strip().lower())
-            pattern = f"%{escaped}%"
-            searchable = (code_item.c.item_code, code_item.c.item_name, code_item.c.item_desc)
-            clauses.append(
-                or_(
-                    *(
-                        func.lower(func.coalesce(column, "")).like(
-                            pattern, escape=LIKE_ESCAPE_CHAR
-                        )
-                        for column in searchable
-                    )
-                )
-            )
-        return clauses
 
     @staticmethod
     def _normalize_code_value_filters(keyword=None, status=None):
@@ -359,42 +350,44 @@ class ManualCodeTableService(AuditActorMixin):
             select(code_item.c.item_id).where(*self._code_value_filters(table_code)).limit(1)
         ))
 
-    def _count_code_values(self, table_code):
-        rows = self._fetch_rows(
-            select(func.count().label("total"))
-            .select_from(code_item)
-            .where(*self._code_value_filters(table_code))
-        )
-        return int(rows[0].get("total") or 0) if rows else 0
-
+    @database_read_snapshot()
     def get_code_values_page(
-        self, table_id, *, keyword=None, status=None, page=None, page_size=None
+        self, table_id, *, keyword=None, status=None, page=None, page_size=None, profile="internal"
     ):
         table_code = self._code_value_group(table_id)
-        keyword, normalized_status = self._normalize_code_value_filters(keyword, status)
+        keyword, status = self._normalize_code_value_filters(keyword, status)
         page, page_size = resolve_paging(page, page_size)
-        filters = self._code_value_filters(table_code, keyword, normalized_status)
-        total_rows = self._fetch_rows(
-            select(func.count().label("total")).select_from(code_item).where(*filters)
-        )
-        total = int(total_rows[0].get("total") or 0) if total_rows else 0
-        last_page = max(1, (total + page_size - 1) // page_size)
-        page = min(page, last_page)
+        group = self._code_value_filters(table_code)
+        c = code_item.c
+        filters = []
+        if status:
+            # A legacy flag is enabled exactly when its uppercase spelling is Y.
+            active = ExactCode(func.upper(func.coalesce(c.is_active, ""))) == "Y"
+            filters.append(active if status == "enabled" else ~active)
+        if keyword:
+            filters.append(visible_keyword((c.item_code, c.item_name, c.item_desc), keyword, profile))
+        counts = select(func.count().label("total")).select_from(code_item).where(*group)
+        if filters:
+            counts = counts.add_columns(matching_count(filters).label("matched"))
+        stats = self._fetch_rows(counts)[0]
+        total = int(stats["matched"] if filters else stats["total"])
+        page = min(page, max(1, (total + page_size - 1) // page_size))
         rows = self._fetch_rows(
             select(*self._code_value_columns())
-            .where(*filters)
-            .order_by(code_item.c.display_order, code_item.c.item_code, code_item.c.item_id)
+            .where(*group, *filters)
+            .order_by(c.display_order, c.item_code, c.item_id)
             .limit(page_size)
             .offset((page - 1) * page_size)
-        )
+        ) if total else []
         return {
             "items": [self._row_to_code_value(row) for row in rows],
             "total": total,
             "page": page,
             "pageSize": page_size,
-            "stats": {"total": self._count_code_values(table_code) if keyword or normalized_status else total},
+            "stats": {"total": int(stats["total"])},
         }
 
+    @database_read_snapshot()
     def get_code_value(self, table_id, item_id):
         table_code = self._code_value_group(table_id)
         return self._code_value_for_group(table_code, item_id)
@@ -420,9 +413,9 @@ class ManualCodeTableService(AuditActorMixin):
             .correlate(manual_code_table).scalar_subquery().label("binding_state"),
             manual_code_table.c.table_code,
             manual_code_table.c.table_name,
-            manual_code_table.c.table_style,
+            _canonical_enum(manual_code_table.c.table_style, TABLE_STYLES).label("table_style"),
             manual_code_table.c.owner_name,
-            manual_code_table.c.status_code,
+            _canonical_enum(manual_code_table.c.status_code, TABLE_STATUSES).label("status_code"),
             manual_code_table.c.remark,
             manual_code_table.c.created_by,
             manual_code_table.c.created_at,
@@ -431,31 +424,18 @@ class ManualCodeTableService(AuditActorMixin):
         )
 
     @staticmethod
-    def _build_filters(keyword=None, style=None, status=None):
+    def _build_filters(keyword=None, style=None, status=None, *, profile="internal"):
         clauses = []
+        c = manual_code_table.c
         if style:
-            clauses.append(manual_code_table.c.table_style == style)
+            clauses.append(c.table_style == style)
         if status:
-            clauses.append(manual_code_table.c.status_code == status)
+            clauses.append(c.status_code == status)
         if keyword:
-            escaped = escape_like_keyword(str(keyword).strip().lower())
-            pattern = f"%{escaped}%"
-            searchable = (
-                manual_code_table.c.table_code,
-                manual_code_table.c.table_name,
-                manual_code_table.c.owner_name,
-                manual_code_table.c.remark,
-            )
-            clauses.append(
-                or_(
-                    *(
-                        func.lower(func.coalesce(column, "")).like(
-                            pattern, escape=LIKE_ESCAPE_CHAR
-                        )
-                        for column in searchable
-                    )
-                )
-            )
+            searchable = [c.table_code, c.table_name, c.remark]
+            if public_field_class_visible(FIELD_CLASS_PERSON, profile):
+                searchable.append(c.owner_name)
+            clauses.append(visible_keyword(searchable, keyword, profile))
         return clauses
 
     @staticmethod
@@ -472,13 +452,13 @@ class ManualCodeTableService(AuditActorMixin):
             )
         return str(keyword or "").strip(), normalized_style, normalized_status
 
-    def get_tables(self, keyword=None, style=None, status=None):
+    def get_tables(self, keyword=None, style=None, status=None, *, profile="internal"):
         keyword, normalized_style, normalized_status = self._normalize_list_filters(
             keyword, style, status
         )
         statement = (
             select(*self._columns())
-            .where(*self._build_filters(keyword, normalized_style, normalized_status))
+            .where(*self._build_filters(keyword, normalized_style, normalized_status, profile=profile))
             .order_by(
                 manual_code_table.c.updated_at.desc(),
                 manual_code_table.c.table_code,
@@ -487,84 +467,64 @@ class ManualCodeTableService(AuditActorMixin):
         )
         return [self._row_to_item(row) for row in self._fetch_rows(statement)]
 
+    def _table_counts(self, keyword, style, status, profile):
+        # Each group carries both its global size and the keyword hit count.
+        # Only enum pairs cross the DB boundary. Each facet ignores itself.
+        c = manual_code_table.c
+        query = select(
+            _canonical_enum(c.table_style, TABLE_STYLES).label("style"),
+            _canonical_enum(c.status_code, TABLE_STATUSES).label("status"),
+            func.count().label("total"),
+        ).group_by(c.table_style, c.status_code)
+        if keyword:
+            matches = matching_count(self._build_filters(keyword, profile=profile))
+            query = query.add_columns(matches.label("matched"))
+        stats = {"total": 0, "enabled": 0, "disabled": 0}
+        styles, statuses, all_styles = {}, {"enabled": 0, "disabled": 0}, set()
+        total = 0
+        for row in self._fetch_rows(query):
+            kind, state, count = row["style"], row["status"], int(row["total"])
+            name = redact_public_text(kind, profile)
+            all_styles.add(name)
+            stats["total"] += count
+            if state in TABLE_STATUSES:
+                stats[state] += count
+            hits = int(row["matched"]) if keyword else count
+            if not hits:
+                continue
+            if not status or status == state:
+                styles[name] = styles.get(name, 0) + hits
+                if not style or style == kind:
+                    total += hits
+            if not style or style == kind:
+                statuses[state] = statuses.get(state, 0) + hits
+        stats["styleCount"] = len(all_styles)
+        facets = {
+            "styleTotal": sum(styles.values()), "styles": styles,
+            "statusTotal": sum(statuses.values()),
+            "statuses": {key: statuses[key] for key in ("enabled", "disabled")},
+        }
+        return total, stats, facets
+
+    @database_read_snapshot()
     def get_tables_page(
-        self, keyword=None, style=None, status=None, page=None, page_size=None
+        self, keyword=None, style=None, status=None, page=None, page_size=None, *, profile="internal"
     ):
-        keyword, normalized_style, normalized_status = self._normalize_list_filters(
-            keyword, style, status
-        )
+        keyword, style, status = self._normalize_list_filters(keyword, style, status)
         page, page_size = resolve_paging(page, page_size)
-        filters = self._build_filters(keyword, normalized_style, normalized_status)
-        count_rows = self._fetch_rows(
-            select(func.count().label("total"))
-            .select_from(manual_code_table)
-            .where(*filters)
-        )
-        total = int(count_rows[0].get("total") or 0) if count_rows else 0
-        last_page = max(1, (total + page_size - 1) // page_size)
-        page = min(page, last_page)
-        page_rows = self._fetch_rows(
+        total, stats, facets = self._table_counts(keyword, style, status, profile)
+        page = min(page, max(1, (total + page_size - 1) // page_size))
+        c = manual_code_table.c
+        rows = self._fetch_rows(
             select(*self._columns())
-            .where(*filters)
-            .order_by(
-                manual_code_table.c.updated_at.desc(),
-                manual_code_table.c.table_code,
-                manual_code_table.c.table_id,
-            )
+            .where(*self._build_filters(keyword, style, status, profile=profile))
+            .order_by(c.updated_at.desc(), c.table_code, c.table_id)
             .limit(page_size)
             .offset((page - 1) * page_size)
-        )
-        stats_rows = self._fetch_rows(
-            select(
-                func.count().label("total"),
-                func.sum(case((manual_code_table.c.status_code == "enabled", 1), else_=0)).label("enabled"),
-                func.sum(case((manual_code_table.c.status_code == "disabled", 1), else_=0)).label("disabled"),
-                func.count(func.distinct(manual_code_table.c.table_style)).label("styleCount"),
-            )
-        )
-        stats = stats_rows[0] if stats_rows else {}
-        style_facet_rows = self._fetch_rows(
-            select(
-                manual_code_table.c.table_style.label("value"),
-                func.count().label("count"),
-            )
-            .where(*self._build_filters(keyword, status=normalized_status))
-            .group_by(manual_code_table.c.table_style)
-        )
-        status_facet_rows = self._fetch_rows(
-            select(
-                manual_code_table.c.status_code.label("value"),
-                func.count().label("count"),
-            )
-            .where(*self._build_filters(keyword, style=normalized_style))
-            .group_by(manual_code_table.c.status_code)
-        )
-        styles = {
-            str(row["value"]): int(row["count"] or 0) for row in style_facet_rows
-        }
-        statuses = {
-            str(row["value"]): int(row["count"] or 0) for row in status_facet_rows
-        }
+        ) if total else []
         return {
-            "items": [self._row_to_item(row) for row in page_rows],
-            "total": total,
-            "page": page,
-            "pageSize": page_size,
-            "stats": {
-                "total": int(stats.get("total") or 0),
-                "enabled": int(stats.get("enabled") or 0),
-                "disabled": int(stats.get("disabled") or 0),
-                "styleCount": int(stats.get("styleCount") or 0),
-            },
-            "facets": {
-                "styleTotal": sum(styles.values()),
-                "styles": styles,
-                "statusTotal": sum(statuses.values()),
-                "statuses": {
-                    "enabled": statuses.get("enabled", 0),
-                    "disabled": statuses.get("disabled", 0),
-                },
-            },
+            "items": [self._row_to_item(row) for row in rows],
+            "total": total, "page": page, "pageSize": page_size, "stats": stats, "facets": facets,
         }
 
     def get_table(self, table_id):

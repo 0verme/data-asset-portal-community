@@ -5,12 +5,12 @@ from functools import cache
 from itertools import groupby
 from unicodedata import decimal
 
-from sqlalchemy import String, case, func
+from sqlalchemy import String, case, func, or_
 from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.sql.functions import FunctionElement
 
 from ..utils.data_types import DATA_TYPE_ALIASES
-from .catalog_labels import ExactCatalogLabel, TrimCatalogLabel
+from .catalog_labels import ExactCatalogLabel, TrimCatalogLabel, public_catalog_label
 
 
 def _decimal_ranges():
@@ -145,6 +145,45 @@ class FieldSearchText(FunctionElement):
         super().__init__(value, "".join(pairs), "".join(pairs.values()))
 
 
+class _SearchLabel(FunctionElement):
+    type = String()
+    inherit_cache = True
+
+
+@compiles(_SearchLabel)
+def _search_label(element, compiler, **kw):
+    _, projected = element.clauses
+    return compiler.process(projected, **kw)
+
+
+@compiles(_SearchLabel, "sqlite")
+def _sqlite_search_label(element, compiler, **kw):
+    # Avoid calling a Python function for every ordinary value. Match the
+    # projection policy's delimiters with instr, which scans past NUL.
+    raw, projected = element.clauses
+    delimiters = or_(func.instr(raw, ":"), func.instr(raw, "="))
+    return compiler.process(case((delimiters, projected), else_=raw), **kw)
+
+
+class CatalogSearchText(FieldSearchText):
+    """Keep the catalog's native MySQL collation for substring searches."""
+
+    inherit_cache = True
+
+    @classmethod
+    def folded(cls, column, profile, term):
+        text = func.coalesce(_SearchLabel(column, public_catalog_label(column, profile)), "")
+        if not term.isascii():
+            return cls(text, term)
+        # These are the only non-ASCII letters whose lowercase contains
+        # ASCII. For other literals no Unicode translation pass is needed.
+        if "i" in term:
+            text = func.replace(text, "İ", "i\u0307")
+        if "k" in term:
+            text = func.replace(text, "K", "k")
+        return func.lower(text)
+
+
 @compiles(FieldSearchText, "sqlite")
 def _sqlite_lower(element, compiler, **kw):
     value, _, _ = element.clauses
@@ -154,7 +193,10 @@ def _sqlite_lower(element, compiler, **kw):
 @compiles(FieldSearchText, "mysql")
 def _mysql_lower(element, compiler, **kw):
     value, _, _ = element.clauses
-    return compiler.process(ExactCatalogLabel(func.lower(value)), **kw)
+    folded = func.lower(value)
+    if not isinstance(element, CatalogSearchText):
+        folded = ExactCatalogLabel(folded)
+    return compiler.process(folded, **kw)
 
 
 @compiles(FieldSearchText)

@@ -17,7 +17,7 @@ from time import perf_counter
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
-from sqlalchemy import delete, event, insert, select, update
+from sqlalchemy import delete, event, insert, literal, select, update
 
 from backend.app.authorization.core import AuthorizationService
 from backend.app.db.core import execute_statements_core, fetch_all_core, next_pk
@@ -808,6 +808,139 @@ class _CatalogPaginationContract(
         self.assertEqual((0, []), (empty["total"], empty["items"]))
         self.assertEqual(4, empty["facets"]["type"][self.prefix + "typeA"])
 
+    def test_catalog_page_budget_keeps_global_counts_and_does_not_replay_keyword(self):
+        for table, request in (
+            ("p_indicator_item", self.indicator.get_indicator_page),
+            ("p_report_asset", self.report.get_report_page),
+        ):
+            for keyword in (None, self.prefix):
+                with self.subTest(table=table, keyword=keyword):
+                    self.executed_sql.clear()
+                    data = request(keyword=keyword, page_size=2, status="enabled")
+                    self.assertEqual(2, len(data["items"]))
+                    reads = [sql.upper() for sql, _, _ in self.executed_sql if table in sql]
+                    self.assertEqual(2, len(reads))
+                    self.assertIn("GROUP BY", reads[0])
+                    self.assertIn("LIMIT", reads[1])
+                    if keyword:
+                        self.assertEqual(4, data["total"])
+                        self.assertNotIn(" LIKE ", reads[0])
+                        self.assertIn(" LIKE ", reads[1])
+                        self.assertIn("OVER (", reads[1])
+                    else:
+                        self.assertIn("COUNT(CASE", reads[0])
+                    huge = request(keyword=keyword, status="enabled", page=2**70, page_size=2)
+                    self.assertEqual({**data, "page": 2**70, "items": []}, huge)
+
+    def test_keyword_out_of_range_counts_once_and_keeps_the_second_page_ordered(self):
+        for table, request in (
+            ("p_indicator_item", self.indicator.get_indicator_page),
+            ("p_report_asset", self.report.get_report_page),
+        ):
+            params = dict(keyword=self.prefix, status="enabled", sort_key="name", sort_direction="desc")
+            expected = request(**params, page_size=5)
+            self.assertEqual(4, expected["total"])
+            for page in (2, 3):
+                with self.subTest(table=table, page=page):
+                    self.executed_sql.clear()
+                    actual = request(**params, page=page, page_size=2)
+                    self.assertEqual(expected["items"][(page - 1) * 2:], actual["items"])
+                    self.assertEqual(expected["total"], actual["total"])
+                    self.assertEqual(expected["facets"], actual["facets"])
+                    reads = [sql.upper() for sql, _, _ in self.executed_sql if table in sql]
+                    self.assertEqual(2, len(reads))
+                    self.assertEqual(1, sum(" LIKE " in sql for sql in reads))
+                    self.assertIn("LIMIT", reads[-1])
+
+    def test_indicator_and_report_keywords_match_literal_unicode_labels(self):
+        label = self.prefix + "Éco~%_ Keep İ"
+        execute_statements_core(self.profile, [
+            update(indicator_item).where(indicator_item.c.indicator_pk == self.indicator_ids[0])
+            .values(indicator_name=label),
+            update(report_asset).where(report_asset.c.report_pk == self.report_ids[0]).values(report_name=label),
+        ])
+        for request in (self.indicator.get_indicator_page, self.report.get_report_page):
+            for keyword, count in (
+                (label.lower(), 1), ("~%_ keep i", 1), ("\x00missing", 0), (self.prefix + "\x00missing", 0),
+            ):
+                with self.subTest(request=request.__name__, keyword=keyword):
+                    page = request(keyword=keyword)
+                    self.assertEqual(count, page["total"])
+                    self.assertEqual(count, len(page["items"]))
+            if self.provider == "mysql":
+                # Preserve the existing case/accent-insensitive LIKE search.
+                self.assertEqual(1, request(keyword=self.prefix + "eco")["total"])
+        self.assertEqual(0, self.indicator.get_indicator_page(keyword="\x00missing", exact_first=True)["total"])
+
+    def test_field_only_sources_resolve_a_live_owner_without_reassigning_wrong_owners(self):
+        pks = self.indicator_ids
+        execute_statements_core(self.profile, [
+            update(indicator_item).where(indicator_item.c.indicator_pk.in_(pks[:2])).values(source_asset_id=None),
+            update(indicator_source).where(indicator_source.c.indicator_pk == pks[0]).values(source_asset_id=None),
+            update(indicator_source).where(indicator_source.c.indicator_pk == pks[1]).values(is_deleted="Y"),
+            update(indicator_source).where(indicator_source.c.indicator_pk == pks[2])
+            .values(source_asset_id=self.asset_ids[1]),
+        ])
+        term = self.prefix + "live_field_0"
+        result = self.indicator.get_indicator_page(keyword=term)
+        self.assertEqual(6, result["total"])
+        self.assertNotIn(self.indicator_codes[2], [item["id"] for item in result["items"]])
+        for code in self.indicator_codes[:2]:
+            item = self.indicator.get_indicator_detail(code)
+            self.assertEqual("configured", item["sourceRelationsStatus"])
+            self.assertEqual(self.asset_ids[0], item["sources"][0]["assetId"])
+            self.assertEqual(term, item["resultFieldName"])
+        wrong = self.indicator.get_indicator_detail(self.indicator_codes[2])
+        self.assertEqual("unknown", wrong["sources"][0]["availability"])
+        self.assertNotEqual(term, wrong["resultFieldName"])
+        execute_statements_core(self.profile, [
+            update(asset_table).where(asset_table.c.asset_id == self.asset_ids[0]).values(is_deleted="Y"),
+        ])
+        self.assertEqual(0, self.indicator.get_indicator_page(keyword=term)["total"])
+        for code in self.indicator_codes[:2]:
+            item = self.indicator.get_indicator_detail(code)
+            self.assertEqual("unknown", item["sources"][0]["availability"])
+            self.assertEqual(self.prefix + "obsolete_field", item["resultFieldName"])
+
+    def test_indicator_search_uses_the_live_header_only_without_active_relations(self):
+        pks = self.indicator_ids
+        execute_statements_core(self.profile, [
+            update(indicator_source).where(indicator_source.c.indicator_pk == pks[0]).values(is_deleted="Y"),
+            update(indicator_source).where(indicator_source.c.indicator_pk == pks[1]).values(
+                source_asset_id=self.asset_ids[1], source_field_id=None,
+            ),
+        ])
+        for term in ("fixture_0." + self.live_name, self.prefix + "live_field_0"):
+            page = self.indicator.get_indicator_page(keyword=term)
+            self.assertEqual(6, page["total"])
+            self.assertIn(self.indicator_codes[0], [item["id"] for item in page["items"]])
+            self.assertNotIn(self.indicator_codes[1], [item["id"] for item in page["items"]])
+        execute_statements_core(self.profile, [
+            update(asset_table).where(asset_table.c.asset_id == self.asset_ids[0]).values(is_deleted="Y"),
+        ])
+        self.assertEqual(0, self.indicator.get_indicator_page(keyword=self.prefix + "live_field_0")["total"])
+        for code in (self.indicator_codes[0], self.indicator_codes[2]):
+            item = self.indicator.get_indicator_detail(code)
+            self.assertEqual("unknown", item["sources"][0]["availability"])
+            self.assertEqual(self.prefix + "obsolete_field", item["sources"][0]["fieldName"])
+
+    def test_removed_indicator_keeps_snapshot_but_cannot_expose_an_active_source(self):
+        indicator = {
+            "indicatorId": self.indicator_codes[7], "indicatorName": "Old metric",
+            "sourceCount": 1, "sourceUnknownCount": 0, "sourceRelationsStatus": "configured",
+            "sources": [{"assetId": self.asset_ids[0], "availability": "available", "tableName": "old"}],
+        }
+        execute_statements_core(self.profile, [
+            update(report_asset).where(report_asset.c.report_pk == self.report_ids[0]).values(
+                related_indicators_json=json.dumps([indicator]),
+            ),
+        ])
+        item = self.report.get_report_detail(self.report_codes[0])["relatedIndicators"][0]
+        self.assertEqual("unknown", item["availability"])
+        self.assertEqual([{**indicator["sources"][0], "availability": "unknown"}], item["sources"])
+        self.assertEqual((0, 1, "unknown"),
+                         (item["sourceCount"], item["sourceUnknownCount"], item["sourceRelationsStatus"]))
+
     def test_report_only_decodes_selected_rows_and_sort_is_whitelisted(self):
         execute_statements_core(self.profile, [update(report_asset).where(report_asset.c.report_pk == self.report_ids[6])
                                              .values(related_tables_json="invalid synthetic JSON")])
@@ -843,6 +976,125 @@ class SQLiteCatalogPaginationTests(_CatalogPaginationContract, unittest.TestCase
             identity_resolver=lambda _request: None, indicator_service_instance=self.indicator,
             report_service_instance=self.report, authorization_service_instance=AuthorizationService(),
         ))
+
+    def test_malformed_header_field_keeps_only_the_visible_live_table_label(self):
+        key = self.indicator_ids[0]
+        code = self.indicator_codes[0]
+        execute_statements_core(self.profile, [
+            update(indicator_source).where(indicator_source.c.indicator_pk == key).values(is_deleted="Y"),
+        ])
+        with self._client() as client, patch.dict(os.environ, {"PUBLIC_CATALOG_PROFILE": "strict"}):
+            for damaged in ("bad-id", 3.5, "１２"):
+                with self.subTest(field=damaged):
+                    execute_statements_core(self.profile, [
+                        update(indicator_item).where(indicator_item.c.indicator_pk == key)
+                        .values(result_field_id=damaged),
+                    ])
+                    page = client.get("/api/indicators", params={"keyword": self.live_name, "page": 1}).json()
+                    row = next(item for item in page["items"] if item["id"] == code)
+                    self.assertEqual(self.live_name, row["resultTableName"])
+                    source, = row["sources"]
+                    self.assertEqual(self.live_name, source["tableName"])
+                    self.assertEqual(("unknown", None, None),
+                                     (source["availability"], source.get("assetId"), source.get("fieldId")))
+                    self.assertEqual((0, 1), (row["sourceCount"], row["sourceUnknownCount"]))
+        execute_statements_core(self.profile, [
+            update(asset_table).where(asset_table.c.asset_id == self.asset_ids[0]).values(is_deleted="Y"),
+        ])
+        self.assertEqual(self.stale_name, self.indicator.get_indicator_detail(code)["resultTableName"])
+        self.assertEqual(0, self.indicator.get_indicator_page(keyword=self.live_name)["total"])
+
+    def test_strict_indicator_search_cannot_infer_a_hidden_schema(self):
+        execute_statements_core(self.profile, [
+            update(indicator_source).where(indicator_source.c.indicator_pk == self.indicator_ids[0])
+            .values(is_deleted="Y"),
+        ])
+        with self._client() as client:
+            for options in ({}, {"page": 1}):
+                for policy, expected in (("strict", 0), ("internal", 7)):
+                    with self.subTest(options=options, policy=policy), patch.dict(
+                        os.environ, {"PUBLIC_CATALOG_PROFILE": policy}
+                    ):
+                        row = client.get("/api/indicators", params={
+                            **options, "keyword": "fixture_0." + self.live_name,
+                        }).json()
+                        self.assertEqual(expected, len(row["items"]))
+                        if options:
+                            self.assertEqual(expected, row["total"])
+                        public_name = client.get("/api/indicators", params={
+                            **options, "keyword": self.live_name,
+                        }).json()
+                        self.assertEqual(7, len(public_name["items"]))
+
+    def test_report_pages_preserve_historical_sqlite_timestamp_text(self):
+        for value in ("2026-05-07T03:04:05.010", "2026-05-07 03:04:05.000000", ""):
+            execute_statements_core(self.profile, [
+                update(report_asset).where(report_asset.c.report_pk == self.report_ids[0])
+                .values(updated_at=literal(value)),
+            ])
+            for keyword in (None, self.prefix):
+                with self.subTest(value=value, keyword=keyword):
+                    page = self.report.get_report_page(keyword=keyword, report_type=self.prefix + "typeA")
+                    self.assertEqual(value, page["items"][0]["updatedAt"])
+
+    def test_dimension_directory_uses_request_projection_for_configured_labels(self):
+        label = "Metric password=PrivateMarker https://hidden.example/path"
+        with self._client() as client, patch.object(
+            self.indicator, "_dimension_labels", return_value={"prd": label},
+        ):
+            for policy in ("strict", "internal"):
+                with self.subTest(policy=policy), patch.dict(os.environ, {"PUBLIC_CATALOG_PROFILE": policy}):
+                    result = client.get("/api/indicators/dimensions")
+                    self.assertEqual(200, result.status_code)
+                    item = next(i for i in result.json()["items"] if i["code"] == "prd")
+                    self.assertIn("Metric", item["label"])
+                    self.assertNotIn("PrivateMarker", item["label"])
+                    self.assertEqual(policy == "internal", "hidden.example" in item["label"])
+                    self.assertEqual(self.baseline_indicator["facets"]["dimension"].get("prd", 0) + 4,
+                                     item["count"])
+
+    def test_historical_removed_indicator_does_not_keep_unverifiable_counts(self):
+        for extra in ({}, {"sources": None}):
+            indicator = {
+                "indicatorId": self.indicator_codes[7], "indicatorName": "Old metric",
+                "sourceCount": 2, "sourceRelationsStatus": "configured", **extra,
+            }
+            execute_statements_core(self.profile, [
+                update(report_asset).where(report_asset.c.report_pk == self.report_ids[0])
+                .values(related_indicators_json=json.dumps([indicator])),
+            ])
+            with self.subTest(extra=extra), self._client() as client:
+                result = client.get("/api/reports/" + self.report_codes[0])
+                self.assertEqual(200, result.status_code)
+                metric = result.json()["data"]["relatedIndicators"][0]
+                self.assertEqual("unknown", metric["availability"])
+                self.assertEqual([], metric["sources"])
+                self.assertEqual(0, metric["sourceCount"])
+                self.assertEqual("unconfigured", metric["sourceRelationsStatus"])
+
+    def test_projected_keys_and_keywords_in_pages_and_legacy_collections(self):
+        execute_statements_core(self.profile, [
+            update(report_asset).where(report_asset.c.report_pk == self.report_ids[0]).values(
+                owner_dept_name="owner", purpose_desc="ReportVisible password=HiddenReport",
+            ),
+            update(indicator_item).where(indicator_item.c.indicator_pk == self.indicator_ids[0]).values(
+                dimension_code="password", meaning_desc="MetricVisible password=HiddenMetric",
+            ),
+        ])
+        with self._client() as client, patch.dict(os.environ, {"PUBLIC_CATALOG_PROFILE": "strict"}):
+            for route, facet, value, visible, hidden in [
+                ("reports", "ownerDept", "owner", "ReportVisible", "HiddenReport"),
+                ("indicators", "dimension", "password", "MetricVisible", "HiddenMetric"),
+            ]:
+                for options in ({}, {"page": 1}):
+                    for term in (hidden, self.prefix + "person-1"):
+                        result = client.get("/api/" + route, params={**options, "keyword": term})
+                        self.assertEqual([], result.json()["items"])
+                    result = client.get("/api/" + route, params={**options, "keyword": visible})
+                    self.assertEqual(1, len(result.json()["items"]))
+                    self.assertNotIn(hidden, result.text)
+                    if options:
+                        self.assertEqual(1, result.json()["facets"][facet][value])
 
     def test_root_conflicts_distinguish_occupied_codes_from_surrogate_keys(self):
         from concurrent.futures import ThreadPoolExecutor

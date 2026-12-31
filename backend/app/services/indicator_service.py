@@ -33,10 +33,11 @@ from ..db.tables import (
     indicator_path_config,
     indicator_source,
 )
-from ..db.facade import database_transaction
-from ..security.public_field_policy import FIELD_CLASS_PERSON, public_field_class_visible
+from ..db.catalog_labels import IndicatorDimensionCode
+from ..db.facade import database_read_snapshot, database_transaction
+from ..security.public_field_policy import FIELD_CLASS_CONNECTION, FIELD_CLASS_PERSON, public_field_class_visible
 from ..utils.indicator_dimension import DIMENSION_CODE_RE, normalize_dimension_code
-from ..utils.like_utils import LIKE_ESCAPE_CHAR, escape_like_keyword
+from .catalog_page import catalog_page, visible_keyword, visible_value
 from ..utils.catalog_id import stored_catalog_id, stored_source_ids
 from ..utils.pagination import resolve_paging
 from .catalog_keys import rows_by_key
@@ -99,6 +100,24 @@ def _source_values(payload, defaults):
         if normalize_reference_id(asset, "sourceAssetId")[0] != defaults.get("sourceAssetId"):
             field = None
     return payload.get("sources"), asset, field
+
+
+def _with_source(relation, owner, field_key):
+    """Resolve a field-only reference without overriding an explicit owner."""
+    a, f = asset_table.c, asset_field.c
+    return relation.outerjoin(asset_field, and_(
+        field_key == f.field_id, f.is_deleted == "N",
+        or_(owner == f.asset_id, and_(owner.is_(None), field_key > 0, f.asset_id > 0)),
+    )).outerjoin(asset_table, and_(
+        a.asset_id == func.coalesce(owner, f.asset_id), a.is_deleted == "N",
+    ))
+
+
+def _source_ids(asset, field, resolved):
+    asset_id, field_id = stored_source_ids(asset, field)
+    if asset is None and field_id is not None and field_id > 0:
+        asset_id = stored_catalog_id(resolved)
+    return asset_id, field_id
 
 
 def _source_available(asset_id, field_id, table_name, field_name):
@@ -227,14 +246,12 @@ class IndicatorService(AuditActorMixin):
         shares the same soft-delete, status and keyword footing as the list API;
         the sum of ``count`` therefore always equals the unfiltered list total.
         """
-        statement = (
-            select(
-                func.lower(indicator_item.c.dimension_code).label("dimension_code"),
-                func.count().label("indicator_count"),
-            )
-            .where(*self._build_indicator_filters())
-            .group_by(func.lower(indicator_item.c.dimension_code))
-        )
+        codes = select(
+            IndicatorDimensionCode(indicator_item.c.dimension_code).label("dimension_code")
+        ).where(*self._build_indicator_filters()).subquery()
+        statement = select(
+            codes.c.dimension_code, func.count().label("indicator_count")
+        ).group_by(codes.c.dimension_code)
         # Count first so a data-source failure keeps the standard error envelope
         # instead of being masked by best-effort label enrichment.
         rows = self._fetch_rows(statement)
@@ -486,31 +503,22 @@ class IndicatorService(AuditActorMixin):
 
     def _build_indicator_filters(
         self, keyword=None, dimension=None, status=None, *, dimension_unassigned=False,
-        paged=False, profile=None,
+        paged=False, profile="internal",
         readiness=None,
     ):
         clauses = [indicator_item.c.is_deleted == "N"]
         if readiness == "incomplete":
             clauses.append(incomplete("indicator"))
+        normalized = IndicatorDimensionCode(indicator_item.c.dimension_code)
         if dimension_unassigned:
-            # Empty/NULL dimension codes form a real sidebar bucket; model it
-            # explicitly instead of overloading the omitted empty `dimension`.
-            clauses.append(func.trim(func.coalesce(indicator_item.c.dimension_code, "")) == "")
+            # Treat NULL and empty results alike when selecting the unassigned bucket.
+            clauses.append(func.coalesce(func.length(normalized), 0) == 0)
         elif dimension:
             code = normalize_dimension_code(dimension)
-            # A malformed filter must match nothing instead of silently
-            # collapsing onto the "unassigned" bucket.
-            clauses.append(
-                func.lower(indicator_item.c.dimension_code) == code
-                if code
-                else false()
-            )
+            clauses.append(normalized == code if code else false())
         if status:
-            clauses.append(indicator_item.c.status_code == status)
+            clauses.append(visible_value(indicator_item.c.status_code, status, profile))
         if keyword:
-            query = str(keyword).strip().lower()
-            escaped_query = escape_like_keyword(query)
-            pattern = f"%{escaped_query}%"
             searchable = [
                 indicator_item.c.indicator_id,
                 indicator_item.c.indicator_name,
@@ -527,46 +535,39 @@ class IndicatorService(AuditActorMixin):
                     indicator_item.c.result_table_name,
                     indicator_item.c.result_field_name,
                 ))
-            if not paged or public_field_class_visible(FIELD_CLASS_PERSON, profile):
+            if public_field_class_visible(FIELD_CLASS_PERSON, profile):
                 searchable.append(indicator_item.c.registrar_name)
-            source_match = exists(
-                select(1)
-                .select_from(
-                    indicator_source.join(
-                        asset_table,
-                        and_(
-                            indicator_source.c.source_asset_id == asset_table.c.asset_id,
-                            asset_table.c.is_deleted == "N",
-                        ),
-                    ).outerjoin(
-                        asset_field,
-                        and_(
-                            indicator_source.c.source_field_id == asset_field.c.field_id,
-                            asset_field.c.asset_id == indicator_source.c.source_asset_id,
-                            asset_field.c.is_deleted == "N",
-                        ),
-                    )
-                )
-                .where(
-                    indicator_source.c.indicator_pk == indicator_item.c.indicator_pk,
-                    indicator_source.c.is_deleted == "N",
-                    or_(
-                        func.lower(func.coalesce(asset_table.c.table_name, "")).like(pattern, escape=LIKE_ESCAPE_CHAR),
-                        func.lower(func.coalesce(asset_field.c.field_name, "")).like(pattern, escape=LIKE_ESCAPE_CHAR),
-                        func.lower(func.coalesce(asset_field.c.field_cn_name, "")).like(pattern, escape=LIKE_ESCAPE_CHAR),
-                    ),
-                )
+            s, a, f = indicator_source.c, asset_table.c, asset_field.c
+            active = (s.indicator_pk == indicator_item.c.indicator_pk, s.is_deleted == "N")
+            # Only the current relation set is authoritative. Legacy rows
+            # without any active relation display the header's resolved names.
+            linked = _with_source(indicator_source, s.source_asset_id, s.source_field_id)
+            labels = [a.table_name, f.field_name]
+            if public_field_class_visible(FIELD_CLASS_CONNECTION, profile):
+                labels.append(a.qualified_name)
+            current = exists(
+                select(1).select_from(linked).where(
+                    *active, a.asset_id.is_not(None),
+                    visible_keyword((*labels, f.field_cn_name), keyword, profile),
+                ).correlate(indicator_item)
             )
-            clauses.append(or_(*(
-                func.lower(func.coalesce(column, "")).like(
-                    pattern, escape=LIKE_ESCAPE_CHAR
-                )
-                for column in searchable
-            ), source_match))
+            has_relation = exists(
+                select(1).select_from(indicator_source).where(*active).correlate(indicator_item)
+            )
+            # Check for a superseding relation only when the header itself
+            # would match. The first two branches need no header lookup.
+            clauses.append(case(
+                (visible_keyword(searchable, keyword, profile), True),
+                (current, True),
+                (and_(a.asset_id.is_not(None), visible_keyword(labels, keyword, profile)), ~has_relation),
+                else_=False,
+            ))
         return clauses
 
     def _row_to_item(self, row):
-        source_asset_id, result_field_id = stored_source_ids(row.get("source_asset_id"), row.get("result_field_id"))
+        source_asset_id, result_field_id = _source_ids(
+            row.get("source_asset_id"), row.get("result_field_id"), row.get("resolved_source_asset_id"),
+        )
         result_table_name = row.get("result_table_name") or ""
         result_field_name = row.get("result_field_name") or ""
         source_asset_name = row.get("source_asset_name") or None
@@ -578,7 +579,9 @@ class IndicatorService(AuditActorMixin):
             source_asset_id, result_field_id, source_asset_name,
             resolved_field_name if resolved_field_asset_id == source_asset_id else None,
         )
-        if source_asset_id is not None and source_asset_name:
+        # A corrupt field ID invalidates the pair, but the owner-checked
+        # join may still have a live table label used by keyword search.
+        if source_asset_name and (source_asset_id is not None or row.get("resolved_source_asset_id") is not None):
             result_table_name = source_asset_name
         if result_field_id is not None and resolved_field_name and (
             resolved_field_asset_id is None or resolved_field_asset_id == source_asset_id
@@ -612,7 +615,7 @@ class IndicatorService(AuditActorMixin):
             "registeredAt": row["registered_date"],
         }
 
-    def _item_statement(self):
+    def _item_statement(self, base=indicator_item):
         return select(
             indicator_item.c.indicator_pk,
             indicator_item.c.indicator_id,
@@ -635,23 +638,11 @@ class IndicatorService(AuditActorMixin):
             asset_table.c.asset_id.label("resolved_source_asset_id"),
             asset_table.c.table_name.label("source_asset_name"),
             asset_table.c.qualified_name.label("source_asset_qualified_name"),
-            asset_field.c.field_name.label("resolved_result_field_name"),
+            case((asset_table.c.asset_id.is_not(None), asset_field.c.field_name))
+            .label("resolved_result_field_name"),
             asset_field.c.asset_id.label("resolved_result_field_asset_id"),
         ).select_from(
-            indicator_item.outerjoin(
-                asset_table,
-                and_(
-                    indicator_item.c.source_asset_id == asset_table.c.asset_id,
-                    asset_table.c.is_deleted == "N",
-                ),
-            ).outerjoin(
-                asset_field,
-                and_(
-                    indicator_item.c.result_field_id == asset_field.c.field_id,
-                    asset_field.c.asset_id == indicator_item.c.source_asset_id,
-                    asset_field.c.is_deleted == "N",
-                ),
-            )
+            _with_source(base, indicator_item.c.source_asset_id, indicator_item.c.result_field_id)
         )
 
     def _resolve_item_sources(self, items):
@@ -666,28 +657,16 @@ class IndicatorService(AuditActorMixin):
                     indicator_source.c.source_asset_id,
                     indicator_source.c.source_field_id,
                     indicator_source.c.source_order,
+                    asset_table.c.asset_id.label("resolved_source_asset_id"),
                     asset_table.c.table_name.label("source_table_name"),
                     asset_table.c.qualified_name.label("source_qualified_name"),
                     asset_table.c.schema_name.label("source_schema_name"),
-                    asset_field.c.field_name.label("source_field_name"),
-                    asset_field.c.field_cn_name.label("source_field_cn"),
+                    case((asset_table.c.asset_id.is_not(None), asset_field.c.field_name)).label("source_field_name"),
+                    case((asset_table.c.asset_id.is_not(None), asset_field.c.field_cn_name)).label("source_field_cn"),
                 )
-                .select_from(
-                    indicator_source.outerjoin(
-                        asset_table,
-                        and_(
-                            indicator_source.c.source_asset_id == asset_table.c.asset_id,
-                            asset_table.c.is_deleted == "N",
-                        ),
-                    ).outerjoin(
-                        asset_field,
-                        and_(
-                            indicator_source.c.source_field_id == asset_field.c.field_id,
-                            asset_field.c.asset_id == indicator_source.c.source_asset_id,
-                            asset_field.c.is_deleted == "N",
-                        ),
-                    )
-                )
+                .select_from(_with_source(
+                    indicator_source, indicator_source.c.source_asset_id, indicator_source.c.source_field_id,
+                ))
                 .where(indicator_source.c.is_deleted == "N")
                 .order_by(
                     indicator_source.c.indicator_pk,
@@ -710,7 +689,7 @@ class IndicatorService(AuditActorMixin):
             unknown_count = 0
             for row in grouped.get(indicator_pk, []):
                 raw = (row.get("source_asset_id"), row.get("source_field_id"))
-                asset_id, field_id = stored_source_ids(*raw)
+                asset_id, field_id = _source_ids(*raw, row.get("resolved_source_asset_id"))
                 table_name = row.get("source_table_name") or ""
                 field_name = row.get("source_field_name") or ""
                 available = _source_available(asset_id, field_id, table_name, field_name)
@@ -764,11 +743,11 @@ class IndicatorService(AuditActorMixin):
                 item["resultFieldName"] = first.get("fieldName") or ""
         return items
 
-    def _db_items(self, keyword=None, dimension=None, status=None, dimension_unassigned=False, readiness=None):
+    def _db_items(self, keyword=None, dimension=None, status=None, dimension_unassigned=False, readiness=None, *, profile="internal"):
         statement = self._item_statement().where(
             *self._build_indicator_filters(
                 keyword, dimension, status, dimension_unassigned=dimension_unassigned,
-                readiness=readiness,
+                readiness=readiness, profile=profile,
             )
         ).order_by(indicator_item.c.indicator_id)
         return self._resolve_item_sources([self._row_to_item(row) for row in self._fetch_rows(statement)])
@@ -843,6 +822,7 @@ class IndicatorService(AuditActorMixin):
     def get_indicator_references(self, **query):
         return indicator_options(self._fetch_rows, **query)
 
+    @database_read_snapshot()
     def get_indicator_page(self, keyword=None, dimension=None, status=None, page=None, page_size=None,
                            sort_key=None, sort_direction=None, profile=None,
                            dimension_unassigned=False, *, exact_first=False, readiness=None):
@@ -860,46 +840,32 @@ class IndicatorService(AuditActorMixin):
         column = columns.get(sort_key, indicator_item.c.indicator_id)
         order = column.desc() if str(sort_direction).lower() == "desc" else column.asc()
         ordering = [order, indicator_item.c.indicator_id.asc()]
-        if exact_first and keyword:
+        if exact_first and keyword and "\x00" not in str(keyword):
             term = str(keyword).strip().lower()
             ordering.insert(0, case(
                 (func.lower(indicator_item.c.indicator_id) == term, 0),
                 (func.lower(indicator_item.c.indicator_name) == term, 1),
                 else_=2,
             ))
-        # Both joins target unique primary keys, never the asset's one-to-many fields.
-        # COUNT uses the exact same FROM/WHERE as the page (including resolved-name search).
-        base = self._item_statement().where(*filters)
-        with database_transaction():
-            count = self._fetch_rows(select(func.count().label("total")).select_from(base.subquery()))
-            rows = self._fetch_rows(base.order_by(*ordering)
-                                    .limit(page_size).offset((page - 1) * page_size))
-            buckets = self._fetch_rows(select(
-                indicator_item.c.dimension_code, indicator_item.c.status_code, func.count().label("total")
-            ).where(indicator_item.c.is_deleted == "N").group_by(
-                indicator_item.c.dimension_code, indicator_item.c.status_code))
-            facets = {"dimension": {}, "status": {}}
-            total = 0
-            for row in buckets:
-                size = int(row["total"])
-                total += size
-                dimension = normalize_dimension_code(row["dimension_code"])
-                status = row["status_code"]
-                # Keep the unassigned dimension as an explicit global bucket.
-                facets["dimension"][dimension] = facets["dimension"].get(dimension, 0) + size
-                if status:
-                    facets["status"][status] = facets["status"].get(status, 0) + size
-            items = self._resolve_item_sources([self._row_to_item(row) for row in rows])
-            return {"items": items, "total": int(count[0]["total"]),
-                    "page": page, "pageSize": page_size, "facets": facets, "stats": {"indicatorCount": total}}
+        i = indicator_item.c
+        rows, matched, total, facets = catalog_page(
+            self._fetch_rows, self._item_statement, i.indicator_pk,
+            {"dimension": i.dimension_code, "status": i.status_code}, filters, ordering,
+            page, page_size, keyword=keyword, profile=profile,
+        )
+        items = self._resolve_item_sources([self._row_to_item(row) for row in rows])
+        return {"items": items, "total": matched, "page": page, "pageSize": page_size,
+                "facets": facets, "stats": {"indicatorCount": total}}
 
-    def get_indicators(self, keyword=None, dimension=None, status=None, dimension_unassigned=False, readiness=None):
+    @database_read_snapshot()
+    def get_indicators(self, keyword=None, dimension=None, status=None, dimension_unassigned=False,
+                       readiness=None, *, profile="internal"):
         return self._db_items(
             keyword=keyword, dimension=dimension, status=status,
-            dimension_unassigned=dimension_unassigned,
-            readiness=readiness,
+            dimension_unassigned=dimension_unassigned, readiness=readiness, profile=profile,
         )
 
+    @database_read_snapshot()
     def get_indicator_detail(self, indicator_id):
         rows = self._fetch_rows(self._item_statement().where(
             indicator_item.c.indicator_id == indicator_id, indicator_item.c.is_deleted == "N"

@@ -904,11 +904,12 @@ Base Path: `/api/indicators`
 
 `GET /api/indicators`
 
-- `keyword`：模糊匹配 `id`、`name`、`meaning`、`caliber`、`path`、`registrar`
+- `keyword` 按调用者可见的编码、名称、含义、口径、公式、SQL、路径和登记人做字面子串检索，同时搜索当前来源可见的表名、限定名、字段名及字段中文名。严格公开模式下不按隐藏的限定名检索。没有活动来源关系时，沿用单来源表头可解析的现表名、限定名和字段名。父表失效后，保留原有快照并标记未知，不用残留字段覆盖快照。
+- 不传分页参数时保留完整集合及历史表名、字段名的快照检索。传入 `page`、`pageSize` 或 `limit` 后按当前关系检索。`total` 是筛选后的精确总数，越界保留页码并返回空数组。`facets` 和 `stats.indicatorCount` 始终覆盖全部未删除指标。
 - `dimension`：维度码，大小写不敏感。取值完全由数据决定 —— 系统不内置任何合法业务维度清单，任何符合存储格式的码（`^[A-Za-z][A-Za-z0-9_]{0,15}$`）都可直接筛选；格式非法的值不命中任何行（不会回退成「未标注」桶）
 - `status`：`enabled` / `disabled`
 
-`sourceAssetId` 与 `resultFieldId` 是稳定的机器引用；`resultTableName` / `resultFieldName` 保留为展示和兼容快照。两者同时存在时，服务会校验字段属于来源资产；只提交非空的 `resultFieldId` 时，服务会根据字段归属推导来源资产，编辑时也可以跨表替换。只提交新的 `sourceAssetId` 会改为表级引用，提交与原来相同的表编号则保留原字段。仅将 `resultFieldId` 设为 `null` 会保留表并清空字段。历史指标无法唯一精确匹配时这些 ID 可以为 `null`，不会按名称猜测。`aggregation` 只接受 `SUM`、`COUNT`、`COUNT_DISTINCT`、`AVG`、`MIN`、`MAX`、`NONE` 或 `null`；`semanticState` 与 `status` 分离，取 `candidate`、`certified`、`deprecated`，而 `status` 继续只表示 `enabled` / `disabled`。
+`sourceAssetId` 与 `resultFieldId` 是稳定的机器引用；`resultTableName` / `resultFieldName` 保留为展示和兼容快照。两者同时存在时，服务会校验字段属于来源资产；只提交非空的 `resultFieldId` 时，服务会根据字段归属推导来源资产，编辑时也可以跨表替换。读取仅记录字段编号的历史来源时，也按有效字段找到当前有效表。显式表编号与字段归属冲突时保留未解析状态。只提交新的 `sourceAssetId` 会改为表级引用，提交与原来相同的表编号则保留原字段。仅将 `resultFieldId` 设为 `null` 会保留表并清空字段。历史指标无法唯一精确匹配时这些 ID 可以为 `null`，不会按名称猜测。`aggregation` 只接受 `SUM`、`COUNT`、`COUNT_DISTINCT`、`AVG`、`MIN`、`MAX`、`NONE` 或 `null`；`semanticState` 与 `status` 分离，取 `candidate`、`certified`、`deprecated`，而 `status` 继续只表示 `enabled` / `disabled`。
 
 #### 指标保存与来源
 
@@ -935,10 +936,9 @@ Base Path: `/api/indicators`
 
 - `count` 与 `GET /api/indicators` 使用完全相同的删除标记（`is_deleted = 'N'`）、权限投影与筛选条件，因此各维度 `count` 之和恒等于未筛选的指标总数。
 - `label` 解析顺序：参数字典 `INDICATOR_DIMENSION` 分类 → `p_indicator_path_config` 一级路径名称 → 维度码本身（大写展示）。系统不内置任何行业维度中文名，未配置名称时直接展示原始编码。
-- 数据中出现的任意新维度码都会自动出现在目录里，并在前端侧边栏与分组视图中生效，无需改代码。
+- 目录标签也按调用者身份隐藏凭据及受限的连接信息。数据中出现的任意新维度码都会自动出现在目录里，并在前端侧边栏与分组视图中生效，无需改代码。
 - 写入侧只校验通用格式、长度与必要性（`dimension` 必填，或可从路径首段推导）：维度是用户数据，不是程序枚举，写入不依赖该码是否已存在于 `p_indicator_path_config` 或其他任何清单。
-- `dimension_code` 为空串的指标会归入 `code = ""` 的桶（前端显示为「未标注维度」），保证计数一致。
-- 聚合只使用标准 `lower()` + `GROUP BY`，SQLite / PostgreSQL / MySQL / GaussDB(DWS) 通用。
+- 目录、侧栏及列表都按去除首尾空白、校验格式并转为小写的维度码计数。未填、全空白和历史格式不合法的记录合并到 `code = ""`，用 `dimensionUnassigned=true` 选择「未标注维度」。省略维度条件时返回全部维度。
 
 ### 4.5 状态变更
 
@@ -1017,7 +1017,11 @@ Base Path: `/api/reports`
 - `type`：按报表类型过滤
 - `domain`：按主题域过滤
 - `status`：如 `enabled` / `disabled`
-- `ownerDept`：按归属部门过滤
+- `ownerDept` 按归属部门过滤
+
+报表和指标均按调用者可见的文本检索，隐藏的人员和凭据不参与匹配。关键词含空字符（U+0000）时返回零匹配，避免数据库截断后扩大结果范围。报表类型、主题域、状态、归属部门以及指标状态按可见值精确匹配，区分大小写、重音和尾部空格。不同原值投影为同一个名称时合并侧栏计数。
+
+报表不传分页参数时仍返回完整集合。传入 `page`、`pageSize` 或 `limit` 时，`total` 是筛选后的精确总数，越界保留页码并返回空数组。`facets` 和 `stats.reportCount` 始终覆盖全部未删除报表。报表与指标的同一次分页请求在同一读快照中获取分组、页内记录及关联信息。另一次请求能看到已提交的更新。
 
 ### 5.4 写接口约束
 
@@ -1647,7 +1651,11 @@ Base Path: `/api/lineage`
 
 修改已有登记携带 `If-Match: "版本号"`，历史表头首次认领使用 `"0"`。写端点接受 `Idempotency-Key`，同一主体和目标的相同请求在审计记录留存期间返回首次成功结果。同键异载、版本过期或重复资产返回 409。身份无效返回 401，缺少权限返回 403，缺失或不可用于绑定的资产返回 404，输入无效返回 422。
 
-旧明细分页的 `total` 是当前筛选的总行数，`stats.total` 是整组行数。无筛选时只计数一次。修改表头编码前检查原组有无条目和目标组归属，停用条目仍占用编码。删除前也检查组内是否有条目。空表改名时，目标编码已有条目返回 422，仅有同编码表头返回 409。新增明细或修改明细与其他条目同编码时返回 409，其他唯一键竞争返回 `409 CONCURRENT_WRITE_CONFLICT`，请刷新后核对再提交。登记内部编码与历史组冲突时返回 `409 REGISTRATION_CONFLICT`。
+手工码表的分页、完整集合和 CSV 按相同的可见字段检索。分页的状态分组排除自身状态条件，样式分组排除自身样式条件，两者均应用关键词。全局统计不随过滤改变。表头和明细分页越界均回到末页，空结果返回第 1 页。
+
+样式和状态的枚举按列的比较规则筛选、分组和返回。MySQL 使用不区分大小写和重音的排序规则时，历史值 `ENUM`、`énum` 和 `enum` 同属 `enum`，返回规范枚举。该规则不改变表编码或码值的归属校验。
+
+旧明细分页的 `total` 是当前筛选的总行数，`stats.total` 是整组行数。两者在同一次聚合中计算，归属、计数和明细读取共用一个读快照。历史启用标记转为大写后等于 `Y` 的归入启用，其余归入停用。修改表头编码前检查原组有无条目和目标组归属，停用条目仍占用编码。删除前也检查组内是否有条目。空表改名时，目标编码已有条目返回 422，仅有同编码表头返回 409。新增明细或修改明细与其他条目同编码时返回 409，其他唯一键竞争返回 `409 CONCURRENT_WRITE_CONFLICT`，请刷新后核对再提交。登记内部编码与历史组冲突时返回 `409 REGISTRATION_CONFLICT`。
 
 旧分页、详情、CSV 和明细 GET 保留原有授权及形状。原表头 POST 返回 422 并指向物理登记入口。已认领的码表通过版本化写入口维护。P2 共享条目和专属配置的写限制继续生效。[治理模型与回退](./manual-code-governance.md)
 
