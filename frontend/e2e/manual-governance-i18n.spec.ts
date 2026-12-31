@@ -93,6 +93,8 @@ test("Remote: registered columns page independently from governance history", as
   const registration = boundRegistration(8, 42);
   const reads: string[] = [];
   const register = "/api/manual-code-tables/registrations";
+  const versionQueries: string[] = [];
+  let valueReads = 0;
   await page.route(url => url.pathname.startsWith("/api/manual-code-tables/") || url.pathname.startsWith("/api/assets/"), route => {
     const { pathname, searchParams } = new URL(route.request().url());
     const number = Number(searchParams.get("page") || "1");
@@ -101,16 +103,20 @@ test("Remote: registered columns page independently from governance history", as
       stats: { total: 1, enabled: 1, disabled: 0, styleCount: 1, bound: 1, legacy: 0, standards: 0 },
       facets: { styleTotal: 1, statusTotal: 1, styles: { enum: 1 }, statuses: { enabled: 1, disabled: 0 } },
     } });
-    if (pathname.endsWith("/items/page")) return route.fulfill({ json: {
-      items: [], total: 0, stats: { total: 0 }, page: 1, pageSize: 20,
-    } });
+    if (pathname.endsWith("/items/page")) {
+      valueReads++;
+      return route.fulfill({ json: { items: [], total: 0, stats: { total: 0 }, page: 1, pageSize: 20 } });
+    }
     if (pathname === register + "/8") {
       reads.push("registration");
       return route.fulfill({ json: { data: registration } });
     }
     if (pathname === register + "/8/standards") {
-      reads.push("standards");
-      return route.fulfill({ json: { items: [] } });
+      versionQueries.push(searchParams.get("page") + "/" + searchParams.get("pageSize"));
+      return route.fulfill({ json: {
+        items: [{ id: number, edition: "edition-" + number, status: "active", evidenceRef: "note-" + number }],
+        page: number, pageSize: 1, hasMore: number < 2,
+      } });
     }
     if (pathname === register + "/8/history") {
       reads.push("history" + number);
@@ -129,6 +135,11 @@ test("Remote: registered columns page independently from governance history", as
   await expect(page.getByRole("heading", { name: "表结构 · 21 个字段" })).toBeVisible();
   await expect(page.getByText("field_1_19", { exact: true })).toBeVisible();
   await expect(page.getByText("field_2_0", { exact: true })).toHaveCount(0);
+  await expect(page.getByText(/note-1/)).toBeVisible();
+  expect(versionQueries).toEqual(["1/20"]);
+  expect(valueReads).toBe(0);
+  await page.getByRole("navigation", { name: /标准/ }).getByRole("button", { name: "下一页" }).click();
+  await expect(page.getByText(/note-2/)).toBeVisible();
   await page.getByRole("button", { name: "更早记录" }).click();
   await expect(page.getByText("change-2 · v2")).toBeVisible();
   await page.getByRole("navigation", { name: "物理字段结构" }).getByRole("button", { name: "下一页" }).click();
@@ -138,7 +149,17 @@ test("Remote: registered columns page independently from governance history", as
     await expect(page.getByText("change-2 · v2")).toBeVisible();
     await expect(page.getByText("field_2_0", { exact: true })).toBeVisible();
   });
-  expect(reads.sort()).toEqual(["registration", "standards", "history1", "history2",
+  expect(versionQueries).toEqual(["1/20", "2/1"]);
+  await expect(page.getByText(/note-2/)).toBeVisible();
+  expect(valueReads).toBe(0);
+  const summary = page.locator(".code-table-page details > summary").last();
+  await summary.click();
+  await expect.poll(() => valueReads).toBe(1);
+  await summary.click();
+  await summary.click();
+  await expect(page.getByText(/note-2/)).toBeVisible();
+  expect(valueReads).toBe(1);
+  expect(reads.sort()).toEqual(["registration", "history1", "history2",
     "/api/assets/42/catalog/manual/1/20", "/api/assets/42/catalog/manual/2/20"].sort());
 });
 
@@ -289,14 +310,16 @@ test("Remote: registration edits use the exact header and physical field IDs", a
   await expect(dialog).toBeHidden();
   await expect(page.getByText("更新", { exact: true })).toBeVisible();
   await expect(page.getByText("exact_field", { exact: true })).toBeVisible();
+  expect(fields).toEqual(["/api/assets/" + high + "/catalog?manual"]);
 });
 
 test("Remote: retrying an unavailable registration picker preserves draft and query", async ({ page }) => {
+  await page.clock.install();
   const seen: string[] = [];
   await page.route(url => url.pathname.endsWith("/registrations/assets"), route => {
     const q = new URL(route.request().url()).searchParams.get("q") || "";
+    if (q) seen.push(q);
     if (q === "dim_exact") {
-      seen.push(q);
       if (seen.length === 1) return route.fulfill({ status: 503, json: { error: { message: "offline" } } });
     }
     return route.fulfill({ json: { items: [], hasMore: false } });
@@ -305,9 +328,11 @@ test("Remote: retrying an unavailable registration picker preserves draft and qu
   await page.getByRole("button", { name: "登记物理资产", exact: true }).first().click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("码表用途").fill("保留这个草稿");
-  await dialog.getByLabel("查找数仓资产").fill("dim_exact");
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 5000));
+  await dialog.getByLabel("查找数仓资产").pressSequentially("dim_exact");
+  await page.clock.resume();
   await dialog.getByRole("button", { name: "重试" }).click();
-  await expect.poll(() => seen.length).toBe(2);
+  await expect.poll(() => seen).toEqual(["dim_exact", "dim_exact"]);
   await expect(dialog.getByRole("alert")).toHaveCount(0);
   await expect(dialog.getByLabel("查找数仓资产")).toHaveValue("dim_exact");
   await expect(dialog.getByLabel("码表用途")).toHaveValue("保留这个草稿");
@@ -323,8 +348,11 @@ test("Remote: inspection preserves exact mapping and reference IDs, retries read
     srcComment: "sku", targetLayer: "DWF", targetTable: target, targetField: "sku_id", mappingRule: "trim(SKU)",
   };
   let refs = 0;
+  let revision = "rev-1";
   let choices = 0;
   let editions = 0;
+  const editionQueries: string[] = [];
+  const attempts: string[] = [];
   let body: unknown;
   await page.route(url => url.pathname.startsWith("/api/"), route => {
     const request = route.request();
@@ -349,11 +377,19 @@ test("Remote: inspection preserves exact mapping and reference IDs, retries read
       { ...fixture, fieldPk: null, srcField: "MISSING" },
     ] });
     const base = "/api/field-mappings/fields/" + field + "/references";
-    if (path === base) return refs++ ? send({
-      mapping: { tablePk: table, sourceTable: "SRC", sourceField: "SKU", targetTable: target, targetField: "sku_id" },
-      mappingRevision: "rev-1", items: [], hasMore: false,
-    }) : fail();
+    const params = new URL(request.url()).searchParams;
+    const number = Number(params.get("page") || "1");
+    if (path === base) {
+      refs++;
+      if (refs === 1 || refs === 3) return fail();
+      return send({
+        mapping: { tablePk: table, sourceTable: "SRC", sourceField: "SKU", targetTable: target, targetField: "sku_id" },
+        mappingRevision: revision, items: [], hasMore: number < 2,
+      });
+    }
     if (path.startsWith(base + "/") && request.method() === "PUT") {
+      attempts.push(path + " " + request.postData());
+      if (attempts.length === 1) return fail();
       body = request.postDataJSON();
       return send({});
     }
@@ -362,9 +398,13 @@ test("Remote: inspection preserves exact mapping and reference IDs, retries read
         assetId: asset, sourceKey: "demo", schema: "shop", tableName: "dim_sku",
       } }], total: 1,
     }) : fail();
-    if (path.endsWith("/" + registration + "/standards")) return editions++ ? send({ items: [
-      { id: edition, status: "active", edition: "2026A", authority: "demo", scheme: "sku", standardCode: "D1" },
-    ] }) : fail();
+    if (path.endsWith("/" + registration + "/standards")) {
+      editionQueries.push(["page", "pageSize", "status", "summary"].map(k => params.get(k)).join("/"));
+      return editions++ ? send({ page: number, pageSize: 1, hasMore: number < 2, items: [
+        { id: number === 1 ? 2 : edition, status: "active", edition: number === 1 ? "2026B" : "2026A",
+          authority: "demo", scheme: "sku", standardCode: "D1" },
+      ] }) : fail();
+    }
     if (path === "/api/assets/" + asset + "/catalog") return send({
       assetId: asset, name: "dim_sku", total: 1, page: 1, pageSize: 20,
       items: [{ assetId: asset, fieldId: column, name: "code", cn: "" }],
@@ -393,12 +433,40 @@ test("Remote: inspection preserves exact mapping and reference IDs, retries read
   await dialog.getByRole("button", { name: "重新加载标准版次" }).click();
   await dialog.getByRole("combobox", { name: "辅助字段" }).click();
   await page.getByRole("option", { name: /code #/ }).click();
+  const editionsNav = dialog.getByRole("navigation", { name: /标准/ });
+  await editionsNav.getByRole("button", { name: "下一页" }).click();
   await dialog.getByRole("combobox", { name: /版次/ }).click();
   await page.getByRole("option", { name: /2026A/ }).click();
+  await editionsNav.getByRole("button", { name: "上一页" }).click();
   for (const id of [registration, edition, column]) await expect(dialog.locator(".std-reference-identity")).toContainText(id);
   await dialog.getByRole("button", { name: "保存辅助引用" }).click();
+  await expect.poll(() => attempts.length).toBe(1);
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  await dialog.getByRole("button", { name: "下一页" }).first().click();
+  const retry = dialog.getByRole("button", { name: "重新加载辅助引用" });
+  await expect(retry).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "保存辅助引用" })).toBeDisabled();
+  await retry.click();
+  await expect.poll(() => refs).toBe(4);
+  await expect(dialog.getByLabel("加工说明")).toHaveValue("test");
+  await expect(dialog.getByRole("combobox", { name: /版次/ })).toContainText("2026A");
+  await expect(dialog.getByRole("button", { name: "保存辅助引用" })).toBeEnabled();
+  expect(choices).toBe(2);
+  expect(editionQueries).toEqual(["1/20/active/true", "1/20/active/true", "2/1/active/true", "1/1/active/true"]);
+  await dialog.getByRole("button", { name: "保存辅助引用" }).click();
+  await expect.poll(() => attempts).toEqual([attempts[0], attempts[0]]);
   await expect.poll(() => body).toMatchObject({ tableId: registration, assetId: asset, fieldId: column,
     standardVersionId: edition, mappingRevision: "rev-1", processingNote: "test" });
+  await expect.poll(() => choices).toBe(3);
+  const newNote = dialog.getByLabel("加工说明");
+  await expect(newNote).toHaveValue("");
+  await newNote.fill("new draft");
+  revision = "rev-2";
+  await dialog.getByRole("button", { name: "下一页" }).click();
+  await expect(newNote).toHaveValue("");
+  await expect.poll(() => choices).toBe(4);
+  await expect(dialog.getByRole("button", { name: "保存辅助引用" })).toBeDisabled();
+  expect(refs).toBe(6);
 });
 
 test("Remote: a completed registration refreshes the list without closing a newer draft", async ({ page }) => {

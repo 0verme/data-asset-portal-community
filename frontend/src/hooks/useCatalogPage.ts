@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, type SetStateAction } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type SetStateAction } from 'react';
 
 type Page = { page: number; pageSize: number; total: number };
 type Position = Pick<Page, 'page' | 'pageSize'>;
@@ -65,7 +65,9 @@ export function useCatalogDetail<T>(key: string | null, read: (signal: AbortSign
   const [result, setResult] = useState<{ visit: typeof visit; data: T | null; failure: Failure | null } | null>(null);
   const reader = useRef(read);
   useLayoutEffect(() => { reader.current = read; });
-  useLayoutEffect(() => {
+  // A nested detail can mount in an async update. Defer dispatch until the
+  // passive effect so a discarded mount cancels before starting its GET.
+  useEffect(() => {
     setResult(null);
     if (visit.key === null) return;
     const controller = new AbortController();

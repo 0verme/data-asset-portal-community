@@ -7,15 +7,16 @@ import { type CatalogId, warehouseReferencePath } from "../utils/catalogId.ts";
 import { getAssetFieldPage } from "../api/assets.ts";
 import type { ReferenceQuery } from "../api/referenceOptions.ts";
 import { useReferencePage } from "../hooks/useReferencePage.ts";
+import { useCatalogDetail } from "../hooks/useCatalogPage.ts";
+import { useEditionPage } from "../hooks/useEditionPage.ts";
+import { EditionPages } from "./EditionPages.tsx";
 import {
   assetChoices,
   changeRegistration,
-  editions,
   history,
   kinds,
   registration,
   sources,
-  type Edition,
   type PhysicalIdentity,
   type Registration,
 } from "../api/manualGovernance.ts";
@@ -62,18 +63,18 @@ function Picker({
   const [result, setResult] = useState<Awaited<ReturnType<typeof assetChoices>> | null>(null);
   const [error, setError] = useState<GovernanceError | null>(null);
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
+    const { signal } = controller;
     setResult(null);
     setError(null);
-    assetChoices(q, page)
-      .then((data) => {
-        if (active) setResult(data);
-      })
-      .catch((err) => {
-        if (active) setError({ cause: err });
-      });
+    const timer = window.setTimeout(() => {
+      assetChoices(q, page, signal)
+        .then(data => { if (!signal.aborted) setResult(data); })
+        .catch(cause => { if (!signal.aborted) setError({ cause }); });
+    }, q && page === 1 ? 220 : 0);
     return () => {
-      active = false;
+      window.clearTimeout(timer);
+      controller.abort();
     };
   }, [q, page, reload]);
   return (
@@ -273,47 +274,68 @@ export function GovernanceForm({
 }
 
 export function GovernanceDetail({
-  id,
+  id, revision,
   canEdit, canReadMappings, canReadLineage,
   onChanged,
 }: {
   id: string;
+  revision: number;
   canEdit: boolean;
   canReadMappings: boolean;
   canReadLineage: boolean;
   onChanged: () => void;
 }) {
   const { t } = useTranslation("manualGovernance");
-  const [rev, refresh] = useState(0);
-  const [data, setData] = useState<{ item: Registration; standards: Edition[] } | null>(null);
+  const [retry, reload] = useState(0);
+  const [data, setData] = useState<{ item: Registration; revision: number } | null>(null);
   const [error, setError] = useState<GovernanceError | null>(null);
-  const [action, setAction] = useState<Action | null>(null);
+  const [draft, setDraft] = useState<{ action: Action; item: Registration } | null>(null);
+  const versions = useEditionPage(id, false, revision);
   useEffect(() => {
-    let active = true;
-    setData(null);
+    const controller = new AbortController();
+    const { signal } = controller;
     setError(null);
-    async function load() {
-      const [{ data: item }, versions] = await Promise.all([registration(id), editions(id)]);
-      if (active) setData({ item, standards: versions.items });
-    }
-    load().catch((err) => {
-      if (active) setError({ cause: err });
+    // Idempotent writes return the original receipt. Always read the current
+    // registration, keeping field pagination mounted until its asset changes.
+    queueMicrotask(async () => {
+      if (signal.aborted) return;
+      try {
+        const { data: item } = await registration(id, signal);
+        if (String(item.tableId) !== id) throw new Error();
+        if (!signal.aborted) setData({ item, revision });
+      } catch (cause) {
+        if (!signal.aborted) setError({ cause });
+      }
     });
-    return () => {
-      active = false;
-    };
-  }, [id, rev]);
-  if (error) return <ErrorState title={t("detail.loadError")} desc={governanceErrorMessage(error, t)} onRetry={() => refresh(rev + 1)} />;
+    return () => controller.abort();
+  }, [id, revision, retry]);
+  const form = draft && canEdit && (
+    <GovernanceForm
+      action={draft.action}
+      item={draft.item}
+      onClose={() => setDraft(null)}
+      onSaved={() => {
+        setDraft(current => current === draft ? null : current);
+        onChanged();
+      }}
+    />
+  );
+  if (error) return <>
+    <ErrorState title={t("detail.loadError")} desc={governanceErrorMessage(error, t)} onRetry={() => reload(n => n + 1)} />
+    {form}
+  </>;
   if (!data) return <LoadingState title={t("detail.loading")} desc={t("detail.loadingHint")} />;
-  const { item, standards } = data;
+  const { item } = data;
+  const standards = versions.data?.items ?? [];
   const assetLink = item.identity && warehouseReferencePath(item.identity.tableName, item.identity.assetId);
   const labels = governanceLabels(t);
   const button = (a: Action) => (
-    <Button variant="secondary" onClick={() => setAction(a)}>
+    <Button variant="secondary" disabled={data.revision !== revision} onClick={() => setDraft({ action: a, item })}>
       {t(`action.${a}`)}
     </Button>
   );
   return (
+    <>
     <section>
       <div className="page-head">
         <h2>{t("detail.title")}</h2>
@@ -354,34 +376,28 @@ export function GovernanceDetail({
           <RegisteredFields key={item.identity.assetId} assetId={item.identity.assetId} />
         </>
       ) : null}
-      {standards.length || (item.bindingState === "BOUND" && canEdit) ? (
+      {versions.loading || versions.failure || versions.page > 1 || standards.length || (item.bindingState === "BOUND" && canEdit) ? (
         <section>
           <div className="page-head">
             <h3>{t("standards")}</h3>
             {canEdit && item.bindingState === "BOUND" ? button("standards") : null}
           </div>
+          {versions.loading && <p role="status">{t("action.loading", { ns: "common" })}</p>}
+          {versions.failure && <ErrorState title={t("detail.loadError")}
+            desc={governanceErrorMessage(versions.failure, t)} onRetry={versions.retry} />}
           {standards.map((s) => (
             <p key={s.id}>
               {s.authority} · {s.standardCode} · {s.scheme} · {s.edition} · {s.evidenceRef} {s.effectiveFrom && " · " + s.effectiveFrom} {s.status === "retired" && t("detail.retired")}
             </p>
           ))}
+          {versions.data && <EditionPages {...versions} />}
         </section>
       ) : null}
       {canReadMappings && item.version > 0 && <RegisteredReferences key={item.version} table={id} canLineage={canReadLineage} />}
-      {item.version > 0 && <RegistrationHistory id={id} />}
-      {action ? (
-        <GovernanceForm
-          action={action}
-          item={item}
-          onClose={() => setAction(null)}
-          onSaved={() => {
-            setAction(null);
-            refresh(rev + 1);
-            onChanged();
-          }}
-        />
-      ) : null}
+      {item.version > 0 && <RegistrationHistory key={revision} id={id} />}
     </section>
+    {form}
+    </>
   );
 }
 
@@ -437,25 +453,12 @@ function RegisteredFields({ assetId }: { assetId: CatalogId }) {
 
 function RegistrationHistory({ id }: { id: string }) {
   const { t } = useTranslation("manualGovernance");
-  const [request, setRequest] = useState({ page: 1 });
-  const [data, setData] = useState<Awaited<ReturnType<typeof history>>>();
-  const [error, setError] = useState<GovernanceError | null>(null);
-  function load(page: number) {
-    setData(undefined);
-    setError(null);
-    setRequest({ page });
-  }
-  useEffect(() => {
-    let active = true;
-    history(id, request.page).then(result => {
-      if (active) setData(result);
-    }).catch(cause => {
-      if (active) setError({ cause });
-    });
-    return () => { active = false; };
-  }, [id, request]);
-  if (error) return <ErrorState title={t("detail.loadError")} desc={governanceErrorMessage(error, t)}
-    onRetry={() => load(request.page)} />;
+  const [page, setPage] = useState(1);
+  const { data, failure, retry } = useCatalogDetail(
+    JSON.stringify([id, page]), signal => history(id, page, signal),
+  );
+  if (failure) return <ErrorState title={t("detail.loadError")} desc={governanceErrorMessage(failure, t)}
+    onRetry={retry} />;
   if (!data) return <p role="status">{t("history.loading")}</p>;
   return (
     <section>
@@ -465,8 +468,8 @@ function RegistrationHistory({ id }: { id: string }) {
           <time>{e.at}</time> · {e.summary}{e.version ? " · " + t("detail.version", { version: e.version }) : ""}{e.author && " · " + e.author}{e.reason && " · " + e.reason}
         </p>
       ))}
-      {request.page > 1 && <Button onClick={() => load(request.page - 1)}>{t("detail.newer")}</Button>}
-      {data.hasMore && <Button onClick={() => load(request.page + 1)}>{t("detail.older")}</Button>}
+      {page > 1 && <Button onClick={() => setPage(page - 1)}>{t("detail.newer")}</Button>}
+      {data.hasMore && <Button onClick={() => setPage(page + 1)}>{t("detail.older")}</Button>}
     </section>
   );
 }

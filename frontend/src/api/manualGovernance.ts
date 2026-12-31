@@ -1,5 +1,6 @@
 import type { CatalogId } from "../utils/catalogId.ts";
 import { requestRemote } from "./http.ts";
+import { ReferencePageError } from "./referenceOptions.ts";
 
 const base = "/manual-code-tables/registrations";
 export const kinds = {
@@ -46,12 +47,12 @@ export interface Edition {
   standardCode: string;
   scheme: string;
   edition: string;
-  evidenceRef: string;
-  effectiveFrom: string;
+  evidenceRef?: string;
+  effectiveFrom?: string;
   status: string;
 }
 export interface HistoryEntry {
-  id: number;
+  id: CatalogId;
   at: string;
   summary: string;
   author?: string;
@@ -59,14 +60,42 @@ export interface HistoryEntry {
   version: number | null;
 }
 
-export const registration = (id: string) => requestRemote<{ data: Registration }>(base + "/" + id, { exactCatalogIds: true });
-export const editions = (id: string) => requestRemote<{ items: Edition[] }>(base + "/" + id + "/standards", { exactCatalogIds: "withId" });
-export const history = (id: string, page: number) =>
+export const registration = (id: string, signal: AbortSignal) =>
+  requestRemote<{ data: Registration }>(base + "/" + id, { exactCatalogIds: true, signal });
+
+export async function editionPage(
+  id: string, page: number, pageSize: number, choices: boolean, signal: AbortSignal,
+) {
+  const result = await requestRemote<{ items: Edition[]; page?: number; pageSize?: number; hasMore?: boolean }>(
+    base + "/" + id + "/standards",
+    {
+      signal,
+      params: { page, pageSize, ...(choices && { status: "active", summary: true }) },
+      exactCatalogIds: "withId",
+    },
+  );
+  // Older servers ignore the parameters and return only the complete items array.
+  // Never request subsequent pages from that response.
+  const legacy = result?.page === undefined && result?.pageSize === undefined && result?.hasMore === undefined;
+  const size = result?.pageSize ?? pageSize;
+  if (!Array.isArray(result?.items) || (!legacy && (result.page !== page || result.pageSize === undefined ||
+      !Number.isSafeInteger(size) || size < 1 || size > pageSize || typeof result.hasMore !== "boolean" ||
+      result.items.length > size || (result.hasMore && result.items.length !== size)))) {
+    throw new ReferencePageError();
+  }
+  const items = choices ? result.items.filter(row => row.status === "active") : result.items;
+  return { items, pageSize: size, hasMore: result.hasMore ?? false };
+}
+
+export const history = (id: string, page: number, signal: AbortSignal) =>
   requestRemote<{ items: HistoryEntry[]; hasMore: boolean }>(base + "/" + id + "/history", {
-    params: { page },
+    params: { page }, exactCatalogIds: "withId", signal,
   });
-export const assetChoices = (q: string, page: number) =>
-  requestRemote<{ items: PhysicalIdentity[]; hasMore: boolean }>(base + "/assets", { params: { q, page }, exactCatalogIds: true });
+export const assetChoices = (q: string, page: number, signal: AbortSignal) =>
+  requestRemote<{ items: PhysicalIdentity[]; hasMore: boolean }>(base + "/assets", {
+    params: { q, page }, exactCatalogIds: true, signal,
+  });
+
 export function changeRegistration(
   path: string,
   method: string,

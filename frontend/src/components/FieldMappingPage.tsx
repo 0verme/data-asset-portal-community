@@ -1030,7 +1030,7 @@ export function FieldMappingPage({
             inspect(null);
           } : undefined}
         />}
-        {selectedField != null && canReadReferences && <MappingReferences field={selectedField} canWrite={canWriteReferences} close={() => setSelectedField(null)} />}
+        {selectedField != null && canReadReferences && <MappingReferences key={selectedField} field={selectedField} canWrite={canWriteReferences} close={() => setSelectedField(null)} />}
         <TablePagination
           ariaLabel={t("results.paginationLabel")}
           page={page}

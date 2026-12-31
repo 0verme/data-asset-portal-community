@@ -1,11 +1,14 @@
 import "./mappingReferences.css";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
-import { type CatalogId, warehouseReferencePath } from "../../utils/catalogId.ts";
+import { type CatalogId, positiveCatalogId, warehouseReferencePath } from "../../utils/catalogId.ts";
 import { getAssetFieldPage, type FieldOption } from "../../api/assets.ts";
 import { ReferencePageError, type ReferenceQuery } from "../../api/referenceOptions.ts";
 import { useReferencePage } from "../../hooks/useReferencePage.ts";
-import { editions, type Edition, type Registration } from "../../api/manualGovernance.ts";
+import type { Edition, Registration } from "../../api/manualGovernance.ts";
+import { useCatalogDetail } from "../../hooks/useCatalogPage.ts";
+import { useEditionPage } from "../../hooks/useEditionPage.ts";
+import { EditionPages } from "../EditionPages.tsx";
 import {
   getReferences,
   lineageLinks,
@@ -16,20 +19,21 @@ import {
   roles,
   type ForwardPage,
   type Reference,
-  type ReferencePage,
 } from "../../api/mappingReferences.ts";
 import { Button, Input, Select, Textarea } from "../../ui/index.ts";
 import { ConfirmDialog, FormModal, FormSection } from "../common/index.ts";
 import { mappingErrorMessage } from "./mappingErrorMessage.ts";
 
-function Pages({ page, more, change }: { page: number; more: boolean; change: (p: number) => void }) {
+function Pages({ page, more, change, disabled = false }: {
+  page: number; more: boolean; change: (p: number) => void; disabled?: boolean;
+}) {
   const { t } = useTranslation("common");
   return page > 1 || more ? (
     <div className="head-actions">
-      <Button disabled={page === 1} onClick={() => change(page - 1)}>
+      <Button disabled={disabled || page === 1} onClick={() => change(page - 1)}>
         {t("pagination.previous")}
       </Button>
-      <Button disabled={!more} onClick={() => change(page + 1)}>
+      <Button disabled={disabled || !more} onClick={() => change(page + 1)}>
         {t("pagination.next")}
       </Button>
     </div>
@@ -46,7 +50,7 @@ function ReferenceRow({ item, onRevoke }: { item: Reference; onRevoke?: (r: Refe
       <strong>{t(`references.roles.${item.sourceRole}`)}</strong> · {t(`references.states.${item.status}`)}
       <p>
         {link ? <a href={link}>{asset}</a> : asset}{" "}
-        {item.fieldId
+        {item.fieldId != null
           ? t("references.assetAndFieldIds", { assetId: item.assetId, fieldId: item.fieldId })
           : t("references.assetId", { assetId: item.assetId })}
       </p>
@@ -62,7 +66,7 @@ function ReferenceRow({ item, onRevoke }: { item: Reference; onRevoke?: (r: Refe
           t("references.mappingUnavailable")
         )}
       </p>
-      {item.standardVersionId && (
+      {item.standardVersionId != null && (
         <p>
           {t("references.editionId", { edition: item.edition ?? t("references.unavailable"), id: item.standardVersionId })}
           {item.editionStatus === "retired" && ` · ${t("references.retired")}`}
@@ -84,29 +88,14 @@ function ReferenceRow({ item, onRevoke }: { item: Reference; onRevoke?: (r: Refe
 export function RegisteredReferences({ table, canLineage }: { table: string; canLineage: boolean }) {
   const { t } = useTranslation("fieldMapping");
   const [page, setPage] = useState(1);
-  const [result, setResult] = useState<ReferencePage | null>(null);
-  const [error, setError] = useState<Error | null>(null);
-  const [reload, setReload] = useState(0);
-  useEffect(() => {
-    let active = true;
-    setResult(null);
-    setError(null);
-    reverseReferences(table, page)
-      .then((r) => {
-        if (active) setResult(r);
-      })
-      .catch((err) => {
-        if (active) setError(err instanceof Error ? err : new Error());
-      });
-    return () => {
-      active = false;
-    };
-  }, [table, page, reload]);
+  const { data: result, failure, retry } = useCatalogDetail(
+    JSON.stringify([table, page]), signal => reverseReferences(table, page, signal),
+  );
   return (
     <>
       <h3>{t("references.title")}</h3>
-      {error !== null && <p role="alert">{mappingErrorMessage(error, t) || t("references.requestError")}{" "}
-        <Button size="sm" type="button" onClick={() => setReload(n => n + 1)}>{t("action.retry", { ns: "common" })}</Button>
+      {failure && <p role="alert">{(failure.cause instanceof Error && mappingErrorMessage(failure.cause, t)) || t("references.requestError")}{" "}
+        <Button size="sm" type="button" onClick={retry}>{t("action.retry", { ns: "common" })}</Button>
       </p>}
       {result?.items.map((r) => (
         <ReferenceRow key={r.id} item={r} />
@@ -120,29 +109,12 @@ export function RegisteredReferences({ table, canLineage }: { table: string; can
 
 function CollectedFacts({ table }: { table: string }) {
   const { t } = useTranslation("fieldMapping");
-  const [result, setResult] = useState<Awaited<ReturnType<typeof lineageLinks>> | null>(null);
-  const [error, setError] = useState<Error | null>(null);
-  const [reload, setReload] = useState(0);
-  useEffect(() => {
-    let active = true;
-    setResult(null);
-    setError(null);
-    lineageLinks(table)
-      .then((r) => {
-        if (active) setResult(r);
-      })
-      .catch((err) => {
-        if (active) setError(err instanceof Error ? err : new Error());
-      });
-    return () => {
-      active = false;
-    };
-  }, [table, reload]);
+  const { data: result, failure, retry } = useCatalogDetail(table, signal => lineageLinks(table, signal));
   return (
     <section>
       <h3>{t("references.factsTitle")}</h3>
-      {error !== null && <p role="alert">{mappingErrorMessage(error, t) || t("references.requestError")}{" "}
-        <Button size="sm" type="button" onClick={() => setReload(n => n + 1)}>{t("action.retry", { ns: "common" })}</Button>
+      {failure && <p role="alert">{(failure.cause instanceof Error && mappingErrorMessage(failure.cause, t)) || t("references.requestError")}{" "}
+        <Button size="sm" type="button" onClick={retry}>{t("action.retry", { ns: "common" })}</Button>
       </p>}
       {result && !result.hasMore && !result.items.length && <p>{t("references.factsEmpty")}</p>}
       {result?.items.map((r) => (
@@ -207,70 +179,46 @@ function AuxiliaryFields({ assetId, value, change, setReady }: {
   </>;
 }
 
-function ReferenceForm({ field, revision, saved }: { field: CatalogId; revision: string; saved: () => void }) {
+function ReferenceForm({ field, revision, enabled, saved, setWriting }: {
+  field: CatalogId;
+  revision: string;
+  enabled: boolean;
+  saved: () => void;
+  setWriting: (value: boolean) => void;
+}) {
   const { t } = useTranslation("fieldMapping");
-  const [q, setQ] = useState("");
-  const [page, setPage] = useState(1);
-  const [choices, setChoices] = useState<Awaited<ReturnType<typeof registrationChoices>> | null>(null);
+  const choices = useReferencePage(registrationChoices);
   const [selected, select] = useState<Registration | null>(null);
-  const [versions, setVersions] = useState<Edition[] | null>(null);
+  const versions = useEditionPage(selected?.identity ? String(selected.tableId) : null, true);
   const [column, setColumn] = useState<FieldOption<CatalogId> | null>(null);
   const [fieldsReady, setFieldsReady] = useState(false);
-  const [version, setVersion] = useState("");
+  const [edition, setEdition] = useState<Edition | null>(null);
   const [role, setRole] = useState<keyof typeof roles>("AUX_LOOKUP");
   const [join, setJoin] = useState("");
   const [note, setNote] = useState("");
   const [error, setError] = useState<Error | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [reloadChoices, setReloadChoices] = useState(0);
-  const [reloadVersions, setReloadVersions] = useState(0);
   const attempt = useRef({ payload: "", id: "" });
-  useEffect(() => {
-    let active = true;
-    setChoices(null);
-    setError(null);
-    registrationChoices(q, page)
-      .then((r) => {
-        if (active) setChoices(r);
-      })
-      .catch((err) => {
-        if (active) setError(err instanceof Error ? err : new Error());
-      });
-    return () => {
-      active = false;
-    };
-  }, [q, page, reloadChoices]);
-  useEffect(() => {
-    let active = true;
-    if (selected?.identity) {
-      setError(null);
-      editions(String(selected.tableId))
-        .then(({ items }) => {
-          if (active) setVersions(items.filter(v => v.status === "active"));
-        })
-        .catch((err) => {
-          if (active) setError(err instanceof Error ? err : new Error());
-        });
-    }
-    return () => {
-      active = false;
-    };
-  }, [selected, reloadVersions]);
   function choose(registration: Registration | null) {
     if (registration === selected) return;
-    setVersions(null);
-    setVersion("");
+    setEdition(null);
     setColumn(null);
     setFieldsReady(false);
     setError(null);
     select(registration);
   }
 
-  const edition = versions?.find(item => String(item.id) === version);
-  const ready = fieldsReady && versions !== null && (!version || !!edition)
-    && (!column || column.assetId === selected?.identity?.assetId);
+  const items = versions.data?.items ?? [];
+  const options = edition && !items.some(item => item.id === edition.id) ? [edition, ...items] : items;
+  const ready = enabled && fieldsReady && !!versions.data && !!selected?.identity
+    && positiveCatalogId(selected.tableId) !== null && positiveCatalogId(selected.identity.assetId) !== null
+    && (!edition || positiveCatalogId(edition.id) !== null)
+    && (!column || (column.assetId === selected.identity.assetId && positiveCatalogId(column.fieldId) !== null));
+  function message(cause: unknown) {
+    return (cause instanceof Error && !(cause instanceof ReferencePageError) && mappingErrorMessage(cause, t))
+      || t("references.requestError");
+  }
   async function save() {
-    if (!selected?.identity || !ready || !note.trim() || busy) return;
+    if (!selected?.identity || !ready || !note.trim()) return;
     const body = {
       tableId: selected.tableId,
       registrationVersion: selected.version,
@@ -295,7 +243,7 @@ function ReferenceForm({ field, revision, saved }: { field: CatalogId; revision:
         ),
       };
     }
-    setBusy(true);
+    setWriting(true);
     setError(null);
     try {
       await putReference(field, attempt.current.id, body);
@@ -303,7 +251,7 @@ function ReferenceForm({ field, revision, saved }: { field: CatalogId; revision:
     } catch (err) {
       setError(err instanceof Error ? err : new Error());
     } finally {
-      setBusy(false);
+      setWriting(false);
     }
   }
   return (
@@ -314,10 +262,9 @@ function ReferenceForm({ field, revision, saved }: { field: CatalogId; revision:
           <Input
             className="inp"
             aria-label={t("references.search")}
-            value={q}
+            value={choices.keyword}
             onChange={(e) => {
-              setQ(e.target.value);
-              setPage(1);
+              choices.setKeyword(e.target.value);
               choose(null);
             }}
           />
@@ -329,7 +276,7 @@ function ReferenceForm({ field, revision, saved }: { field: CatalogId; revision:
             aria-label={t("references.asset")}
             value={selected ? String(selected.tableId) : ""}
             placeholder={t("references.selectIdentity")}
-            items={(choices?.items ?? []).map((r) => ({
+            items={choices.items.map((r) => ({
               value: String(r.tableId),
               label: [
                 r.identity?.sourceKey,
@@ -342,18 +289,18 @@ function ReferenceForm({ field, revision, saved }: { field: CatalogId; revision:
                 .filter(Boolean)
                 .join(" / "),
             }))}
-            onValueChange={(v) => choose(choices?.items.find((r) => String(r.tableId) === v) ?? null)}
+            onValueChange={(v) => choose(choices.items.find((r) => String(r.tableId) === v) ?? null)}
           />
         </label>
-        <Pages
-          page={page}
-          more={page * 20 < (choices?.total ?? 0)}
+        {choices.total !== null && <Pages
+          page={choices.page}
+          more={choices.page * choices.pageSize < choices.total}
           change={(p) => {
-            setPage(p);
+            choices.onPageChange(p);
             choose(null);
           }}
-        />
-        {choices?.items.length === 0 && <p role="status">{t("inspection.noChoices")}</p>}
+        />}
+        {choices.total === 0 && <p role="status">{t("inspection.noChoices")}</p>}
         {selected?.identity && <AuxiliaryFields key={selected.tableId} assetId={selected.identity.assetId}
           value={column} change={setColumn} setReady={setFieldsReady} />}
         <label>
@@ -361,17 +308,18 @@ function ReferenceForm({ field, revision, saved }: { field: CatalogId; revision:
           <Select<string>
             className="inp"
             aria-label={t("references.edition")}
-            value={version || "none"}
+            value={edition ? String(edition.id) : "none"}
             items={[
               { value: "none", label: t("references.unspecified") },
-              ...(versions ?? []).map((v) => ({
+              ...options.map((v) => ({
                 value: String(v.id),
                 label: [v.authority, v.standardCode, v.scheme, v.edition].join(" / "),
               })),
             ]}
-            onValueChange={(v) => setVersion(v === "none" ? "" : v || "")}
+            onValueChange={v => setEdition(options.find(item => String(item.id) === v) ?? null)}
           />
         </label>
+        {versions.data && <EditionPages {...versions} />}
         <label>
           {t("references.role")}
           <Select<keyof typeof roles>
@@ -404,13 +352,15 @@ function ReferenceForm({ field, revision, saved }: { field: CatalogId; revision:
         {column && <div><dt>{t("inspection.column")}</dt><dd>{String(column.fieldId)}</dd></div>}
         {edition && <div><dt>{t("inspection.edition")}</dt><dd>{String(edition.id)}</dd></div>}
       </dl>}
-      {!error && (!choices || (selected?.identity && !versions)) && <p role="status">{t("action.loading", { ns: "common" })}</p>}
-      {error !== null && <p role="alert">{mappingErrorMessage(error, t) || t("references.requestError")}{" "}
-        {!choices && <Button type="button" size="sm" onClick={() => setReloadChoices(n => n + 1)}>{t("inspection.retryChoices")}</Button>}
-        {selected?.identity && !versions &&
-          <Button type="button" size="sm" onClick={() => setReloadVersions(n => n + 1)}>{t("inspection.retryEditions")}</Button>}
+      {(choices.loading || versions.loading) && <p role="status">{t("action.loading", { ns: "common" })}</p>}
+      {choices.error != null && <p role="alert">{message(choices.error)}{" "}
+        <Button type="button" size="sm" onClick={choices.retry}>{t("inspection.retryChoices")}</Button>
       </p>}
-      <Button variant="primary" disabled={busy || !ready || !selected || !note.trim()} onClick={save}>
+      {versions.failure && <p role="alert">{message(versions.failure.cause)}{" "}
+        <Button type="button" size="sm" onClick={versions.retry}>{t("inspection.retryEditions")}</Button>
+      </p>}
+      {error && <p role="alert">{message(error)}</p>}
+      <Button variant="primary" disabled={!ready || !note.trim()} onClick={save}>
         {t("references.save")}
       </Button>
     </FormSection>
@@ -427,33 +377,43 @@ export function MappingReferences({
   close: () => void;
 }) {
   const { t } = useTranslation(["fieldMapping", "common"]);
-  const [page, setPage] = useState(1);
-  const [refresh, setRefresh] = useState(0);
+  const [request, setRequest] = useState({ page: 1 });
+  const [result, setResult] = useState<{ request: typeof request; data: ForwardPage } | null>(null);
   const [revokeTarget, setRevokeTarget] = useState<Reference | null>(null);
-  const [data, setData] = useState<ForwardPage | null>(null);
+  const [writing, setWriting] = useState(false);
   const [error, setError] = useState<Error | null>(null);
-  useEffect(() => {
-    let active = true;
-    setData(null);
+  // Keep the form and its idempotency key across read retries and paging,
+  // but only accept writes against a successfully read current revision.
+  const data = result?.request === request ? result.data : null;
+  function load(page: number) {
     setError(null);
-    getReferences(field, page)
-      .then((r) => {
-        if (active) setData(r);
-      })
-      .catch((err) => {
-        if (active) setError(err instanceof Error ? err : new Error());
-      });
-    return () => {
-      active = false;
-    };
-  }, [field, page, refresh]);
+    setRequest({ page });
+  }
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    queueMicrotask(async () => {
+      if (signal.aborted) return;
+      try {
+        const next = await getReferences(field, request.page, signal);
+        if (!signal.aborted) setResult({ request, data: next });
+      } catch (err) {
+        if (!signal.aborted) setError(err instanceof Error ? err : new Error());
+      }
+    });
+    return () => controller.abort();
+  }, [field, request]);
   async function revoke(r: Reference) {
+    if (!data || writing) return;
     setRevokeTarget(null);
+    setWriting(true);
     try {
       await revokeReference(field, r.id);
-      setRefresh((n) => n + 1);
+      load(request.page);
     } catch (err) {
       setError(err instanceof Error ? err : new Error());
+    } finally {
+      setWriting(false);
     }
   }
   return (
@@ -461,7 +421,7 @@ export function MappingReferences({
     <FormModal open title={t("references.title")} onClose={close} cancelText={t("common:action.close")} showSubmit={false}>
       {!error && !data && <p role="status">{t("common:action.loading")}</p>}
       {error !== null && <p role="alert">{mappingErrorMessage(error, t) || t("references.requestError")}{" "}
-        {!data && <Button type="button" size="sm" onClick={() => setRefresh(n => n + 1)}>{t("inspection.retryReferences")}</Button>}
+        {!data && <Button type="button" size="sm" onClick={() => load(request.page)}>{t("inspection.retryReferences")}</Button>}
       </p>}
       {data && (
         <>
@@ -470,21 +430,24 @@ export function MappingReferences({
             {data.mapping.targetField} (#{field})
           </p>
           {data.items.map((r) => (
-            <ReferenceRow key={r.id} item={r} {...(canWrite ? { onRevoke: setRevokeTarget } : {})} />
+            <ReferenceRow key={r.id} item={r} {...(canWrite && !writing ? { onRevoke: setRevokeTarget } : {})} />
           ))}
           {!data.items.length && <p>{t("references.empty")}</p>}
-          <Pages page={page} more={data.hasMore} change={setPage} />
-          {canWrite && (
-            <ReferenceForm
-              field={field}
-              revision={data.mappingRevision}
-              saved={() => {
-                setPage(1);
-                setRefresh((n) => n + 1);
-              }}
-            />
-          )}
+          <Pages page={request.page} more={data.hasMore} change={load} disabled={writing} />
         </>
+      )}
+      {canWrite && result && (
+        <ReferenceForm
+          key={result.data.mappingRevision}
+          field={field}
+          revision={result.data.mappingRevision}
+          enabled={!!data && !writing}
+          setWriting={setWriting}
+          saved={() => {
+            setResult(null);
+            load(1);
+          }}
+        />
       )}
     </FormModal>
     <ConfirmDialog

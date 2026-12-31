@@ -203,9 +203,11 @@ function CodeTableDetailPage({ module, canEdit, canGovern, canReadMappings, canR
   return (
     <div className="asset-page code-table-page">
       <PageHeader back={{ onClick: module.closeDetail, text: t("manualCodeTable.detail.back") }} title={item.tableName} subtitle={canGovern && item.governance?.identity ? t("manualCodeTable.detail.registration", { name: item.governance.identity.tableName, id: item.id }) : item.tableCode} icon="table" />
-      {canGovern ? <GovernanceDetail key={item.id} id={item.id} canEdit={canEdit} canReadMappings={canReadMappings} canReadLineage={canReadLineage}
+      {canGovern ? <GovernanceDetail key={item.id} id={item.id} revision={module.registrationRevision} canEdit={canEdit} canReadMappings={canReadMappings} canReadLineage={canReadLineage}
         onChanged={() => { void module.afterRegistrationWrite(); }} /> : null}
-      <details open={item.bindingState !== "BOUND"}><summary>{t("manualCodeTable.detail.history")}</summary>
+      <details open={item.bindingState !== "BOUND"} onToggle={event => {
+        if (event.currentTarget.open) module.requestCodeItems();
+      }}><summary>{t("manualCodeTable.detail.history")}</summary>
       <div className="indicator-detail-grid">
         <div className="indicator-detail-item"><div className="indicator-detail-label">{t("manualCodeTable.detail.code")}</div><div className="indicator-detail-value mono">{item.tableCode}</div></div>
         <div className="indicator-detail-item"><div className="indicator-detail-label">{t("manualCodeTable.detail.status")}</div><div className="indicator-detail-value"><StatusBadge status={item.status} /></div></div>

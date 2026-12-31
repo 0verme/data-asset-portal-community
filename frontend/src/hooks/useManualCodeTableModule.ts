@@ -105,6 +105,8 @@ export interface UseManualCodeTableModuleResult {
   error: { cause: unknown } | null;
   load: () => Promise<void>;
   afterRegistrationWrite: () => Promise<void>;
+  registrationRevision: number;
+  requestCodeItems: () => void;
   styleFilter: string;
   setStyleFilter: React.Dispatch<React.SetStateAction<string>>;
   statusFilter: string;
@@ -181,6 +183,8 @@ export function useManualCodeTableModule({
     busy: false,
   });
   const [detailItem, setDetailItem] = useState<MockManualCodeTable | null>(null);
+  const [entriesRequested, setEntriesRequested] = useState(false);
+  const [registrationRevision, refreshRegistration] = useState(0);
   const [codeItemQuery, setCodeItemQuery] = useState('');
   const [codeItemStatus, setCodeItemStatus] = useState('');
   const [codeItemDetail, setCodeItemDetail] = useState<ManualCodeValue | null>(null);
@@ -222,6 +226,9 @@ export function useManualCodeTableModule({
   };
   const tableId = detailItem?.id;
   const childScope = scope && tableId ? JSON.stringify([scope, tableId]) : null;
+  // Both the public list and the governance workspace can contain bound rows.
+  // Once opened, keep this table's history page and filters across collapse.
+  const readEntries = entriesRequested || detailItem?.bindingState !== 'BOUND';
   const { isCurrent: isTable, isSelected: hasTable } = useCatalogVisit(childScope);
   const { isCurrent: isForm } = useCatalogVisit(formModal.open ? JSON.stringify([scope, formModal.initial?.id]) : null);
   const { isCurrent: isEntry } = useCatalogVisit(codeItemDetail ? JSON.stringify([childScope, codeItemDetail.id]) : null);
@@ -230,10 +237,11 @@ export function useManualCodeTableModule({
     data: entries, loading: codeItemLoading, failure: codeItemError,
     page: codeItemPage, pageSize: codeItemPageSize, setPage: setCodeItemPage, setPageSize: setCodeItemPageSize,
     reload: loadCodeItems, reloadFirst: reloadFirstEntryPage,
-  } = useCatalogPage(childScope, JSON.stringify([codeItemQuery, codeItemStatus]), (page, size, signal) =>
+  } = useCatalogPage(readEntries ? childScope : null, JSON.stringify([codeItemQuery, codeItemStatus]), (page, size, signal) =>
     getManualCodeValuePage(tableId || '', { keyword: codeItemQuery, status: codeItemStatus || undefined }, page, size, signal));
   const afterRegistrationWrite = async (): Promise<void> => {
     if (!isSelected()) return;
+    if (governance && hasTable()) refreshRegistration(value => value + 1);
     refreshReadiness(value => value + 1);
     await load();
   };
@@ -261,6 +269,7 @@ export function useManualCodeTableModule({
   }, [items]);
 
   const openDetail = (item: MockManualCodeTable): void => {
+    setEntriesRequested(false);
     setCodeItemQuery('');
     setCodeItemStatus('');
     setCodeItemDetail(null);
@@ -587,6 +596,8 @@ export function useManualCodeTableModule({
     error,
     load,
     afterRegistrationWrite,
+    registrationRevision,
+    requestCodeItems: () => setEntriesRequested(true),
     styleFilter,
     setStyleFilter,
     statusFilter,
