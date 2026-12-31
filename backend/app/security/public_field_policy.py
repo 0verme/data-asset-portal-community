@@ -292,6 +292,9 @@ _URI_SCHEMES = (
 _URI_DRIVER = r"[A-Za-z0-9._+-]"
 _URI_START = re.compile(rf"(?:jdbc:{_URI_DRIVER}+:|{_URI_SCHEMES}://)", re.IGNORECASE)
 _CONNECTION_URI = re.compile(rf"""{_URI_START.pattern}[^\s'"<>]+""", re.IGNORECASE)
+# Treat a URI in a fragment as a new query. Consume the path even if it
+# has no query so a run of nested schemes takes a single pass.
+_URI_SEGMENT = re.compile(rf"{_URI_START.pattern}[^?]*(?:\?[^#]*(?:#\Z)?)?", re.IGNORECASE)
 _PAIR_END = re.compile(r"[&#]")
 
 _CREDENTIAL_TEXT = re.compile(
@@ -464,7 +467,10 @@ def _sanitize_connection_token(uri: str) -> str:
 
 def sanitize_connection_text(value: str) -> str:
     """Sanitize every connection URI embedded in a free-text value."""
-    return _CONNECTION_URI.sub(lambda match: _sanitize_connection_token(match.group(0)), value)
+    def clean(match):
+        return _URI_SEGMENT.sub(lambda part: _sanitize_connection_token(part.group(0)), match.group(0))
+
+    return _CONNECTION_URI.sub(clean, value)
 
 
 _QUERY_CREDENTIAL = _CREDENTIAL_PARAMETER.pattern.removeprefix("^").removesuffix("$")
@@ -537,11 +543,13 @@ def mysql_catalog_uri_patterns() -> tuple[str, str, str, str, str]:
     base = rf"""{scheme}[^\s?'"<>]*+"""
     pair = rf"""(?:{_ICU_PARAMETER}{_QUERY_CREDENTIAL}(?:=[^\s&#'"<>]*+)?)?"""
     end = r"""(?=[\s#'"<>]|\z)"""
-    plain = rf"""(?!{pair}&)[^\s&#'"<>]++&"""
-    # After removing a run, \G resumes at the previous trailing '&'.
-    start = rf"({base}|\G(?<=&))"
+    # Only the path can introduce '?'. After '&', even a literal '?'
+    # belongs to the next parameter. Consume the final ordinary parameter
+    # too, so nested endpoints cannot cause repeated scans of the suffix.
+    plain = rf"""(?!{pair}&)[^\s&#'"<>]++&?"""
+    start = rf"(\G(?<=&)|{base}\??)"
     empty_fragment = rf"""({base})(?:(\?[^\s#'"<>]*+)(?:#(?=[\s'"<>]|\z))?)?"""
-    followed = rf"{start}(?:((?:\?|(?<=&))(?:{plain})*+)(?:{pair}&)++)?"
+    followed = rf"{start}((?:{plain})*+)(?:{pair}&)*+"
     last = rf"""({base})(?:(\?(?:[^\s&#'"<>]*+&(?!{pair}{end}))*+[^\s&#'"<>]*+)(?:&{pair}{end})?)?"""
     leading = rf"({base})(?:\?{pair}{end}|(\?)(?:{pair}&)++)?"
     return authority, empty_fragment, followed, last, leading

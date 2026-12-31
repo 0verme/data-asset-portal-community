@@ -3,9 +3,9 @@ from __future__ import annotations
 
 from unittest.mock import patch
 
-from sqlalchemy import BigInteger, insert, literal, select, update
+from sqlalchemy import BigInteger, and_, insert, literal, literal_column, select, update
 
-from backend.app.db.catalog_labels import public_catalog_label
+from backend.app.db.catalog_labels import catalog_like, public_catalog_label
 from backend.app.db.core import execute_statements_core, fetch_all_core, next_pk
 from backend.app.db.facade import database_transaction
 from backend.app.db.tables import (
@@ -364,7 +364,10 @@ class KeywordSearchContract:
         with database_transaction():
             execute_statements_core(self.profile, [
                 update(report_asset).where(report_asset.c.report_pk == self.report_ids[0]).values(
-                    purpose_desc=f"https://demo.invalid/?next=https://inner.invalid/?loginName={hidden}&mode={shown}",
+                    purpose_desc=(
+                        f"https://demo.invalid/?next=https://inner.invalid/?loginName={hidden}&mode={shown} "
+                        f"https://demo.invalid/?user=demo&?&pwd={hidden}"
+                    ),
                 ),
                 update(indicator_item).where(indicator_item.c.indicator_pk == self.indicator_ids[0]).values(
                     caliber_sql="https://demo.invalid/" + "🦊" * 18500 + f"?pwd={hidden}&mode={shown}",
@@ -417,6 +420,22 @@ class KeywordSearchContract:
             result, reads = self._keyword(parent, "field", 2, profile="strict")
             self.assertEqual((result["total"], reads), (5, [2]))
 
+        # Even a parent label may have a per-field predicate. A copied
+        # provider must keep the whole join available to that callback.
+        def first_field(column, profile, patterns, dialect):
+            return and_(
+                literal_column("f.field_order") == 1,
+                catalog_like(column, profile, patterns, dialect),
+            )
+
+        restricted = dict(
+            field, match_predicate=first_field,
+            matchers=[{"expr": "s.source_name", "label": "自定义"}],
+        )
+        with patch("backend.app.services.search_provider.list_search_entities", return_value=[restricted]):
+            result, reads = self._keyword(parent, "field", 2, profile="strict")
+            self.assertEqual((result["total"], reads), (5, [2]))
+
         # The label can change while its source is still a table column.
         # Other providers can register new expressions or numeric columns.
         for expr, term in (("s.source_name", parent), ("LOWER(s.source_name)", parent),
@@ -447,6 +466,10 @@ class KeywordSearchContract:
             "https://a/p?next=https://b/p&pwd=private&mode=visible",
             "https://a/p?next=https://b?pwd=demo@private&mode=visible",
             "https://a?mail=sample@demo.invalid",
+            "https://a?user=demo&?&pwd=private",
+            "https://a?x=1#https://b/path",
+            "https://a?x=1#next=https://b?token=test&next=https://c&pwd=private",
+            "https://a/path&?x=1&auth=demo&?&loginName=private&mode=visible",
             "https://a?https://b?auth=private",
             "https://a/p?next=https://b?x=1&https://c/p?auth=private",
             "https://a/p?next=https://b/p?x=1&pwd=private&mode=visible",
@@ -459,6 +482,8 @@ class KeywordSearchContract:
             samples.append("=" + "a" * 64500 + " https://demo.invalid/path?pwd=private&ssl=1")
             for word in ("https://a/?x=", "https://", "x=ok&", "a&", "&"):
                 samples.append("https://x/p?next=" + word * (19500 // len(word)) + "&pwd=private&mode=visible")
+            samples.append("https://a?x=" * 5000 + "visible")
+            samples.append("https://a?x=" * 5000 + "&pwd=private")
             for word in ("x=ok&", "pass", "https://b/p?next="):
                 samples.append("https://x/p?next=" + word * (64000 // len(word)) + "&pwd=private&mode=visible")
         for raw in samples:

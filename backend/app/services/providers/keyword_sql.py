@@ -146,7 +146,8 @@ class KeywordSQL:
         # after filtering, retaining the original predicate for the page.
         spec = self.entity.get("postgres_parent_hits")
         if (
-            not spec or self.entity["from"] != spec["from"] or self.entity.get("base_where") != spec["scope"]
+            not spec or self.entity.get("match_predicate") is not catalog_like
+            or self.entity["from"] != spec["from"] or self.entity.get("base_where") != spec["scope"]
             or self.fields or group_key != spec["group"]
             or not {c["expr"] for c in self.columns} <= spec["parent_columns"] | spec["field_columns"]
         ):

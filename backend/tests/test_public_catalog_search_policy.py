@@ -72,6 +72,11 @@ class PublicFieldPolicyUnitTests(unittest.TestCase):
             ("https://a/p?next=https://b/p?token=https://inner.invalid/fixture&mode=visible",
              "https://a/p?next=https://b/p?mode=visible"),
             ("https://a/p?next=https://b/p?pwd=fixture#view", "https://a/p?next=https://b/p#view"),
+            ("https://a?x=1#https://b/path", "https://a?x=1#https://b/path"),
+            (
+                "https://a?x=1#next=https://b?token=test&next=https://c&pwd=fixture",
+                "https://a?x=1#next=https://b?next=https://c",
+            ),
         ):
             with self.subTest(original=original):
                 self.assertEqual(redact_public_text(original, "internal"), expected)
