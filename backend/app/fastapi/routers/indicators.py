@@ -95,6 +95,7 @@ def _register_indicator_routes(app: FastAPI, service: Any) -> None:
         sort_key: str | None = Query(default=None, alias="sortKey"),
         sort_direction: str | None = Query(default=None, alias="sortDirection"),
         summary: bool = Query(default=False),
+        include_dimensions: bool = Query(default=False, alias="includeDimensions"),
         readiness: dict = Depends(readiness_filter("indicator", "indicator:read")),
         current_service: Any = Depends(get_service),
         context: RequestContext = Depends(get_request_context),
@@ -102,14 +103,14 @@ def _register_indicator_routes(app: FastAPI, service: Any) -> None:
     ):
         profile = profile_for_request(context, authorization)
         try:
-            if summary or any(value is not None for value in (page, page_size, limit)):
+            if summary or include_dimensions or any(value is not None for value in (page, page_size, limit)):
                 payload = current_service.get_indicator_page(
                     keyword=keyword, dimension=dimension,
                     dimension_unassigned=dimension_unassigned, status=status, page=page,
                     page_size=page_size if page_size is not None else limit,
                     sort_key=sort_key, sort_direction=sort_direction,
                     profile=profile,
-                    summary=summary, **readiness,
+                    summary=summary, include_dimensions=include_dimensions, **readiness,
                 )
             else:
                 payload = {"items": current_service.get_indicators(
@@ -122,6 +123,8 @@ def _register_indicator_routes(app: FastAPI, service: Any) -> None:
         # The service has merged counts under visible labels. Names like
         # "owner" are dimension values, not keys identifying person fields.
         payload["items"] = project_public_catalog_value(payload["items"], profile=profile)
+        if "dimensions" in payload:
+            payload["dimensions"] = project_public_catalog_value(payload["dimensions"], profile=profile)
         return JSONResponse(content=validate_contract(payload, IndicatorListResponse))
 
     @router.get(

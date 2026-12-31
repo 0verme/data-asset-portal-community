@@ -906,9 +906,10 @@ Base Path: `/api/indicators`
 `GET /api/indicators`
 
 - `summary=true` 直接启用分页，省略页码时从第一页开始。列表项只含 `id`、`name`、`meaning`、`dimension`、`caliber`、`caliberFormula`、`aggregation`、`path`、`status`、`registrar`、`registeredAt` 中可见的字段。公式和聚合方式用于比较，来源与口径 SQL 按需从详情读取。默认 `summary=false` 保留原有字段。
+- `includeDimensions=true` 同样启用分页，并用本次请求的全局分面生成 `dimensions`。各项的 `code`、`label` 和 `count`、排序和权限沿用维度目录。首次进入和成功新增、修改、删除后可随列表取回目录，后续翻页与筛选只更新分面。省略此参数时响应不含 `dimensions`。
 - 页面地址省略 `dimension` 表示全部，`dimension=` 表示未标注并向 API 传 `dimensionUnassigned=true`，`dimension=all` 匹配实际业务码 `all`。有显式维度时以该值为准，缺少维度字段的旧记录才从路径推导。切换筛选保留搜索词和待完善范围。
 - `keyword` 按调用者可见的编码、名称、含义、口径、公式、SQL、路径和登记人做字面子串检索，同时搜索当前来源可见的表名、限定名、字段名及字段中文名。严格公开模式下不按隐藏的限定名检索。没有活动来源关系时，沿用单来源表头可解析的现表名、限定名和字段名。父表失效后，保留原有快照并标记未知，不用残留字段覆盖快照。
-- 省略分页参数及摘要开关时保留完整集合及历史表名、字段名的快照检索。传入 `page`、`pageSize`、`limit` 或 `summary=true` 后按当前关系检索。`total` 是筛选后的精确总数，越界保留页码并返回空数组。`facets` 和 `stats.indicatorCount` 始终覆盖全部未删除指标。
+- 省略分页参数和两个开关时保留完整集合及历史表名、字段名的快照检索。传入 `page`、`pageSize`、`limit`、`summary=true` 或 `includeDimensions=true` 后按当前关系检索。`total` 是筛选后的精确总数，越界保留页码并返回空数组。`facets` 和 `stats.indicatorCount` 始终覆盖全部未删除指标。
 - `dimension`：维度码，大小写不敏感。取值完全由数据决定 —— 系统不内置任何合法业务维度清单，任何符合存储格式的码（`^[A-Za-z][A-Za-z0-9_]{0,15}$`）都可直接筛选；格式非法的值不命中任何行（不会回退成「未标注」桶）
 - `status`：`enabled` / `disabled`
 

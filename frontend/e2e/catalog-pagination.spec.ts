@@ -177,16 +177,16 @@ async function setupRemoteFixture(page: Page, options: FixtureOptions = {}) {
       readiness.push(url);
       return route.fulfill({ json: { data: { status: 'unavailable', definition: 'Synthetic metric' } } });
     }
+    const dimensions = [
+      { code: 'prd', label: 'Retail dimensions', count: 20 },
+      { code: 'custom', label: 'Custom dimension', count: 3 },
+    ];
+    if (options.literalCodes) dimensions.push({ code: 'all', label: 'Literal all', count: 1 });
+    if (options.includeUnassignedDimension) {
+      dimensions.push({ code: '', label: '未标注维度', count: 1 });
+    }
     if (path === '/api/indicators/dimensions') {
       directories.push(url);
-      const dimensions = [
-        { code: 'prd', label: 'Retail dimensions', count: 20 },
-        { code: 'custom', label: 'Custom dimension', count: 3 },
-      ];
-      if (options.literalCodes) dimensions.push({ code: 'all', label: 'Literal all', count: 1 });
-      if (options.includeUnassignedDimension) {
-        dimensions.push({ code: '', label: '未标注维度', count: 1 });
-      }
       await route.fulfill({ json: { items: dimensions } });
       return;
     }
@@ -207,6 +207,8 @@ async function setupRemoteFixture(page: Page, options: FixtureOptions = {}) {
       );
       const payload = {
         ...result,
+        // Also exercise the compatibility path with a server that ignores includeDimensions.
+        ...(options.literalCodes && url.searchParams.get('includeDimensions') === 'true' ? { dimensions } : {}),
         items: result.items.map(({ id, name, meaning, dimension, caliber, caliberFormula, aggregation, path, status, registrar, registeredAt }) =>
           ({ id, name, meaning, dimension, caliber, caliberFormula, aggregation, path, status, registrar, registeredAt })),
         facets: { dimension: countBy(indicators, (item) => item.dimension, true), status: countBy(indicators, (item) => item.status) },
@@ -345,6 +347,9 @@ for (const module of ['indicator', 'report'] as const) {
     expect(fixture.requests.map(url => url.searchParams.get('page'))).toEqual(['1', '2', '1', '1', '1', '1', '1']);
     expect(fixture.requests.every(url => url.searchParams.get('summary') === 'true')).toBe(true);
     expect(fixture.directories).toHaveLength(module === 'indicator' ? 1 : 0);
+    if (module === 'indicator') {
+      expect(fixture.requests.filter(url => url.searchParams.has('includeDimensions'))).toHaveLength(1);
+    }
     expect(fixture.readiness.map(url => url.searchParams.get('module'))).toEqual([module]);
     expect(fixture.details).toHaveLength(0);
     expect(fixture.requests.every((url) => url.searchParams.has('page') && url.searchParams.has('pageSize'))).toBe(true);
@@ -664,7 +669,10 @@ for (const metric of [true, false]) {
     }
     await expect(page.getByRole('dialog')).toContainText(reserved);
     expect(fixture.details.map(url => url.pathname)).toEqual([`/api/${api}/${reserved}/detail`]);
-    expect(fixture.directories).toHaveLength(metric ? 1 : 0);
+    expect(fixture.directories).toHaveLength(0);
+    if (metric) {
+      expect(fixture.requests.map(url => url.searchParams.get('includeDimensions'))).toEqual(['true', null, null]);
+    }
     expect(fixture.readiness).toHaveLength(1);
   });
 

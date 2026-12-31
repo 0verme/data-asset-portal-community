@@ -173,6 +173,7 @@ function normalizeIndicator(item: unknown): MockIndicatorItem {
 }
 
 export interface IndicatorQueryParams {
+  includeDimensions?: boolean | undefined;
   readiness?: 'incomplete' | undefined;
   keyword?: string | undefined;
   dimension?: string | undefined;
@@ -325,6 +326,7 @@ function indicatorSummary(item: MockIndicatorItem): IndicatorSummary {
 }
 
 export interface IndicatorPageResult<T = MockIndicatorItem> {
+  dimensions?: IndicatorDimensionCatalogEntry[];
   items: T[];
   total: number;
   page: number;
@@ -354,6 +356,7 @@ export function normalizeIndicatorPage(payload: unknown): IndicatorPageResult {
   }
   return {
     items: (record['items'] as unknown[]).map(normalizeIndicator),
+    ...(record['dimensions'] === undefined ? {} : { dimensions: normalizeDimensionCatalog({ items: record['dimensions'] }) }),
     total: Number(record['total']),
     page: Number(record['page']),
     pageSize: Number(record['pageSize']),

@@ -255,17 +255,17 @@ class IndicatorService(AuditActorMixin):
         # Count first so a data-source failure keeps the standard error envelope
         # instead of being masked by best-effort label enrichment.
         rows = self._fetch_rows(statement)
+        return self._dimension_entries(
+            (normalize_dimension_code(row.get("dimension_code")), int(row.get("indicator_count") or 0))
+            for row in rows
+        )
+
+    def _dimension_entries(self, counts):
         labels = self._dimension_labels()
-        items = []
-        for row in rows:
-            code = normalize_dimension_code(row.get("dimension_code"))
-            items.append(
-                {
-                    "code": code,
-                    "label": labels.get(code) or code.upper(),
-                    "count": int(row.get("indicator_count") or 0),
-                }
-            )
+        items = [
+            {"code": code, "label": labels.get(code) or code.upper(), "count": count}
+            for code, count in counts
+        ]
         items.sort(key=lambda item: (-item["count"], item["code"]))
         return items
 
@@ -842,7 +842,8 @@ class IndicatorService(AuditActorMixin):
     @database_read_snapshot()
     def get_indicator_page(self, keyword=None, dimension=None, status=None, page=None, page_size=None,
                            sort_key=None, sort_direction=None, profile=None,
-                           dimension_unassigned=False, *, exact_first=False, readiness=None, summary=False):
+                           dimension_unassigned=False, *, exact_first=False, readiness=None, summary=False,
+                           include_dimensions=False):
         page, page_size = resolve_paging(page, page_size)
         filters = self._build_indicator_filters(
             keyword, dimension, status, dimension_unassigned=dimension_unassigned,
@@ -875,8 +876,12 @@ class IndicatorService(AuditActorMixin):
             items = [self._page_fields(row) for row in rows]
         else:
             items = self._resolve_item_sources([self._row_to_item(row) for row in rows])
-        return {"items": items, "total": matched, "page": page, "pageSize": page_size,
-                "facets": facets, "stats": {"indicatorCount": total}}
+        result = {"items": items, "total": matched, "page": page, "pageSize": page_size,
+                  "facets": facets, "stats": {"indicatorCount": total}}
+        if include_dimensions:
+            # Labels follow the same global facets without another scan of indicators.
+            result["dimensions"] = self._dimension_entries(facets["dimension"].items())
+        return result
 
     @database_read_snapshot()
     def get_indicators(self, keyword=None, dimension=None, status=None, dimension_unassigned=False,

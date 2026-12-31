@@ -27,6 +27,7 @@ import {
 import type { IndicatorDimensionOption, MockIndicatorItem } from '../data/indicators.ts';
 import {
   buildIndicatorDimensionOptions,
+  type IndicatorDimensionCatalogEntry,
 } from '../data/indicatorDimensions.ts';
 import { isUnauthorizedError } from '../api/http.ts';
 import { DEFAULT_INDICATOR_ROUTE } from '../config/defaults.ts';
@@ -120,26 +121,31 @@ export function useIndicatorModule({
   const { isCurrent: isActive, isSelected } = useCatalogVisit(scope);
   const visit = active ? JSON.stringify([scope, indicatorRoute.page, indicatorRoute.id]) : null;
   const { isCurrent } = useCatalogVisit(visit);
+  const directory = useRef<IndicatorDimensionCatalogEntry[] | null>(null);
+  useLayoutEffect(() => { directory.current = null; }, [scope]);
   const {
     data: pageData, failure, loading, page: indicatorPage, pageSize: indicatorPageSize,
     setPage: setIndicatorPage, setPageSize: setIndicatorPageSize, reload,
-  } = useCatalogPage(scope, JSON.stringify([readiness, query, indicatorFilter, indicatorSort]), (page, pageSize, signal) =>
-    getIndicatorSummaryPage({
+  } = useCatalogPage(scope, JSON.stringify([readiness, query, indicatorFilter, indicatorSort]), async (page, pageSize, signal) => {
+    const result = await getIndicatorSummaryPage({
+      includeDimensions: directory.current === null || undefined,
       readiness, keyword: query, dimension: indicatorFilter.dimension || undefined,
       dimensionUnassigned: indicatorFilter.dimension === '',
       status: indicatorFilter.status === 'all' ? undefined : indicatorFilter.status,
       page, pageSize, sortKey: indicatorSort.split(':')[0], sortDirection: indicatorSort.split(':')[1],
-    }, signal));
-  const dimensions = useCatalogDetail(scope, getIndicatorDimensions);
-  const indicatorDimensionCatalog = dimensions.data;
-  const indicatorLoading = loading || dimensions.loading;
-  const indicatorLoaded = pageData !== null && dimensions.data !== null;
-  const listFailure = failure ?? dimensions.failure;
+    }, signal);
+    // Servers predating includeDimensions and the mock catalog expose only
+    // the separate dictionary. Never ask for it again on the next page.
+    if (signal.aborted) return result;
+    const dimensions = result.dimensions ?? directory.current ?? await getIndicatorDimensions(signal);
+    if (!signal.aborted) directory.current = dimensions;
+    return { ...result, dimensions };
+  });
+  const indicatorDimensionCatalog = pageData?.dimensions;
+  const indicatorLoading = loading;
+  const indicatorLoaded = pageData !== null;
   const indicators = pageData?.items ?? [];
-  const loadIndicatorData = async (): Promise<void> => {
-    if (dimensions.failure) dimensions.retry();
-    if (failure || !dimensions.failure) await reload();
-  };
+  const loadIndicatorData = reload;
   const id = indicatorRoute.id;
   const needsDetail = ['view', 'edit'].includes(indicatorRoute.page) && id;
   const detail = useCatalogDetail(needsDetail ? visit : null, signal => getIndicatorDetail(id || '', signal));
@@ -202,7 +208,7 @@ export function useIndicatorModule({
       if (!isSelected()) return;
       refreshView(previous, saved.id);
       refreshReadiness(value => value + 1);
-      dimensions.retry();
+      directory.current = null;
       await reload();
       if (!isCurrent()) return;
       setIndicatorSaveError('');
@@ -233,7 +239,7 @@ export function useIndicatorModule({
       if (!isSelected()) return;
       if (!isCurrent()) refreshView(indicatorId);
       refreshReadiness(value => value + 1);
-      dimensions.retry();
+      directory.current = null;
       await reload();
       if (!isCurrent()) return;
       setIndicatorRoute(listRoute);
@@ -287,7 +293,7 @@ export function useIndicatorModule({
     readinessRevision,
     indicators,
     indicatorLoading,
-    indicatorError: listFailure ? indicatorErrorMessage({ error: listFailure.cause, fallback: "error.list" }, t) : "",
+    indicatorError: failure ? indicatorErrorMessage({ error: failure.cause, fallback: "error.list" }, t) : "",
     indicatorLoaded,
     indicatorTotal: pageData?.total || 0,
     indicatorCount: pageData?.stats.indicatorCount || 0,

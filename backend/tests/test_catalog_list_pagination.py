@@ -720,6 +720,30 @@ class _CatalogPaginationContract(
         self.assertEqual(self.indicator_codes[6:3:-1], [item["id"] for item in descending["items"]])
         self._assert_executed_bounds("p_indicator_item")
 
+    def test_indicator_page_can_supply_dimension_labels_without_a_second_aggregate(self):
+        self._insert_unassigned_indicator()
+        service = self.indicator
+        options = dict(keyword=self.prefix, dimension="prd", status="enabled", page_size=1, summary=True)
+
+        def group_reads():
+            return sum("p_indicator_item" in sql.lower() and "group by" in sql.lower()
+                       for sql, _, _ in self.executed_sql)
+
+        with patch.object(service, "_dimension_labels", return_value={"prd": "Products", "missing": "Hidden"}):
+            self.executed_sql.clear()
+            expected = service.get_indicator_page(**options)
+            directory = service.get_dimension_catalog()
+            self.assertEqual(2, group_reads())
+            self.assertNotIn("dimensions", expected)
+            self.executed_sql.clear()
+            combined = service.get_indicator_page(**options, include_dimensions=True)
+            self.assertEqual(1, group_reads())
+            self.assertEqual(dict(expected, dimensions=directory), combined)
+            self.assertEqual(expected["stats"]["indicatorCount"], sum(row["count"] for row in directory))
+            self.assertNotIn("missing", {row["code"] for row in directory})
+            self.assertIn("", {row["code"] for row in directory})
+            self.assertEqual(1, len(combined["items"]))
+
     def test_indicator_unassigned_dimension_filter_is_explicit_and_paged(self):
         identifier = self._insert_unassigned_indicator()
         unassigned = self.indicator.get_indicator_page(
@@ -1167,6 +1191,18 @@ class SQLiteCatalogPaginationTests(_CatalogPaginationContract, unittest.TestCase
             self.assertEqual(original, self.report.get_report_detail(upper))
             self.assertEqual(200, client.put(url, json=self._report_body(code=upper)).status_code)
             self.assertEqual(200, client.delete(url).status_code)
+
+    def test_indicator_dimension_opt_in_preserves_public_directory_projection(self):
+        with self._client() as client, patch.object(self.indicator, "_dimension_labels", return_value={"prd": "owner@example.com"}):
+            for profile in ("internal", "strict"):
+                with patch.dict(os.environ, {"PUBLIC_CATALOG_PROFILE": profile}):
+                    directory = client.get("/api/indicators/dimensions").json()["items"]
+                    page = client.get("/api/indicators", params={
+                        "summary": True, "includeDimensions": True, "pageSize": 1, "keyword": self.prefix,
+                    }).json()
+                    self.assertEqual(directory, page["dimensions"])
+                    self.assertEqual(1, len(page["items"]))
+            self.assertEqual(422, client.get("/api/indicators", params={"includeDimensions": "invalid"}).status_code)
 
     def test_summary_http_is_opt_in_paged_and_uses_the_same_visibility_as_detail(self):
         with self._client() as client:
