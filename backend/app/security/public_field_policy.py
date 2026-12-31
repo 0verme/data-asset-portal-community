@@ -391,7 +391,7 @@ def _is_credential_parameter(name: str) -> bool:
 
 def _strip_userinfo(uri: str) -> str:
     match = re.match(
-        r"^([A-Za-z][A-Za-z0-9+.-]*(?::[A-Za-z0-9+._-]+)?://)([^/@]*)@(.*)$",
+        r"^([A-Za-z][A-Za-z0-9+.-]*(?::[A-Za-z0-9+._-]+)?://)([^/@?#]*)@(.*)$",
         uri,
         flags=re.IGNORECASE,
     )
@@ -452,7 +452,12 @@ def _sanitize_connection_token(uri: str) -> str:
                 break
             skip_until = end.start()
             continue
-        parts.append(sanitize_connection_uri(part))
+        clean = sanitize_connection_uri(part)
+        # Splitting at the start of a query or pair must preserve its
+        # delimiter. The nested URL supplies the non-empty value.
+        if "?" in part and "#" not in query and (not query or part.endswith("&")):
+            clean += "&" if "?" in clean else "?"
+        parts.append(clean)
         offset = boundary
     if not parts:
         return normalized
@@ -466,7 +471,7 @@ def sanitize_connection_text(value: str) -> str:
 
 
 _QUERY_CREDENTIAL = _CREDENTIAL_PARAMETER.pattern.removeprefix("^").removesuffix("$")
-_URI_AUTHORITY = rf"""((?:jdbc:{_URI_DRIVER}+|{_URI_SCHEMES})://)[^\s/@'"<>]*@"""
+_URI_AUTHORITY = rf"""((?:jdbc:{_URI_DRIVER}+|{_URI_SCHEMES})://)[^\s/@?#'"<>]*@"""
 
 
 def catalog_uri_patterns() -> tuple[str, str, str, str, str]:
@@ -531,7 +536,9 @@ def mysql_catalog_uri_patterns() -> tuple[str, str, str, str]:
     scheme = guard + rf"(?:jdbc:{_URI_DRIVER}++:|{_URI_SCHEMES}://)"
     authority = guard + _URI_AUTHORITY.replace("*@", "*+@")
     base = rf"""{scheme}[^\s?'"<>]*+"""
-    pair = rf"""(?:{_QUERY_CREDENTIAL}(?:=[^\s&#'"<>]*+)?)?"""
+    # Even the shortest credential parameter ("pwd") needs three
+    # characters. Skip the name alternatives for short or empty pairs.
+    pair = rf"""(?:(?=[^\s&#'"<>]{{3}}){_QUERY_CREDENTIAL}(?:=[^\s&#'"<>]*+)?)?"""
     # A nested endpoint without its own query is just a value. Continue
     # removing outer credentials that follow it in the same query.
     nested_query = rf"""(?>[^\s&#'"<>]*?{scheme})[^\s?&#'"<>]*+\?"""
@@ -542,7 +549,8 @@ def mysql_catalog_uri_patterns() -> tuple[str, str, str, str]:
     start = rf"({base}|\G(?<=&))"
     empty_fragment = rf"""({base})(?:(\?[^\s#'"<>]*+)(?:#(?=[\s'"<>]|\z))?)?"""
     followed = rf"{start}(?:((?:\?|(?<=&))(?:{plain})*+)(?:{pair}&)++)?"
-    last = rf"""({base})(?:(?:\?|(\?[^\s#'"<>]+)&){pair}(?=[\s#'"<>]|\z))?"""
+    segment = rf"""(?!{nested_query})[^\s&#'"<>]*+"""
+    last = rf"""({base})(?:(?:\?|(\?{segment}(?:&{segment})*)&){pair}(?=[\s#'"<>]|\z))?"""
     return authority, empty_fragment, followed, last
 
 

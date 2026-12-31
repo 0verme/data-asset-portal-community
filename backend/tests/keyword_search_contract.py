@@ -445,6 +445,10 @@ class KeywordSearchContract:
             "poſtgreſ://demo:private@demo.invalid/db",
             "https://a/p?next=https://b/p?token=https://inner.invalid/private&mode=visible",
             "https://a/p?next=https://b/p&pwd=private&mode=visible",
+            "https://a/p?next=https://b?pwd=demo@private&mode=visible",
+            "https://a?mail=demo@example.org",
+            "https://a?https://b?auth=private",
+            "https://a/p?next=https://b?x=1&https://c/p?auth=private",
             "https://a/p?next=https://b/p?x=1&pwd=private&mode=visible",
             "https://a/p?next=https://b/p?next=https://c/p&auth=private&mode=visible",
             "Notes? 100%_! A & B # C? https://a/p?mode=visible#section&auth=visible",
@@ -453,6 +457,8 @@ class KeywordSearchContract:
             for word in ("password", "host", "db", "dsn", "port", "https://", "http://h "):
                 samples.append(word * (65000 // len(word)) + "=?")
             samples.append("=" + "a" * 64500 + " https://demo.invalid/path?pwd=private&ssl=1")
+            for word in ("https://a/?x=", "https://", "x=ok&", "a&", "&"):
+                samples.append("https://x/p?next=" + word * (19500 // len(word)) + "&pwd=private&mode=visible")
         for raw in samples:
             source = select(literal(raw).label("description")).subquery()
             for profile in ("strict", "internal"):
