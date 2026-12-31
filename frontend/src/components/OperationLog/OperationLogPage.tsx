@@ -124,7 +124,18 @@ export function OperationLogPage({ query, canViewAll = true }: OperationLogPageP
     }
   }, [requestedSize, queryFilter, requestPage]);
 
+  // Invalidate previous results before paint, but dispatch from a passive
+  // effect. A fast GET can finish between layout and StrictMode replay.
+  const activeQuery = React.useRef(queryFilter);
   React.useLayoutEffect(() => {
+    if (activeQuery.current === queryFilter) return;
+    activeQuery.current = queryFilter;
+    requestSeq.current += 1;
+    setLoading(true);
+    setError(null);
+  }, [queryFilter]);
+
+  React.useEffect(() => {
     if (!invalidRange) void load();
     return () => { requestSeq.current += 1; };
   }, [invalidRange, load]);

@@ -174,6 +174,31 @@ test.describe("Remote system administration", () => {
     expect(api.writes).toEqual([]);
   });
 
+  test("instant audit responses dispatch once across mount replay", async ({ page }) => {
+    const api = await installRemote(page, ["operation_log:all:read"]);
+    // Finish before the browser yields back to React. An ordinary route can
+    // hide a second dispatch because the first GET is still in flight.
+    await page.addInitScript(entry => {
+      const fetch = window.fetch.bind(window);
+      window.fetch = async (input, init) => {
+        const url = new URL(input instanceof Request ? input.url : String(input), location.href);
+        if (url.pathname !== "/api/operation-logs" || (init?.method ?? "GET") !== "GET") {
+          return fetch(input, init);
+        }
+        const key = "audit-reads";
+        sessionStorage.setItem(key, String(Number(sessionStorage.getItem(key)) + 1));
+        return Response.json({ items: [entry], total: 1 });
+      };
+    }, audit);
+    await page.goto("/system-management/operation-logs");
+    const row = page.getByRole("row").filter({ hasText: audit.operationObject });
+    await expect(row).toBeVisible();
+    await row.getByRole("button").click();
+    await expect(page.getByRole("dialog")).toContainText(audit.remark);
+    expect(await page.evaluate(() => sessionStorage.getItem("audit-reads"))).toBe("1");
+    expect(api.writes).toEqual([]);
+  });
+
   test("audit summaries respect the server cap and a pending change of page size", async ({ page }) => {
     const api = await installRemote(page, ["operation_log:all:read"]);
     const queries: string[][] = [];
