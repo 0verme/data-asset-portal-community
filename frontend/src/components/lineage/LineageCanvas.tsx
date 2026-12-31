@@ -172,7 +172,9 @@ export const LineageCanvas = React.forwardRef<
         () => ({
             ...appearance,
             direction: verticalLayout ? "TB" : "LR",
-            layerGap: verticalLayout ? 26 : mode === "detail" ? 48 : 72,
+            // Explicitly reset the routing when the mounted viewer returns to a table graph.
+            edgeRouting: mode === "detail" ? "orthogonal" : "curve",
+            layerGap: verticalLayout ? 26 : mode === "detail" ? 80 : 72,
             nodeGap: verticalLayout ? 22 : 42,
             fitOnLoad: true,
             semanticZoom: true,
