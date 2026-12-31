@@ -1,15 +1,20 @@
 """Operation log indexes must support both the equality prefix and the page order."""
 
+import os
 import sqlite3
 import tempfile
 import unittest
-from contextlib import closing
+from contextlib import ExitStack, closing
 from pathlib import Path
+from unittest.mock import patch
 
+from backend.app.db.facade import clear_engine_cache
+from backend.app.db.sqlite_adapter import connect
 from backend.app.db.tables import operation_log
 from backend.app.migrations.dws_revisions import DwsMigrationError, RevisionState
 from backend.app.migrations.dws_runner import apply_revisions, inspect_revision
 from backend.app.migrations.schema import baseline_schema, verify_schema
+from backend.app.services.operation_log_service import OperationLogService
 from backend.tests.dws_fake_database import FakeDwsDatabase
 from backend.tests.test_field_mapping_filter_index_migration import _prepare_database, _run_apply
 
@@ -38,6 +43,26 @@ class OperationLogLookupTests(unittest.TestCase):
                 index = baseline_schema(dialect).tables[TABLE].indexes[name]
                 self.assertEqual(columns, index.columns)
                 self.assertFalse(index.unique)
+
+    def test_sqlite_legacy_column_case_keeps_zero_id_and_empty_page_separate(self):
+        with tempfile.TemporaryDirectory() as root, ExitStack() as cleanup:
+            _, config, profile = _prepare_database(Path(root))
+            with closing(connect(profile)) as db:
+                db.execute("ALTER TABLE dwp.p_operation_log RENAME COLUMN id TO ID")
+                db.execute("INSERT INTO dwp.p_operation_log(ID, module_name, operation_type) VALUES(0, 'legacy', 'edit')")
+                db.commit()
+                verify_schema(db, profile, "sqlite")
+            with patch.dict(os.environ, {"ASSET_DB_PROFILE": "isolated", "ASSET_DB_CONFIG_PATH": str(config)}):
+                clear_engine_cache()
+                cleanup.callback(clear_engine_cache)
+                service = OperationLogService()
+                for summary in (False, True):
+                    params = dict(module="legacy", pageSize=1, summary=summary)
+                    result = service.get_logs(params)
+                    self.assertEqual(1, result["total"])
+                    self.assertEqual([0], [item["id"] for item in result["items"]])
+                    self.assertEqual({"items": [], "total": 1}, service.get_logs(dict(params, page=2)))
+                self.assertEqual(0, service.get_log_detail(0)["id"])
 
     def test_upgrade_checks_all_names_then_installs_only_missing_lookups(self):
         with tempfile.TemporaryDirectory() as root:

@@ -138,7 +138,12 @@ class OperationLogService:
         return self._db_profile or resolve_db_profile_name()
 
     def _fetch_rows(self, statement):
-        return self._db.fetch_rows(statement)
+        # A transactional cursor may preserve the declared case of a legacy
+        # column (e.g. SQLite "ID"). Normalize before checking for an empty page.
+        return [
+            {column.lower(): value for column, value in row.items()}
+            for row in self._db.fetch_rows(statement)
+        ]
 
     @staticmethod
     def _coerce_int(value, default: int = 0) -> int:
@@ -148,11 +153,10 @@ class OperationLogService:
             return default
 
     def _row_to_log(self, row: dict, *, summary: bool = False) -> dict:
-        normalized = {column.lower(): value for column, value in row.items()}
         log = {}
         for column in (SUMMARY_COLUMNS if summary else COLUMN_MAP):
             field = COLUMN_MAP[column]
-            value = normalized.get(column)
+            value = row.get(column)
             if isinstance(value, datetime):
                 value = value.strftime("%Y-%m-%d %H:%M:%S")
             if field == "costTimeMs":

@@ -37,6 +37,20 @@ class OperationLogCoreQueryTests(unittest.TestCase):
         self.assertNotIn("root' OR 1=1", str(statements[0].compile(dialect=sqlite.dialect())))
         self.assertEqual(result["total"], 1)
 
+    def test_driver_labels_are_case_insensitive_for_the_count_and_log(self):
+        service = OperationLogService()
+        service._db.provider = MagicMock(return_value="gaussdb")
+        service._db.fetch_rows = MagicMock(side_effect=[
+            [{"Id": 12, "MODULE_NAME": "test", "TOTAL": 1}],
+            [{"ID": None, "TOTAL": 1}],
+            [{"TOTAL": 1}],
+        ])
+        first = service.get_logs({"summary": True})
+        self.assertEqual(1, first["total"])
+        self.assertEqual([(12, "test")], [(r["id"], r["moduleName"]) for r in first["items"]])
+        for page in (2, 2**65):
+            self.assertEqual({"items": [], "total": 1}, service.get_logs({"page": page}))
+
     def test_keyword_matches_share_only_narrow_keys_on_sqlite_and_postgres(self):
         for provider, dialect in (("sqlite", sqlite.dialect()), ("postgres", postgresql.dialect()),
                                   ("mysql", mysql.dialect()), ("gaussdb", None)):
