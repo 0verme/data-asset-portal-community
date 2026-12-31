@@ -39,6 +39,7 @@ import { Button, ConfirmDialogHost } from "./ui/index.ts";
 import { DEFAULT_SYSTEM_ROUTE } from "./config/defaults.ts";
 import { WORKSPACE_LAYOUT } from "./config/workspaceLayout.ts";
 import { APP_RELEASE_METADATA } from "./config/releaseMetadata.ts";
+import { useAiAvailability } from "./hooks/useAiAvailability.ts";
 import { useAssetModule } from "./hooks/useAssetModule.ts";
 import { useApiAssetModule } from "./hooks/useApiAssetModule.ts";
 import { useAuthSession, type UseAuthSessionResult } from "./hooks/useAuthSession.ts";
@@ -291,10 +292,11 @@ function AppSession({ authSession, branding, showFooterExternalLinks, publicCata
   const catalogDataAccessReady = businessAccessReady && !catalogAccessDisabled;
   const navigationAuthKey = getNavigationAuthKey(auth);
   const portalOwner = JSON.stringify([navigationAuthKey, publicCatalogConfig.profile, VITE_API_MODE]);
-  const [developmentOwner, setDevelopmentOwner] = useState<string | null>(null);
-  const onDevelopmentAvailabilityChange = React.useCallback((visible: boolean) => {
-    setDevelopmentOwner(visible ? portalOwner : null);
-  }, [portalOwner]);
+  // Returning from an asset link must verify availability before the portal
+  // restores an answer from history, even for the same account.
+  const availabilityKey = catalogDataAccessReady ? JSON.stringify([portalOwner, module === "portal"]) : null;
+  const aiAvailability = useAiAvailability(availabilityKey, revalidateSession);
+  const developmentVisible = aiAvailability.status?.indicatorDevelopmentVisible === true;
   const navMenus = getNavigationMenusForAuth(navMenuSnapshot, navigationAuthKey);
   const currentNavMenuStatus = navMenuSnapshot.authKey === navigationAuthKey ? navMenuStatus : "loading";
   const canManageUsers = can("system:user:write");
@@ -752,7 +754,10 @@ function AppSession({ authSession, branding, showFooterExternalLinks, publicCata
     mappingRoute,
     portalResetRequest,
     onPortalViewChange: setPortalView,
-    onDevelopmentAvailabilityChange,
+    aiAvailability,
+    openAiManagement: () => {
+      if (canViewParams) switchNavigationModule("system", { systemRoute: { page: "ai" } });
+    },
     push,
     pushRoute,
     query,
@@ -845,7 +850,7 @@ function AppSession({ authSession, branding, showFooterExternalLinks, publicCata
       <AppShell isHome={isHome}>
         <AppHeader
           portalView={portalView}
-          developmentVisible={catalogDataAccessReady && developmentOwner === portalOwner}
+          developmentVisible={developmentVisible}
           module={module}
           workspace={!hasSidebar ? undefined : isSystem && currentSystemRoute.page === "ai" && canViewParams ? "ai"
             : module === "dwm" && route.page === "detail" ? "detail" : module}
@@ -939,6 +944,17 @@ function AppSession({ authSession, branding, showFooterExternalLinks, publicCata
                     ) : catalogDataAccessReady && visibleNavMenus.length === 0 ? (
                       <span className="navigation-status" role="status">{tCommon("navigation.noMenus")}</span>
                     ) : null}
+                    {developmentVisible && (
+                      <Button className="mobile-module-link" type="button" variant="tertiary" size="sm"
+                        aria-current={module === "portal" && portalView === "development" ? "page" : undefined}
+                        onClick={() => {
+                          setSidebarOpen(false);
+                          if (module !== "portal") switchModule("portal");
+                          window.requestAnimationFrame(() => { window.location.hash = "indicator-development"; });
+                        }}>
+                        <Icon name="layers" size={16} />{tNavigation("workspace.development")}
+                      </Button>
+                    )}
                     {visibleNavMenus.map((item) => (
                       <Button
                         key={item.code}

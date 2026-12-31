@@ -60,7 +60,7 @@ export interface UseAuthSessionResult {
   handleLoginSubmit: (credentials: LoginOptions) => Promise<void>;
   handleLogout: () => Promise<void>;
   passwordChanged: () => void;
-  revalidateSession: (signal: AbortSignal, onChange: () => void) => Promise<void>;
+  revalidateSession: (signal: AbortSignal, onChange: () => void, requireUser?: boolean) => Promise<void>;
 }
 
 export function useAuthSession(): UseAuthSessionResult {
@@ -74,8 +74,8 @@ export function useAuthSession(): UseAuthSessionResult {
   const authError = typeof failure === 'string' ? failure
     : failure.kind === 'expired' ? t('sessionExpired') : loginErrorMessage(failure.error, t);
 
-  const revalidateSession = async (signal: AbortSignal, onChange: () => void) => {
-    if (!isDbAuthMode() || !auth.user) return;
+  const revalidateSession = async (signal: AbortSignal, onChange: () => void, requireUser = false) => {
+    if (!isDbAuthMode() || (!auth.user && !requireUser)) return;
     let current: AuthSession;
     try {
       current = await getCurrentRemoteUser(signal);
@@ -83,7 +83,11 @@ export function useAuthSession(): UseAuthSessionResult {
       if (!isUnauthorizedError(error)) throw error;
       current = { ...GUEST_AUTH };
     }
-    if (signal.aborted || getNavigationAuthKey(current) === getNavigationAuthKey(auth)) return;
+    if (signal.aborted) return;
+    // A signed-in capability can arrive before this tab observes a new login.
+    // Never install it on a guest page if the session is already gone again.
+    if (requireUser && !auth.user && !current.user) throw new Error("Unconfirmed session.");
+    if (getNavigationAuthKey(current) === getNavigationAuthKey(auth)) return;
     // Drop the old history entry before AppSession remounts for the new owner.
     onChange();
     setAuth(previous => previous === auth ? current : previous);

@@ -369,6 +369,64 @@ class DevelopmentExecutionTests(unittest.TestCase):
         self.assertEqual(self.client.post("/api/ai/ask", json=body).status_code, 422)
         self.assertEqual(self.calls, [])
 
+    def test_navigation_does_not_depend_on_recommendations_or_external_enrollment(self):
+        from backend.app.services.indicator_retrieval import IndicatorChannel
+        app = create_fastapi_app(
+            ai_ask_service_instance=self.service,
+            authorization_service_instance=self.auth,
+            identity_resolver=lambda _: self.identity,
+            typed_indicator_search_factory=IndicatorChannel("development"),
+        )
+        client = self.enterContext(TestClient(app))
+        def status():
+            response = client.get("/api/ai/status", headers={"Prefer": "indicator-development-state"})
+            self.assertEqual(response.headers["cache-control"], "private, no-store")
+            self.assertIn("Prefer", response.headers["vary"])
+            return response.json()
+
+        with patch.object(IndicatorChannel, "external", return_value=True), patch.object(
+            IndicatorChannel, "capability",
+        ) as capability:
+            for condition, expected in (
+                ("not_configured", "pending"), ("unsupported", "pending"), ("unauthorized", "pending"),
+                ("unavailable", "unavailable"), ("stale", "unavailable"), ("partial", "unavailable"),
+                ("configured", "ready"),
+            ):
+                capability.return_value = condition
+                data = status()
+                self.assertTrue(data["indicatorDevelopmentEnabled"] and data["indicatorDevelopmentVisible"])
+                self.assertEqual(data["indicatorDevelopmentState"], expected)
+                self.assertEqual(data.get("indicatorDevelopment", False), expected == "ready")
+                self.assertRegex(data["indicatorDevelopmentScope"], r"^signed_in:[0-9a-f]{64}$")
+                if expected == "ready":
+                    continue
+                for query in ("拆解指标公式", "查找销售额指标"):
+                    with patch("backend.app.fastapi.routers.ai_ask.ai_ask_admission.reserve") as reserve:
+                        result = client.post(STREAM, json={"intent": "indicator_development", "query": query})
+                        self.assertEqual(result.status_code, 403 if condition == "unauthorized" else 503)
+                        reserve.assert_not_called()
+            self.assertEqual(self.calls, [])
+            capability.reset_mock()
+            self.identity = None
+            data = status()
+            self.assertEqual(data["indicatorDevelopmentState"], "denied")
+            self.assertFalse(data["indicatorDevelopmentVisible"])
+            self.assertNotIn("indicatorDevelopmentScope", data)
+            self.assertNotIn("indicatorRetrieval", data)
+            capability.assert_not_called()
+            self.identity = Identity(role="admin", user="admin")
+            self.set_development_enabled(False)
+            self.assertEqual(status()["indicatorDevelopmentState"], "disabled")
+            capability.assert_not_called()
+
+    def test_navigation_keeps_authorized_entry_when_model_configuration_is_missing(self):
+        with patch.dict(os.environ, {"APP_SECRET_KEY": "different-test-root"}):
+            data = self.client.get("/api/ai/status", headers={"Prefer": "indicator-development-state"}).json()
+            self.assertFalse(data["enabled"])
+            self.assertTrue(data["indicatorDevelopmentVisible"])
+            self.assertEqual(data["indicatorDevelopmentState"], "pending")
+            self.assertNotIn("indicatorDevelopment", data)
+
     def test_browser_capability_matches_current_database_grant_and_feature_flags(self):
         with closing(sqlite3.connect(self.database)) as conn, conn:
             conn.execute(

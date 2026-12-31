@@ -494,8 +494,14 @@ test("saved group settings govern recommendation rows independently of capabilit
   await page.reload();
   await expect(page.locator(".sp-recommendations")).toBeHidden();
   await expect(page.locator(".sp-ask-btn")).toBeEnabled();
-  await expect(page.locator(".workspace-development")).toHaveCount(0);
+  await expect(page.locator(".workspace-development")).toBeVisible();
+  await expect(page.locator(".sp-mode-toggle, .sp-shortcut[data-module=development]")).toHaveCount(0);
   await expect(page.locator(".sp-stat-num")).toHaveCount(12);
+  await page.locator(".workspace-development").click();
+  await expect(page.locator(".ms-guide")).toBeVisible();
+  await expect(page.locator(".sp-recommendations")).toBeHidden();
+  await page.reload();
+  await expect(page.locator(".ms-guide")).toBeVisible();
 });
 
 test("portal shortcuts use only visible modules and follow the existing module route", async ({ page }) => {

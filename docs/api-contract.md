@@ -460,11 +460,23 @@ In **System Administration → Homepage Recommendations**, select a group to fil
 
 ### 指标研发能力与流式请求
 
+工作空间调用 `GET /api/ai/status` 时发送 `Prefer: indicator-development-state`。响应头包含 `Vary: Prefer`，原客户端可以继续省略该请求头。扩展响应区分以下状态。
+
+| indicatorDevelopmentState | indicatorDevelopmentVisible | 行为 |
+| --- | --- | --- |
+| disabled | false | 总开关、子开关或部署控制已关闭功能 |
+| denied | false | 入口权限未获确认，省略投影和作用域 |
+| pending | true | 尚缺必要配置、用途授权或已核验的发布记录 |
+| unavailable | true | 索引失效或暂时无法核验，可重新检查 |
+| ready | true | 本次预检通过，执行仍须独立准入 |
+
+`indicatorDevelopmentEnabled` 表示当前会话可确认功能已开启。权限无法确认时也返回 false，客户端根据状态展示通用提示。仅可见的入口带有 `indicatorDevelopmentScope`。缺少模型配置时，即使普通问答 `enabled` 为 false，获准的用户仍能看到待配置提示。只有同时满足 `ready`、两个开关、可见性和 `indicatorDevelopment: true` 才能提交。工作空间不使用首页分组判断权限。外部执行预检失败在分配工作进程前返回 403（授权）或 503（尚未就绪），不会转交普通问答。
+
 原生入口的已登录 External 会话可在 `GET /api/ai/status` 收到可选 `indicatorRetrieval`。键 `ask` 和 `development` 分别表示普通问答和研发，未开放的研发用途可省略。值 `configured` 表示本地配置和主体预检通过，尚未探测远端。其他值为 `not_configured`、`unauthorized`、`unsupported`、`unavailable`、`stale` 或 `partial`。不返回审批路径、回执、工作负载名或认证信息。仅研发用途获准时普通问答不能借用该审批。原生 External 不向访客开放指标研发。
 
 指标检索阶段沿用 `indicator-evidence` 的 `data.status`。除上述失败状态外，实际检索区分 `available`、`empty`（健康零候选）、`insufficient_evidence`（未核实唯一登记）与 `partial`，普通登记核验还可报告 `degraded`。健康空结果与证据不足均不能证明不存在。全角色检索均失败时返回 `retrieval_unavailable` 和失败终态。部分故障保留独立角色的未核实状态。配置和处置见[受信指标检索](configuration.md#受信指标检索)。
 
-- `GET /api/ai/status` 沿用 Ask AI 的公开目录门禁，响应禁止缓存。Ask AI 就绪、研发子开关开启、当前主体具有 `indicator:read` 且所选路径通过准入时，附带 `indicatorDevelopment: true` 和 `indicatorDevelopmentScope`（登录态使用 `signed_in:<服务器生成的不可逆会话标记>`，游客使用 `strict` 或 `internal`）。其余可访问状态响应省略这两个字段。投影变化时首页撤回上一范围的研发内容。
+- `GET /api/ai/status` 沿用 Ask AI 的公开目录门禁，响应禁止缓存。Ask AI 就绪、研发子开关开启、当前主体具有 `indicator:read` 且所选路径通过准入时，附带 `indicatorDevelopment: true` 和 `indicatorDevelopmentScope`（登录态使用 `signed_in:<服务器生成的不可逆会话标记>`，游客使用 `strict` 或 `internal`）。未请求扩展状态时，其余响应省略这两个字段。投影变化时首页撤回上一范围的研发内容。
 - `POST /api/ai/ask/stream` 接受 `{"intent":"indicator_development","query":"…"}`。关闭公开目录时游客返回 HTTP 401。已到研发准入但任一开关关闭、Ask AI 不可用或目录授权失败时返回 HTTP 403。省略研发意图时沿用普通问答。
 - 允许访客使用研发的目录路径按当前公开投影读取。Worker 和答案发送端对照准入时的身份与投影复核。运行中失效时流返回失败终态和安全错误。结果、引用与字段规则见[指标研发契约](./ai-indicator-development.md#api-调用与-sse)。
 
