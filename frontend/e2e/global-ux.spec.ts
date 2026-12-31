@@ -692,6 +692,65 @@ test.describe("Remote UX lineage", () => {
     };
   }
 
+  test("job detail separates the weekly report input from wires passing it on the way to the daily report", async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.addInitScript(() => localStorage.setItem("dap-language", "en-US"));
+    const nodes = [
+      [rootId, "table"], ["sales", "indicator"], ["valid-orders", "indicator"], ["delivery", "push_job"],
+      ["campaign", "report"], ["weekly", "report"], ["daily", "report"],
+    ].map(([id, kind]) => ({ id, name: id, kind, attributes: {} }));
+    const edges = [
+      [rootId, "sales"], [rootId, "valid-orders"], [rootId, "delivery"],
+      ["sales", "campaign"], ["sales", "weekly"], ["sales", "daily"], ["valid-orders", "daily"],
+    ].map(([sourceId, targetId]) => ({
+      id: sourceId + "-" + targetId, sourceId, targetId,
+      kind: sourceId !== rootId ? "report" : targetId === "delivery" ? "push" : "indicator",
+    }));
+    await routeLineage(page, () => ({ json: { data: {
+      bootstrap: { ...bootstrap("ready", nodes.length), edgeCount: edges.length },
+      graph: {
+        snapshot: { snapshotId: "test-snapshot", generatedAt: snapshotAt, generator: { name: "fixture", version: "1" } },
+        rootId, view: "detail", nodes, edges, truncated: false,
+      },
+    } } }));
+    await page.goto("/lineage?view=detail");
+    const viewer = page.locator("lineage-viewer");
+    const card = (id: string) => viewer.locator(`[data-node-id="${id}"]`);
+    const ports = (id: string) => card(id).locator('circle[part~="node-port"]');
+    const week = viewer.locator('.edge[data-edge-target="weekly"]');
+    const daily = viewer.locator('.edge[data-edge-target="daily"]');
+    await expect(viewer.locator(".edge")).toHaveCount(edges.length);
+    await expect(week).toHaveAttribute("data-edge-source", "sales");
+    expect(await daily.evaluateAll(paths => paths.map(path => path.getAttribute("data-edge-source")).sort()))
+      .toEqual(["sales", "valid-orders"]);
+    for (const orientation of ["horizontal", "vertical"]) {
+      if (orientation === "vertical") await page.getByRole("button", { name: "Switch to vertical layout" }).click();
+      await expect(ports("sales")).toHaveCount(4); // One input and three independent outputs.
+      await expect(ports("weekly")).toHaveCount(1);
+      await expect(ports("daily")).toHaveCount(2);
+      // Check the actual arrow tips as well as the number of port markers.
+      await expect.poll(() => daily.evaluateAll((paths, horizontal) => {
+        const ends = paths.map(el => {
+          const path = el as SVGPathElement;
+          const point = path.getPointAtLength(path.getTotalLength());
+          return horizontal ? point.y : point.x;
+        });
+        return Math.max(...ends) - Math.min(...ends);
+      }, orientation === "horizontal")).toBeGreaterThanOrEqual(12);
+      await card("weekly").hover();
+      await expect(week).toHaveCSS("opacity", "1");
+      await expect(daily.first()).not.toHaveCSS("opacity", "1");
+      await expect(daily.last()).not.toHaveCSS("opacity", "1");
+      await card("daily").hover();
+      await expect(week).not.toHaveCSS("opacity", "1");
+      await expect(daily.first()).toHaveCSS("opacity", "1");
+      await expect(daily.last()).toHaveCSS("opacity", "1");
+      await page.mouse.move(0, 0);
+      await expect(week).toHaveCSS("opacity", "1");
+      await expect(card(rootId)).toHaveAttribute("data-selected", "");
+    }
+  });
+
   test("recommended jobs flow left to right with readable neighbors and keep the root visible in split view", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.addInitScript(() => localStorage.setItem("dap-language", "en-US"));
