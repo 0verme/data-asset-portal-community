@@ -1,4 +1,6 @@
-import { useCatalogPage, useCatalogVisit } from './useCatalogPage.ts';
+import { useCatalogDetail, useCatalogPage, useCatalogVisit } from './useCatalogPage.ts';
+import { registration, type Registration } from '../api/manualGovernance.ts';
+import { API_MODE } from '../config/apiMode.ts';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   createManualCodeTable,
@@ -106,6 +108,8 @@ export interface UseManualCodeTableModuleResult {
   load: () => Promise<void>;
   afterRegistrationWrite: () => Promise<void>;
   registrationRevision: number;
+  registrationDetail: ReturnType<typeof useCatalogDetail<Registration>>;
+  expandCodeItems: boolean;
   requestCodeItems: () => void;
   styleFilter: string;
   setStyleFilter: React.Dispatch<React.SetStateAction<string>>;
@@ -226,9 +230,23 @@ export function useManualCodeTableModule({
   };
   const tableId = detailItem?.id;
   const childScope = scope && tableId ? JSON.stringify([scope, tableId]) : null;
-  // Both the public list and the governance workspace can contain bound rows.
-  // Once opened, keep this table's history page and filters across collapse.
-  const readEntries = entriesRequested || detailItem?.bindingState !== 'BOUND';
+  // A write receipt can be an old replay, and the updated row can leave the
+  // current filter. Resolve the binding once for the header, fields and history.
+  const governed = governance && API_MODE === 'remote';
+  const registrationDetail = useCatalogDetail(
+    governed && childScope ? JSON.stringify([childScope, registrationRevision]) : null,
+    async signal => {
+      const { data } = await registration(tableId!, signal);
+      if (String(data.tableId) !== tableId) throw new Error();
+      return data;
+    },
+  );
+  // An unavailable physical asset is still bound. Only open history by
+  // default for unbound rows. Keep a visited page across collapse and retry.
+  const expandCodeItems = governed
+    ? registrationDetail.data?.bindingState === 'UNBOUND'
+    : detailItem?.bindingState !== 'BOUND';
+  const readEntries = entriesRequested || expandCodeItems;
   const { isCurrent: isTable, isSelected: hasTable } = useCatalogVisit(childScope);
   const { isCurrent: isForm } = useCatalogVisit(formModal.open ? JSON.stringify([scope, formModal.initial?.id]) : null);
   const { isCurrent: isEntry } = useCatalogVisit(codeItemDetail ? JSON.stringify([childScope, codeItemDetail.id]) : null);
@@ -597,6 +615,8 @@ export function useManualCodeTableModule({
     load,
     afterRegistrationWrite,
     registrationRevision,
+    registrationDetail,
+    expandCodeItems,
     requestCodeItems: () => setEntriesRequested(true),
     styleFilter,
     setStyleFilter,

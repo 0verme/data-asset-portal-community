@@ -1,5 +1,5 @@
 import "./mappingReferences.css";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { type CatalogId, positiveCatalogId, warehouseReferencePath } from "../../utils/catalogId.ts";
 import { getAssetFieldPage, type FieldOption } from "../../api/assets.ts";
@@ -179,8 +179,10 @@ function AuxiliaryFields({ assetId, value, change, setReady }: {
   </>;
 }
 
-function ReferenceForm({ field, revision, enabled, writing, saved, setWriting }: {
+function ReferenceForm({ field, revision, enabled, writing, saved, setWriting, revokedId, references }: {
   field: CatalogId;
+  revokedId: string | null;
+  references: Reference[];
   revision: string;
   enabled: boolean;
   writing: boolean;
@@ -199,6 +201,16 @@ function ReferenceForm({ field, revision, enabled, writing, saved, setWriting }:
   const [note, setNote] = useState("");
   const [error, setError] = useState<Error | null>(null);
   const attempt = useRef({ payload: "", id: "" });
+
+  // A lost PUT response can leave a saved row and a retryable draft. After
+  // that row is revoked, its original receipt cannot register it again.
+  useLayoutEffect(() => {
+    const { id } = attempt.current;
+    if (id && (id === revokedId || references.some(row => row.id === id && row.status === "REVOKED"))) {
+      attempt.current = { payload: "", id: "" };
+      setError(null);
+    }
+  }, [revokedId, references]);
   function choose(registration: Registration | null) {
     if (registration === selected) return;
     setEdition(null);
@@ -381,6 +393,7 @@ export function MappingReferences({
   const [request, setRequest] = useState({ page: 1 });
   const [result, setResult] = useState<{ request: typeof request; data: ForwardPage } | null>(null);
   const [revokeTarget, setRevokeTarget] = useState<Reference | null>(null);
+  const [revokedId, setRevokedId] = useState<string | null>(null);
   const [writing, setWriting] = useState(false);
   const [error, setError] = useState<Error | null>(null);
   // Keep the form and its idempotency key across read retries and paging,
@@ -410,6 +423,7 @@ export function MappingReferences({
     setWriting(true);
     try {
       await revokeReference(field, r.id);
+      setRevokedId(r.id);
       load(request.page);
     } catch (err) {
       setError(err instanceof Error ? err : new Error());
@@ -442,6 +456,8 @@ export function MappingReferences({
           key={result.data.mappingRevision}
           field={field}
           revision={result.data.mappingRevision}
+          revokedId={revokedId}
+          references={result.data.items}
           enabled={!!data}
           writing={writing}
           setWriting={setWriting}

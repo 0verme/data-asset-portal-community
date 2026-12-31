@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { governanceErrorMessage, type GovernanceError } from "./manualGovernanceError.ts";
@@ -15,7 +15,6 @@ import {
   changeRegistration,
   history,
   kinds,
-  registration,
   sources,
   type PhysicalIdentity,
   type Registration,
@@ -274,11 +273,12 @@ export function GovernanceForm({
 }
 
 export function GovernanceDetail({
-  id, revision,
+  id, detail, revision,
   canEdit, canReadMappings, canReadLineage,
   onChanged,
 }: {
   id: string;
+  detail: ReturnType<typeof useCatalogDetail<Registration>>;
   revision: number;
   canEdit: boolean;
   canReadMappings: boolean;
@@ -286,29 +286,17 @@ export function GovernanceDetail({
   onChanged: () => void;
 }) {
   const { t } = useTranslation("manualGovernance");
-  const [retry, reload] = useState(0);
-  const [data, setData] = useState<{ item: Registration; revision: number } | null>(null);
-  const [error, setError] = useState<GovernanceError | null>(null);
+  const { data: item, failure, retry } = detail;
   const [draft, setDraft] = useState<{ action: Action; item: Registration } | null>(null);
   const versions = useEditionPage(id, false, revision);
-  useEffect(() => {
-    const controller = new AbortController();
-    const { signal } = controller;
-    setError(null);
-    // Idempotent writes return the original receipt. Always read the current
-    // registration, keeping field pagination mounted until its asset changes.
-    queueMicrotask(async () => {
-      if (signal.aborted) return;
-      try {
-        const { data: item } = await registration(id, signal);
-        if (String(item.tableId) !== id) throw new Error();
-        if (!signal.aborted) setData({ item, revision });
-      } catch (cause) {
-        if (!signal.aborted) setError({ cause });
-      }
-    });
-    return () => controller.abort();
-  }, [id, revision, retry]);
+  const assetLink = item?.bindingState === "BOUND" && item.identity
+    ? warehouseReferencePath(item.identity.tableName, item.identity.assetId) : null;
+  // Retain just the field page across a failed refresh. Never show the old
+  // asset or start a new field read until its binding is confirmed again.
+  const [lastAsset, setLastAsset] = useState<CatalogId | null>(null);
+  const assetId = item ? (assetLink && item.identity ? item.identity.assetId : null) : lastAsset;
+  useLayoutEffect(() => { setLastAsset(assetId); }, [assetId]);
+  const fields = assetId !== null && <RegisteredFields key={assetId} assetId={assetId} visible={!!item} />;
   const form = draft && canEdit && (
     <GovernanceForm
       action={draft.action}
@@ -320,17 +308,19 @@ export function GovernanceDetail({
       }}
     />
   );
-  if (error) return <>
-    <ErrorState title={t("detail.loadError")} desc={governanceErrorMessage(error, t)} onRetry={() => reload(n => n + 1)} />
+  if (!item) return <>
+    <section>
+      {failure ? (
+        <ErrorState title={t("detail.loadError")} desc={governanceErrorMessage(failure, t)} onRetry={retry} />
+      ) : <LoadingState title={t("detail.loading")} desc={t("detail.loadingHint")} />}
+      {fields}
+    </section>
     {form}
   </>;
-  if (!data) return <LoadingState title={t("detail.loading")} desc={t("detail.loadingHint")} />;
-  const { item } = data;
   const standards = versions.data?.items ?? [];
-  const assetLink = item.identity && warehouseReferencePath(item.identity.tableName, item.identity.assetId);
   const labels = governanceLabels(t);
   const button = (a: Action) => (
-    <Button variant="secondary" disabled={data.revision !== revision} onClick={() => setDraft({ action: a, item })}>
+    <Button variant="secondary" onClick={() => setDraft({ action: a, item })}>
       {t(`action.${a}`)}
     </Button>
   );
@@ -370,12 +360,8 @@ export function GovernanceDetail({
       ) : null}
       {item.identity ? <Identity asset={item.identity} /> : null}
       {item.bindingState === "UNAVAILABLE" ? <p>{t("detail.inactive")}</p> : null}
-      {item.bindingState === "BOUND" && item.identity && assetLink ? (
-        <>
-          <a href={assetLink}>{t("detail.viewAsset")}</a>
-          <RegisteredFields key={item.identity.assetId} assetId={item.identity.assetId} />
-        </>
-      ) : null}
+      {assetLink && <a href={assetLink}>{t("detail.viewAsset")}</a>}
+      {fields}
       {versions.loading || versions.failure || versions.page > 1 || standards.length || (item.bindingState === "BOUND" && canEdit) ? (
         <section>
           <div className="page-head">
@@ -401,11 +387,12 @@ export function GovernanceDetail({
   );
 }
 
-function RegisteredFields({ assetId }: { assetId: CatalogId }) {
+function RegisteredFields({ assetId, visible }: { assetId: CatalogId; visible: boolean }) {
   const { t } = useTranslation("manualGovernance");
   const load = useCallback((query: ReferenceQuery, signal: AbortSignal) =>
     getAssetFieldPage(assetId, "manual", query, signal), [assetId]);
   const fields = useReferencePage(load);
+  if (!visible) return null;
   if (fields.loading) return <p role="status">{t("action.loading", { ns: "common" })}</p>;
   if (fields.error) return <ErrorState title={t("detail.loadError")}
     desc={governanceErrorMessage({ cause: fields.error }, t)} onRetry={fields.retry} />;

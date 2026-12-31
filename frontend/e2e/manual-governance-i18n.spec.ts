@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { observeLocaleSwitch } from "./fixtures/locale-switch";
 
 test.beforeEach(async ({ page }) => {
@@ -94,7 +94,7 @@ test("Remote: registered columns page independently from governance history", as
   const reads: string[] = [];
   const register = "/api/manual-code-tables/registrations";
   const versionQueries: string[] = [];
-  let valueReads = 0;
+  const valueReads: string[] = [];
   await page.route(url => url.pathname.startsWith("/api/manual-code-tables/") || url.pathname.startsWith("/api/assets/"), route => {
     const { pathname, searchParams } = new URL(route.request().url());
     const number = Number(searchParams.get("page") || "1");
@@ -104,8 +104,12 @@ test("Remote: registered columns page independently from governance history", as
       facets: { styleTotal: 1, statusTotal: 1, styles: { enum: 1 }, statuses: { enabled: 1, disabled: 0 } },
     } });
     if (pathname.endsWith("/items/page")) {
-      valueReads++;
-      return route.fulfill({ json: { items: [], total: 0, stats: { total: 0 }, page: 1, pageSize: 20 } });
+      const keyword = searchParams.get("keyword") || "";
+      valueReads.push(keyword + "/" + number);
+      return route.fulfill({ json: {
+        items: [{ id: String(number), code: "LEVEL_" + number, label: "level " + number, status: "enabled" }],
+        total: keyword ? 2 : 3, stats: { total: 3 }, page: number, pageSize: 1,
+      } });
     }
     if (pathname === register + "/8") {
       reads.push("registration");
@@ -137,7 +141,7 @@ test("Remote: registered columns page independently from governance history", as
   await expect(page.getByText("field_2_0", { exact: true })).toHaveCount(0);
   await expect(page.getByText(/note-1/)).toBeVisible();
   expect(versionQueries).toEqual(["1/20"]);
-  expect(valueReads).toBe(0);
+  expect(valueReads).toEqual([]);
   await page.getByRole("navigation", { name: /标准/ }).getByRole("button", { name: "下一页" }).click();
   await expect(page.getByText(/note-2/)).toBeVisible();
   await page.getByRole("button", { name: "更早记录" }).click();
@@ -151,19 +155,28 @@ test("Remote: registered columns page independently from governance history", as
   });
   expect(versionQueries).toEqual(["1/20", "2/1"]);
   await expect(page.getByText(/note-2/)).toBeVisible();
-  expect(valueReads).toBe(0);
+  expect(valueReads).toEqual([]);
   const summary = page.locator(".code-table-page details > summary").last();
+  await summary.press("Enter");
+  await expect(page.getByText("LEVEL_1", { exact: true })).toBeVisible();
+  const search = page.getByLabel("Search code entries", { exact: true });
+  await search.fill("level");
+  await expect.poll(() => valueReads).toEqual(["/1", "level/1"]);
+  await page.getByRole("navigation", { name: "Code entry pagination" }).getByRole("button", { name: "Next" }).click();
+  const second = page.getByText("LEVEL_2", { exact: true });
+  await expect(second).toBeVisible();
   await summary.click();
-  await expect.poll(() => valueReads).toBe(1);
-  await summary.click();
-  await summary.click();
+  await expect(second).toBeHidden();
+  await summary.press("Space");
+  await expect(second).toBeVisible();
+  await expect(search).toHaveValue("level");
   await expect(page.getByText(/note-2/)).toBeVisible();
-  expect(valueReads).toBe(1);
+  expect(valueReads).toEqual(["/1", "level/1", "level/2"]);
   expect(reads.sort()).toEqual(["registration", "history1", "history2",
     "/api/assets/42/catalog/manual/1/20", "/api/assets/42/catalog/manual/2/20"].sort());
 });
 
-test("Remote: registered mapping fields keep a selection across pages and reset on asset change", async ({ page }) => {
+async function mockRegisteredMapping(page: Page) {
   const requests: string[] = [];
   const saves: unknown[] = [];
   let registrationReads = 0;
@@ -221,6 +234,11 @@ test("Remote: registered mapping fields keep a selection across pages and reset 
     if (path.startsWith("/api/assets/")) requests.push(path);
     return route.fallback();
   });
+  return { requests, saves, mapping, registrationReads: () => registrationReads };
+}
+
+test("Remote: registered mapping fields keep a selection across pages and reset on asset change", async ({ page }) => {
+  const { requests, saves, registrationReads } = await mockRegisteredMapping(page);
   await page.goto("/field-mapping?tab=field&tablePk=31");
   await page.getByRole("button", { name: "辅助引用" }).click();
   const dialog = page.getByRole("dialog");
@@ -250,10 +268,75 @@ test("Remote: registered mapping fields keep a selection across pages and reset 
   await search.clear();
   await dialog.getByRole("button", { name: "保存辅助引用" }).click();
   await expect.poll(() => saves.length).toBe(1);
-  await expect.poll(() => registrationReads).toBe(2);
+  await expect.poll(registrationReads).toBe(2);
   expect(saves[0]).toMatchObject({ tableId: 9, assetId: 43, fieldId: null, registrationVersion: 3 });
   expect(requests.sort()).toEqual(["42/1/20/", "42/2/20/", "42/1/20/", "42/1/20/sku", "43/1/20/", "43/1/20/missing", "43/1/20/",
     "/api/manual-code-tables/registrations/8/standards", "/api/manual-code-tables/registrations/9/standards"].sort());
+});
+
+test("Remote: revoking an uncertain write retires only its own retry ID", async ({ page }) => {
+  const { mapping } = await mockRegisteredMapping(page);
+  const base = "/api/field-mappings/fields/17/references";
+  const puts: string[] = [];
+  const revoked: string[] = [];
+  const unrelated = "20000000-1111-2222-3333-444444444444";
+  let rejectDelete = true;
+  await page.route(url => url.pathname.startsWith(base), route => {
+    const request = route.request();
+    const { pathname, searchParams } = new URL(request.url());
+    const fail = () => route.fulfill({ status: 503, json: { error: { message: "retry" } } });
+    if (request.method() === "PUT") {
+      puts.push(pathname.slice(base.length + 1));
+      return puts.length < 4 ? fail() : route.fulfill({ json: {} });
+    }
+    if (request.method() === "DELETE") {
+      const id = pathname.slice(base.length + 1);
+      if (id === puts[0] && rejectDelete) {
+        rejectDelete = false;
+        return fail();
+      }
+      revoked.push(id);
+      return route.fulfill({ json: {} });
+    }
+    const second = searchParams.get("page") === "2";
+    const items = second && puts[0] ? [unrelated, puts[0]].map(id => ({
+      id, fieldPk: 17, mapping, mappingAvailable: true, assetId: 43, assetName: "wide_43",
+      sourceRole: "AUX_LOOKUP", status: revoked.includes(id) ? "REVOKED" : "ACTIVE",
+      processingNote: id === unrelated ? "other" : "retry test",
+    })) : [];
+    return route.fulfill({ json: { mapping, mappingRevision: "rev-1", items, hasMore: !second } });
+  });
+  await page.goto("/field-mapping?tab=field&tablePk=31");
+  await page.getByRole("button", { name: "辅助引用" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("combobox", { name: "已登记资产" }).click();
+  await page.getByRole("option", { name: /wide_43/ }).click();
+  const note = dialog.getByLabel("加工说明");
+  await note.fill("retry test");
+  const save = dialog.getByRole("button", { name: "保存辅助引用" });
+  await save.click();
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  await dialog.getByRole("button", { name: "下一页" }).click();
+  const revoke = async (text: string) => {
+    await dialog.getByRole("article").filter({ hasText: text }).getByRole("button", { name: "撤销引用" }).click();
+    await page.getByRole("button", { name: "确认撤销" }).click();
+  };
+  await revoke("other");
+  await expect.poll(() => revoked).toEqual([unrelated]);
+  await save.click();
+  await expect.poll(() => puts.length).toBe(2);
+  await revoke("retry test");
+  await expect.poll(() => rejectDelete).toBe(false);
+  await save.click();
+  await expect.poll(() => puts.length).toBe(3);
+  expect(puts).toEqual([puts[0], puts[0], puts[0]]);
+  await revoke("retry test");
+  await expect.poll(() => revoked).toEqual([unrelated, puts[0]]);
+  await expect(note).toHaveValue("retry test");
+  await save.click();
+  await expect.poll(() => puts.length).toBe(4);
+  expect(puts[3]).not.toBe(puts[0]);
+  await expect(note).toHaveValue("");
 });
 
 test("Remote: registration edits use the exact header and physical field IDs", async ({ page }) => {
@@ -267,16 +350,33 @@ test("Remote: registration edits use the exact header and physical field IDs", a
   };
   const changed: string[] = [];
   const fields: string[] = [];
+  const unbound = { ...registration, version: 3, identity: null, bindingState: "UNBOUND" };
+  let reads = 0;
+  let entries = 0;
+  let releaseRetry!: () => void;
+  let releaseUnbind!: () => void;
+  const retry = new Promise<void>(done => { releaseRetry = done; });
+  const unbinding = new Promise<void>(done => { releaseUnbind = done; });
   const wire = (data: unknown) => ({
     contentType: "application/json", body: JSON.stringify(data).replaceAll('"WIDE"', high),
   });
-  await page.route(url => url.pathname.startsWith(base) || url.pathname.endsWith("/catalog"), route => {
+  await page.route(url => url.pathname.endsWith("/items/page"), route => {
+    entries++;
+    return route.fulfill(wire({ page: 1, pageSize: 20, total: 0, items: [], stats: { total: 0 } }));
+  });
+  await page.route(url => url.pathname.startsWith(base) || url.pathname.endsWith("/catalog"), async route => {
     const req = route.request();
     const url = new URL(req.url());
     if (req.method() === "PATCH") {
       changed.push(url.pathname);
       return route.fulfill(wire({ data: { ...registration, version: 2 } }));
     }
+    if (req.method() === "POST" && url.pathname === base + "/" + high + "/unbind") {
+      changed.push(url.pathname);
+      return route.fulfill(wire({ data: unbound }));
+    }
+    // The unbound row has left the current list filter.
+    if (url.pathname === base + "/page" && changed.length === 2) return route.fallback();
     if (url.pathname === base + "/page") return route.fulfill(wire({
       items: [{ id: high, tableCode: "REF_TEST", tableName: "精确编号", status: "enabled", style: "custom",
         bindingState: "BOUND", governance: registration }],
@@ -284,14 +384,20 @@ test("Remote: registration edits use the exact header and physical field IDs", a
       stats: { total: 1, enabled: 1, disabled: 0, styleCount: 1, bound: 1, legacy: 0, standards: 0 },
       facets: { styleTotal: 1, statusTotal: 1, styles: { HIERARCHY: 1 }, statuses: { enabled: 1, disabled: 0 } },
     }));
-    if (url.pathname === base + "/" + high) return route.fulfill(wire({
-      data: changed.length ? { ...registration, version: 2, purpose: "更新" } : registration,
-    }));
+    if (url.pathname === base + "/" + high) {
+      reads++;
+      if (reads === 2) return route.fulfill({ status: 503, json: {} });
+      if (reads === 3) await retry;
+      if (reads === 4) await unbinding;
+      const latest = changed.length === 2 ? unbound : { ...registration, version: 2, purpose: "更新" };
+      return route.fulfill(wire({ data: changed.length ? latest : registration }));
+    }
     if (url.pathname.endsWith("/catalog")) {
-      fields.push(url.pathname + "?" + url.searchParams.get("view"));
+      const number = Number(url.searchParams.get("page"));
+      fields.push(url.pathname + "?" + url.searchParams.get("view") + "/" + number);
       return route.fulfill(wire({
-        assetId: "WIDE", name: "dim_exact", schema: "shop", page: 1, pageSize: 20, total: 1,
-        items: [{ assetId: "WIDE", fieldId: "WIDE", name: "exact_field", type: "int",
+        assetId: "WIDE", name: "dim_exact", schema: "shop", page: number, pageSize: 1, total: 2,
+        items: [{ assetId: "WIDE", fieldId: number === 1 ? 1 : "WIDE", name: "exact_field_" + number, type: "int",
           nullable: false, pk: true, part: false }],
       }));
     }
@@ -299,8 +405,17 @@ test("Remote: registration edits use the exact header and physical field IDs", a
   });
   await page.goto("/code-table-maintenance");
   await page.locator(".governance-table tr").filter({ hasText: "dim_exact" }).getByRole("button").first().click();
-  await expect(page.getByText("exact_field", { exact: true })).toBeVisible();
-  expect(fields).toEqual(["/api/assets/" + high + "/catalog?manual"]);
+  const link = page.getByRole("link", { name: "查看数仓资产详情" });
+  const header = page.getByText("dim_exact · 登记 #" + high, { exact: true });
+  const field = page.getByText("exact_field_2", { exact: true });
+  const expected = [1, 2].map(n => "/api/assets/" + high + "/catalog?manual/" + n);
+  await expect(header).toBeVisible();
+  await expect(link).toBeVisible();
+  await expect(page.getByText("exact_field_1", { exact: true })).toBeVisible();
+  await page.getByRole("navigation", { name: "物理字段结构" }).getByRole("button", { name: "下一页" }).click();
+  await expect(field).toBeVisible();
+  await expect(page.locator("tr").filter({ has: field })).toContainText(high);
+  expect(fields).toEqual(expected);
   await page.getByRole("button", { name: "编辑治理信息", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("码表用途").fill("更新");
@@ -308,9 +423,37 @@ test("Remote: registration edits use the exact header and physical field IDs", a
   await dialog.getByRole("button", { name: "确认保存" }).click();
   await expect.poll(() => changed).toEqual([base + "/" + high]);
   await expect(dialog).toBeHidden();
+  const error = page.getByRole("alert").filter({ hasText: "治理信息读取失败" });
+  await error.getByRole("button").click();
+  try {
+    await expect.poll(() => reads).toBe(3);
+    await expect.soft(link).toHaveCount(0, { timeout: 1000 });
+    await expect.soft(header).toHaveCount(0, { timeout: 1000 });
+    expect.soft(entries).toBe(0);
+    expect.soft(fields).toEqual(expected);
+  } finally {
+    releaseRetry();
+  }
   await expect(page.getByText("更新", { exact: true })).toBeVisible();
-  await expect(page.getByText("exact_field", { exact: true })).toBeVisible();
-  expect(fields).toEqual(["/api/assets/" + high + "/catalog?manual"]);
+  await expect.soft(field).toBeVisible({ timeout: 1500 });
+  await expect(link).toBeVisible();
+  await page.getByRole("button", { name: "解除绑定", exact: true }).click();
+  await dialog.getByLabel("操作原因").fill("解除物理关联");
+  await dialog.getByRole("button", { name: "确认保存" }).click();
+  try {
+    await expect.poll(() => reads).toBe(4);
+    await expect.soft(link).toHaveCount(0, { timeout: 1000 });
+    await expect.soft(field).toHaveCount(0);
+    expect.soft(entries).toBe(0);
+  } finally {
+    releaseUnbind();
+  }
+  await expect(page.getByText(/治理关联已解除/)).toBeVisible();
+  await expect(link).toHaveCount(0);
+  await expect(header).toHaveCount(0);
+  await expect.poll(() => entries).toBe(1);
+  await expect(page.locator(".code-table-page details").last()).toHaveAttribute("open", "");
+  expect(fields).toEqual(expected);
 });
 
 test("Remote: retrying an unavailable registration picker preserves draft and query", async ({ page }) => {
