@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { useCatalogDetail, useCatalogPage, useCatalogVisit } from './useCatalogPage.ts';
+import { useCatalogDetail, useCatalogPage, useCatalogViewRefresh, useCatalogVisit } from './useCatalogPage.ts';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   createIndicator,
@@ -143,12 +143,11 @@ export function useIndicatorModule({
   const id = indicatorRoute.id;
   const needsDetail = ['view', 'edit'].includes(indicatorRoute.page) && id;
   const detail = useCatalogDetail(needsDetail ? visit : null, signal => getIndicatorDetail(id || '', signal));
+  const refreshView = useCatalogViewRefresh(
+    indicatorRoute.page === 'view' ? id : null, detail.data?.id, detail.retry,
+  );
   const indicatorDetailLoading = detail.loading;
   const indicatorDetailError = detail.failure ? indicatorErrorMessage({ error: detail.failure.cause, fallback: "error.detail" }, t) : '';
-  const currentView = useRef<{ id: string; retry: () => void } | null>(null);
-  useLayoutEffect(() => {
-    currentView.current = indicatorRoute.page === 'view' && id ? { id, retry: detail.retry } : null;
-  });
   useLayoutEffect(() => { setIndicatorPendingIds([]); }, [scope]);
   useLayoutEffect(() => {
     saveInFlight.current = false;
@@ -197,12 +196,11 @@ export function useIndicatorModule({
     setIndicatorActionError('');
     setIndicatorSaveBusy(true);
     try {
-      if (indicatorRoute.page === 'edit' && indicatorRoute.id) {
-        await updateIndicator(indicatorRoute.id, payload);
-      } else {
-        await createIndicator(payload);
-      }
+      const previous = detail.data?.id;
+      if (indicatorRoute.page === 'edit' && !previous) return;
+      const saved = previous ? await updateIndicator(previous, payload) : await createIndicator(payload);
       if (!isSelected()) return;
+      refreshView(previous, saved.id);
       refreshReadiness(value => value + 1);
       dimensions.retry();
       await reload();
@@ -233,13 +231,12 @@ export function useIndicatorModule({
     try {
       await deleteIndicator(indicatorId);
       if (!isSelected()) return;
+      if (!isCurrent()) refreshView(indicatorId);
       refreshReadiness(value => value + 1);
       dimensions.retry();
       await reload();
       if (!isCurrent()) return;
-      if (indicatorRoute.id === indicatorId) {
-        setIndicatorRoute(listRoute);
-      }
+      setIndicatorRoute(listRoute);
       scrollMainToTop();
     } catch (error: unknown) {
       if (isCurrent() && !isUnauthorizedError(error)) {
@@ -262,7 +259,7 @@ export function useIndicatorModule({
       await updateIndicatorStatus(indicator.id, nextStatus);
       if (!isSelected()) return;
       refreshReadiness(value => value + 1);
-      if (currentView.current?.id === indicator.id) currentView.current.retry();
+      refreshView(indicator.id);
       await reload();
     } catch (error: unknown) {
       if (isCurrent() && !isUnauthorizedError(error)) {

@@ -1048,6 +1048,47 @@ class _CatalogPaginationContract(
                 self.assertEqual(upper, original["code"])
                 self.assertNotEqual("edited", original["name"])
 
+    def test_report_exact_write_refuses_a_stale_lowercase_code_after_rename(self):
+        service = self.report
+        upper = self.report_codes[0]
+        lower = upper.lower()
+        r = report_asset.c
+        with self._report_transaction():
+            insensitive = service._db.fetch_rows(
+                select(r.report_pk).where(r.report_code == lower, r.report_pk == self.report_ids[0])
+            )
+            target = self.report_ids[0 if insensitive else 1]
+            execute_statements_core(self.profile, [
+                update(report_asset).where(r.report_pk == target).values(report_code=lower),
+            ])
+            old = service.get_report_detail(lower)
+            self.assertEqual(lower, old["code"])
+            # Another editor renames this row while the first editor is still open.
+            renamed = upper if insensitive else self.prefix + "MOVED"
+            service._update_report(lower, self._report_body(code=renamed, name="renamed"))
+            remaining = service.get_report_detail(upper)
+            for operation in (
+                lambda: service._delete_report(old["code"], exact_code=True),
+                lambda: service._update_report(old["code"], self._report_body(code=lower), exact_code=True),
+            ):
+                with self.assertRaises(ReportNotFoundError):
+                    operation()
+                self.assertEqual(remaining, service.get_report_detail(upper))
+            self.assertEqual(upper, service.get_report_detail(lower)["code"])
+
+    def test_indicator_edit_preserves_historical_identifier_spelling(self):
+        lower = self.indicator_codes[0].lower()
+        with self._indicator_transaction():
+            execute_statements_core(self.profile, [
+                update(indicator_item).where(indicator_item.c.indicator_pk == self.indicator_ids[0])
+                .values(indicator_id=lower),
+            ])
+            before, after = self.indicator._update_indicator(
+                lower, self._indicator_body(id=lower, name="edited", sources=[]),
+            )
+            self.assertEqual((lower, lower, "edited"), (before["id"], after["id"], after["name"]))
+            self.assertEqual(lower, self.indicator.get_indicator_detail(lower)["id"])
+
     def test_report_only_decodes_selected_rows_and_sort_is_whitelisted(self):
         execute_statements_core(self.profile, [update(report_asset).where(report_asset.c.report_pk == self.report_ids[6])
                                              .values(related_tables_json="invalid synthetic JSON")])
@@ -1105,6 +1146,27 @@ class SQLiteCatalogPaginationTests(_CatalogPaginationContract, unittest.TestCase
                 self.assertEqual(405, client.put(path, json={}).status_code)
                 with patch.dict(os.environ, {"PUBLIC_CATALOG_PROFILE": "disabled"}):
                     self.assertEqual(401, client.get(path).status_code)
+
+    def test_report_writes_support_exact_code_without_changing_legacy_aliases(self):
+        from backend.tests.test_report_option_authority_contract import ReportOptionAuthorityTests
+
+        client, _ = ReportOptionAuthorityTests._authorized_client(self.report)
+        upper = self.report_codes[0]
+        lower = upper.lower()
+        url = "/api/reports/" + lower
+        execute_statements_core(self.profile, [
+            update(report_asset).where(report_asset.c.report_pk == self.report_ids[1]).values(report_code=lower),
+        ])
+        original = self.report.get_report_detail(upper)
+        with self._report_codes(), client:
+            self.assertEqual(lower, client.get(url).json()["data"]["code"])
+            moved = self._report_body(code=self.prefix + "MOVED")
+            self.assertEqual(200, client.put(url, params={"exactCode": True}, json=moved).status_code)
+            self.assertEqual(404, client.delete(url, params={"exactCode": True}).status_code)
+            self.assertEqual(404, client.put(url, params={"exactCode": True}, json=moved).status_code)
+            self.assertEqual(original, self.report.get_report_detail(upper))
+            self.assertEqual(200, client.put(url, json=self._report_body(code=upper)).status_code)
+            self.assertEqual(200, client.delete(url).status_code)
 
     def test_summary_http_is_opt_in_paged_and_uses_the_same_visibility_as_detail(self):
         with self._client() as client:

@@ -164,12 +164,13 @@ def _register_report_routes(app: FastAPI, service: Any) -> None:
     @router.put("/{report_code}", response_model=None)
     def update_report(
         report_code: str,
+        exact_code: bool = Query(default=False, alias="exactCode"),
         payload: ReportRequest | None = Body(default=None),
         _context: RequestContext = Depends(require_permission("report:write")),
         current_service: Any = Depends(get_service),
     ):
         try:
-            data = current_service.update_report(report_code, report_payload(payload))
+            data = current_service.update_report(report_code, report_payload(payload), exact_code=exact_code)
         except ReportNotFoundError as error:
             return error_response(error, 404)
         except ReportValidationError as error:
@@ -188,11 +189,12 @@ def _register_report_routes(app: FastAPI, service: Any) -> None:
     @router.delete("/{report_code}", response_model=None)
     def delete_report(
         report_code: str,
+        exact_code: bool = Query(default=False, alias="exactCode"),
         _context: RequestContext = Depends(require_permission("report:write")),
         current_service: Any = Depends(get_service),
     ):
         try:
-            current_service.delete_report(report_code)
+            current_service.delete_report(report_code, exact_code=exact_code)
         except ReportNotFoundError as error:
             return error_response(error, 404)
         except ReportDataSourceError as error:

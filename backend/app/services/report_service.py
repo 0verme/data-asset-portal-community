@@ -945,12 +945,12 @@ class ReportService(AuditActorMixin):
             keyword, report_type, domain, status, owner_dept, readiness, profile=profile,
         ))
 
-    def _report_by_code(self, report_code, *, lock=False):
+    def _report_by_code(self, report_code, *, lock=False, exact_code=False):
         r = report_asset.c
         original = str(report_code or "")
         canonical = original.strip().upper()
         match = r.report_code == original
-        if original != canonical:
+        if not exact_code and original != canonical:
             # Imported keys may differ only by case. A tombstone also owns
             # its spelling, so a retried delete cannot hit the uppercase row.
             exact = report_asset.alias("original_report")
@@ -958,7 +958,9 @@ class ReportService(AuditActorMixin):
             match = or_(match, and_(r.report_code == canonical, ~occupied))
         statement = self._report_statement().add_columns(r.report_pk).where(match, r.is_deleted == "N").limit(1)
         rows = self._fetch_rows(self._db.for_update(statement) if lock else statement)
-        if not rows:
+        # Keep the indexed lookup, then reject collation-only matches for
+        # editors that already know the stored spelling (including MySQL).
+        if not rows or (exact_code and rows[0]["report_code"] != original):
             raise ReportNotFoundError(report_code)
         return rows[0]
 
@@ -995,8 +997,8 @@ class ReportService(AuditActorMixin):
                 "message": "A stored assetId is invalid. Select the table by assetId or remove the reference.",
             }])
 
-    def _lock_report(self, report_code, *, edits=None):
-        row = self._report_by_code(report_code, lock=True)
+    def _lock_report(self, report_code, *, edits=None, exact_code=False):
+        row = self._report_by_code(report_code, lock=True, exact_code=exact_code)
         item = self._row_to_item(row)
         if isinstance(edits, dict):
             self._check_snapshot_keys(item["relatedTables"], edits)
@@ -1060,21 +1062,21 @@ class ReportService(AuditActorMixin):
         return self.get_report_detail(item["code"])
 
     @actor_aware
-    def update_report(self, report_code, payload):
+    def update_report(self, report_code, payload, *, exact_code=False):
         with resolve_write_conflicts(), operation_log_service.audit(
             module_name="报表资产",
             operation_type=OPERATION_TYPE_UPDATE,
             operation_object=report_code,
             operation_desc="编辑报表资产",
         ) as audit:
-            current, item = self._update_report(report_code, payload)
+            current, item = self._update_report(report_code, payload, exact_code=exact_code)
             audit.operation_object = item["code"]
             audit.before = current
             audit.after = item
             return item
 
-    def _update_report(self, report_code, payload):
-        report_pk, current = self._lock_report(report_code, edits=payload)
+    def _update_report(self, report_code, payload, *, exact_code=False):
+        report_pk, current = self._lock_report(report_code, edits=payload, exact_code=exact_code)
         item = self._normalize_payload(payload, defaults=current)
 
         def check_code():
@@ -1090,17 +1092,17 @@ class ReportService(AuditActorMixin):
         return current, self.get_report_detail(item["code"])
 
     @actor_aware
-    def delete_report(self, report_code):
+    def delete_report(self, report_code, *, exact_code=False):
         with operation_log_service.audit(
             module_name="报表资产",
             operation_type=OPERATION_TYPE_DELETE,
             operation_object=report_code,
             operation_desc="删除报表资产",
         ) as audit:
-            audit.before = self._delete_report(report_code)
+            audit.before = self._delete_report(report_code, exact_code=exact_code)
 
-    def _delete_report(self, report_code):
-        report_pk, current = self._lock_report(report_code)
+    def _delete_report(self, report_code, *, exact_code=False):
+        report_pk, current = self._lock_report(report_code, exact_code=exact_code)
         statement = update(report_asset).where(report_asset.c.report_pk == report_pk).values(
             is_deleted="Y", updated_by=self._default_operator, updated_at=func.current_timestamp(),
         )

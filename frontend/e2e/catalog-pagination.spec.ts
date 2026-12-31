@@ -684,8 +684,10 @@ for (const metric of [true, false]) {
         : call === 4 ? { ...full, [metric ? 'sources' : 'relatedTables']: [null] }
         : call === 5 ? metric ? { ...full, sources: [], sourceCount: 1 }
           : { ...full, relatedIndicators: [{ indicatorId: 'I', sources: [null] }] }
+        : call === 6 ? metric ? { ...full, sources: [{ tableName: 'a' }], sourceCount: 1, sourceUnknownCount: 1 }
+          : { ...full, relatedTableCount: 2 }
         : full;
-      await route.fulfill({ json: { data: { ...data, name: call === 1 ? 'Prior detail' : call === 6 ? 'Fresh detail' : 'Invalid detail' } } });
+      await route.fulfill({ json: { data: { ...data, name: call === 1 ? 'Prior detail' : call === 7 ? 'Fresh detail' : 'Invalid detail' } } });
     });
     try {
       await page.goto(list + '?view=list');
@@ -702,7 +704,7 @@ for (const metric of [true, false]) {
       await expect(page.locator('body')).not.toContainText('Prior detail');
       await expect(drawer).toHaveCount(0);
       release();
-      for (const call of [2, 3, 4, 5]) {
+      for (const call of [2, 3, 4, 5, 6]) {
         const retry = page.getByRole('button', { name: '重新加载' });
         await expect.poll(() => calls).toBe(call);
         await expect(retry).toBeVisible();
@@ -712,7 +714,7 @@ for (const metric of [true, false]) {
         await retry.click();
       }
       await expect(drawer).toContainText('Fresh detail');
-      expect(calls).toBe(6);
+      expect(calls).toBe(7);
       expect(fixture.requests).toHaveLength(1);
     } finally {
       release();
@@ -720,11 +722,83 @@ for (const metric of [true, false]) {
   });
 }
 
+async function editorOptions(page: Page) {
+  await page.route('**/api/indicator-path/tree*', route => route.fulfill({ json: [{ label: 'PRD', value: 'PRD' }] }));
+  await page.route('**/api/assets/domains*', route => route.fulfill({ json: { items: [{ name: 'Synthetic domain' }] } }));
+  await page.route('**/api/reports/options', route => route.fulfill({ json: { options: {
+    reportTypes: ['daily'], periods: ['P7'], statCalibers: ['Weekly'], dataDelays: ['T+0'], departments: ['Fixture department A'],
+  } } }));
+  await page.route(/\/api\/(assets|reports|indicators)\/references\//, route =>
+    route.fulfill({ json: { items: [], page: 1, pageSize: 20, total: 0 } }));
+}
+
 for (const metric of [true, false]) {
   const prefix = metric ? '/indicator-maintenance' : '/report-assets';
   const api = metric ? '/api/indicators/' : '/api/reports/';
   const code = metric ? 'PAG_IND_01' : 'PAG_RPT_01';
   const other = code.replace('01', '02');
+  test(code + ' edits the stored identifier and refreshes a reopened read-only view', async ({ page }) => {
+    test.skip(!remote, 'Remote detail and exact write contract.');
+    await setupRemoteFixture(page);
+    await editorOptions(page);
+    const reserved = metric ? 'dimensions' : 'options';
+    const data = metric
+      ? { ...indicator(1), id: reserved, sources: [], resultTableName: '', resultFieldName: '' }
+      : { ...report(1), code: reserved, relatedTables: [], relatedIndicators: [], statPeriod: 'P7', statCaliber: 'Weekly', dataDelay: 'T+0' };
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    let reads = 0;
+    await page.route(url => url.pathname === api + reserved + '/detail', route => {
+      reads++;
+      return route.fulfill({ json: { data } });
+    });
+    await page.route(url => url.pathname === api + reserved, async route => {
+      if (route.request().method() !== 'PUT') return route.fallback();
+      await gate;
+      data.name = 'New saved name';
+      return route.fulfill({ json: { data } });
+    });
+    try {
+      await page.goto(prefix + '/' + reserved + '/edit');
+      const request = page.waitForRequest(r => r.method() === 'PUT');
+      await page.getByRole('button', { name: '保存修改', exact: true }).click();
+      const write = await request;
+      expect(new URL(write.url()).pathname).toBe(api + reserved);
+      expect(write.postDataJSON()[metric ? 'id' : 'code']).toBe(reserved);
+      if (!metric) expect(new URL(write.url()).searchParams.get('exactCode')).toBe('true');
+      await page.evaluate(url => {
+        history.pushState(null, '', url);
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      }, prefix + '/' + reserved);
+      const drawer = page.getByRole('dialog');
+      await expect(drawer).toContainText(data.name);
+      expect(reads).toBe(2);
+      release();
+      await expect(drawer).toContainText('New saved name');
+      expect(reads).toBe(3);
+    } finally {
+      release();
+    }
+  });
+
+  test(code + ' saves canonical detail identifiers reached from lower-case aliases', async ({ page }) => {
+    test.skip(!remote, 'Remote canonical spelling.');
+    await setupRemoteFixture(page);
+    await editorOptions(page);
+    const data = metric
+      ? { ...indicator(1), sources: [], resultTableName: '', resultFieldName: '' }
+      : { ...report(1), relatedTables: [], relatedIndicators: [], statPeriod: 'P7', statCaliber: 'Weekly', dataDelay: 'T+0' };
+    await page.route(url => url.pathname === api + code.toLowerCase(), route => route.fulfill({ json: { data } }));
+    await page.goto(prefix + '/' + code.toLowerCase() + '/edit');
+    const request = page.waitForRequest(r => r.method() === 'PUT');
+    await page.getByRole('button', { name: '保存修改', exact: true }).click();
+    const write = await request;
+    expect(new URL(write.url()).pathname).toBe(api + code);
+    expect(write.postDataJSON()[metric ? 'id' : 'code']).toBe(code);
+    if (!metric) expect(new URL(write.url()).searchParams.get('exactCode')).toBe('true');
+    await expect(page.locator('table.dt tbody tr').first()).toBeVisible();
+  });
+
   for (const success of [true, false]) {
     test(`${code} late ${success ? 'save' : 'validation failure'} leaves the next editor untouched`, async ({ page }) => {
       test.skip(!remote, 'Remote editor contract.');
@@ -732,17 +806,11 @@ for (const metric of [true, false]) {
       const data = metric
         ? { ...indicator(1), dimension: 'MEM', path: 'PRD', sources: [], resultTableName: '', resultFieldName: '' }
         : { ...report(1), relatedTables: [], relatedIndicators: [], statPeriod: 'P7', statCaliber: 'Weekly', dataDelay: 'T+0' };
-      await page.route('**/api/indicator-path/tree*', route => route.fulfill({ json: [{ label: 'PRD', value: 'PRD' }] }));
-      await page.route('**/api/assets/domains*', route => route.fulfill({ json: { items: [{ name: 'Synthetic domain' }] } }));
-      await page.route('**/api/reports/options', route => route.fulfill({ json: { options: {
-        reportTypes: ['daily'], periods: ['P7'], statCalibers: ['Weekly'], dataDelays: ['T+0'], departments: ['Fixture department A'],
-      } } }));
+      await editorOptions(page);
       let release!: () => void;
       const hold = new Promise<void>(resolve => { release = resolve; });
-      await page.route(/\/api\/(assets|reports|indicators)\/references\//, route =>
-        route.fulfill({ json: { items: [], page: 1, pageSize: 20, total: 0 } }));
       const writes: Record<string, string>[] = [];
-      await page.route('**' + api + code, async route => {
+      await page.route(url => url.pathname === api + code, async route => {
         if (route.request().method() === 'GET') return route.fulfill({ json: { data } });
         expect(route.request().method()).toBe('PUT');
         writes.push(route.request().postDataJSON());
@@ -793,8 +861,9 @@ test('report canonical URL deletion recovers when two consecutive pages disappea
   let removed = false;
   const pages: string[] = [];
   await page.route('**/api/reports/pag_rpt_41', route => route.fulfill({ json: { data: report(41) } }));
-  await page.route('**/api/reports/PAG_RPT_41', route => {
+  await page.route(url => url.pathname === '/api/reports/PAG_RPT_41', route => {
     removed = route.request().method() === 'DELETE';
+    if (removed) expect(new URL(route.request().url()).searchParams.get('exactCode')).toBe('true');
     return route.fallback();
   });
   await page.route('**/api/reports?*', route => {

@@ -356,7 +356,7 @@ export function IndicatorEditor({
       : null;
 
     void onSave({
-      id: form.id.trim().toUpperCase(),
+      id: initial && initial.id === form.id ? initial.id : form.id.trim().toUpperCase(),
       name: form.name.trim(),
       meaning: form.meaning.trim(),
       resultTableName: form.resultTableName.trim(),

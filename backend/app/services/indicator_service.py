@@ -349,7 +349,7 @@ class IndicatorService(AuditActorMixin):
             raise IndicatorValidationError(details)
 
         item = {
-            "id": indicator_id.upper(),
+            "id": indicator_id if defaults and indicator_id == defaults.get("id") else indicator_id.upper(),
             "name": name,
             "meaning": meaning,
             "resultTableName": result_table_name,

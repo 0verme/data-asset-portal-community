@@ -263,12 +263,12 @@ export async function getReportDetail(reportCode: string, signal?: AbortSignal):
     const payload = await requestRemote(`/reports/${encodeURIComponent(reportCode)}${suffix}`, { exactCatalogIds: true, signal });
     const item = normalizeDetail(payload);
     const references = (value: unknown, count = 0, unknown = 0) => Array.isArray(value) &&
-      (value.length > 0 || (count === 0 && unknown === 0)) &&
+      count + unknown <= value.length &&
       value.every(row => row && typeof row === 'object' && !Array.isArray(row));
     if ((item.code !== reportCode && item.code !== reportCode.trim().toUpperCase()) || typeof item.name !== 'string' ||
         !references(item.relatedTables, item.relatedTableCount, item.relatedTableUnknownCount) ||
         !references(item.relatedIndicators, item.relatedIndicatorCount, item.relatedIndicatorUnknownCount) ||
-        item.relatedIndicators.some(ref => ref.sources !== undefined && !references(ref.sources))) {
+        item.relatedIndicators.some(ref => ref.sources !== undefined && !references(ref.sources, ref.sourceCount, ref.sourceUnknownCount))) {
       throw new Error('Invalid report payload');
     }
     return item;
@@ -300,6 +300,7 @@ export async function updateReport(reportCode: string, payload: MockReportItem):
   if (API_MODE === 'remote') {
     const response = await requestRemote(`/reports/${encodeURIComponent(reportCode)}`, {
       method: 'PUT',
+      params: { exactCode: true },
       exactCatalogIds: true,
       body: payload,
     });
@@ -322,7 +323,7 @@ export async function updateReport(reportCode: string, payload: MockReportItem):
 
 export async function deleteReport(reportCode: string): Promise<void> {
   if (API_MODE === 'remote') {
-    await requestRemote(`/reports/${encodeURIComponent(reportCode)}`, { method: 'DELETE' });
+    await requestRemote(`/reports/${encodeURIComponent(reportCode)}`, { method: 'DELETE', params: { exactCode: true } });
     return;
   }
   writeStore(readStore().filter((item) => item.code !== reportCode));

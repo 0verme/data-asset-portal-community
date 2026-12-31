@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { useCatalogDetail, useCatalogPage, useCatalogVisit } from './useCatalogPage.ts';
+import { useCatalogDetail, useCatalogPage, useCatalogViewRefresh, useCatalogVisit } from './useCatalogPage.ts';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { createReport, deleteReport, getReportDetail, getReportSummaryPage, updateReport, type ReportSummary } from '../api/report.ts';
@@ -146,6 +146,9 @@ export function useReportModule({
   const code = reportRoute.code;
   const needsDetail = ['view', 'edit'].includes(reportRoute.page) && code;
   const detail = useCatalogDetail(needsDetail ? visit : null, signal => getReportDetail(code || '', signal));
+  const refreshView = useCatalogViewRefresh(
+    reportRoute.page === 'view' ? code : null, detail.data?.code, detail.retry,
+  );
   const reportDetailLoading = detail.loading;
   const reportDetailError = detail.failure ? reportLoadMessage(detail.failure.cause, 'detail', t, code) : '';
 
@@ -211,12 +214,11 @@ export function useReportModule({
     setReportSaveFieldErrorFocusRequest(null);
     setReportSaveBusy(true);
     try {
-      if (isEditing && reportRoute.code) {
-        await updateReport(reportRoute.code, payload);
-      } else {
-        await createReport(payload);
-      }
+      const previous = detail.data?.code;
+      if (reportRoute.page === 'edit' && !previous) return;
+      const saved = previous ? await updateReport(previous, payload) : await createReport(payload);
       if (!isSelected()) return;
+      refreshView(previous, saved.code);
       refreshReadiness(value => value + 1);
       await loadReportData();
       if (!isCurrent()) return;
@@ -254,6 +256,7 @@ export function useReportModule({
     try {
       await deleteReport(reportCode);
       if (!isSelected()) return;
+      if (!isCurrent()) refreshView(reportCode);
       refreshReadiness(value => value + 1);
       await loadReportData();
       if (!isCurrent()) return;

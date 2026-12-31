@@ -164,7 +164,7 @@ export function useManualCodeTableModule({
   query,
   requireLogin,
 }: UseManualCodeTableModuleProps): UseManualCodeTableModuleResult {
-  const codeItemDetailRequestSequence = useRef(0);
+  const pendingEntry = useRef<{ id: string } | null>(null);
   const scope = active ? JSON.stringify([owner, governance]) : null;
   const [readinessRevision, refreshReadiness] = useState(0);
   const { isCurrent: isActive, isSelected } = useCatalogVisit(scope);
@@ -245,7 +245,7 @@ export function useManualCodeTableModule({
     submitInFlight.current = false;
   }, [scope]);
   useLayoutEffect(() => {
-    codeItemDetailRequestSequence.current += 1;
+    pendingEntry.current = null;
     setCodeItemDetail(null);
     setCodeItemFormModal({ open: false, mode: 'new', initial: null, busy: false });
     setCodeItemForm(EMPTY_CODE_VALUE_FORM);
@@ -264,22 +264,44 @@ export function useManualCodeTableModule({
   };
 
   const closeDetail = (): void => {
-    codeItemDetailRequestSequence.current += 1;
+    pendingEntry.current = null;
     setDetailItem(null);
     setCodeItemDetail(null);
   };
 
   const openCodeItemDetail = async (item: ManualCodeValue): Promise<void> => {
     if (!detailItem) return;
-    const sequence = ++codeItemDetailRequestSequence.current;
+    const request = { id: item.id };
+    pendingEntry.current = request;
     try {
       const result = await getManualCodeValue(detailItem.id, item.id);
-      if (isTable() && sequence === codeItemDetailRequestSequence.current) setCodeItemDetail(result);
+      if (isTable() && pendingEntry.current === request) setCodeItemDetail(result);
     } catch (nextError: unknown) {
-      if (isTable() && sequence === codeItemDetailRequestSequence.current) {
+      if (isTable() && pendingEntry.current === request) {
         toast.localized("error", () => manualCodeTableErrorMessage(nextError, 'entryDetail', t));
       }
+    } finally {
+      if (pendingEntry.current === request) pendingEntry.current = null;
     }
+  };
+
+  // A detail read may have started before a PATCH and still be in flight.
+  // Apply the committed value only to that row, even if it left the filter.
+  const applyEntryWrite = (id: string, saved: ManualCodeValue | null) => {
+    if (!hasTable()) return;
+    if (pendingEntry.current?.id === id) {
+      pendingEntry.current = null;
+      setCodeItemDetail(saved);
+    } else {
+      setCodeItemDetail(current => current?.id === id ? saved : current);
+    }
+  };
+
+  const applyTableWrite = (id: string, saved: MockManualCodeTable | null) => {
+    if (!isSelected()) return;
+    setDetailItem(current => current?.id === id
+      ? saved && { ...current, ...saved, status: getBinaryStatusValue(saved.status) }
+      : current);
   };
 
   const openNew = (): void => {
@@ -308,12 +330,12 @@ export function useManualCodeTableModule({
   };
 
   const closeForm = (): void => {
-    if (!formModal.busy) setFormModal({ open: false, mode: 'new', initial: null, busy: false });
+    if (isForm() && !formModal.busy) setFormModal({ open: false, mode: 'new', initial: null, busy: false });
   };
 
   const openNewCodeItem = (): void => {
     requireLogin(() => {
-      codeItemDetailRequestSequence.current += 1;
+      pendingEntry.current = null;
       setCodeItemFormErrors([]);
       setCodeItemForm(EMPTY_CODE_VALUE_FORM);
       setCodeItemDetail(null);
@@ -323,7 +345,7 @@ export function useManualCodeTableModule({
 
   const openEditCodeItem = (item: ManualCodeValue): void => {
     requireLogin(() => {
-      codeItemDetailRequestSequence.current += 1;
+      pendingEntry.current = null;
       setCodeItemFormErrors([]);
       setCodeItemDetail(null);
       setCodeItemForm({
@@ -367,7 +389,8 @@ export function useManualCodeTableModule({
     setCodeItemFormModal((current) => ({ ...current, busy: true }));
     try {
       if (codeItemFormModal.mode === 'edit' && codeItemFormModal.initial) {
-        await updateManualCodeValue(detailItem.id, codeItemFormModal.initial.id, payload);
+        const updated = await updateManualCodeValue(detailItem.id, codeItemFormModal.initial.id, payload);
+        applyEntryWrite(codeItemFormModal.initial.id, updated);
         if (hasTable()) await loadCodeItems();
       } else {
         await createManualCodeValue(detailItem.id, payload);
@@ -391,7 +414,8 @@ export function useManualCodeTableModule({
     requireLogin(async () => {
       if (!isTable()) return;
       try {
-        await updateManualCodeValueStatus(detailItem.id, item.id, status);
+        const updated = await updateManualCodeValueStatus(detailItem.id, item.id, status);
+        applyEntryWrite(item.id, updated);
         if (!hasTable()) return;
         await loadCodeItems();
         if (!isTable()) return;
@@ -409,7 +433,7 @@ export function useManualCodeTableModule({
       try {
         await deleteManualCodeValue(detailItem.id, item.id);
         if (!hasTable()) return;
-        if (isEntry()) setCodeItemDetail(null);
+        applyEntryWrite(item.id, null);
         await loadCodeItems();
         if (!isTable()) return;
         toast.localized("success", () => t("manualCodeTable.feedback.deleted", { name: item.code }));
@@ -447,7 +471,8 @@ export function useManualCodeTableModule({
     setFormModal((current) => ({ ...current, busy: true }));
     try {
       if (formModal.mode === 'edit' && formModal.initial) {
-        await updateManualCodeTable(formModal.initial.id, payload);
+        const updated = await updateManualCodeTable(formModal.initial.id, payload);
+        applyTableWrite(formModal.initial.id, updated);
         await afterRegistrationWrite();
       } else {
         await createManualCodeTable(payload);
@@ -473,7 +498,8 @@ export function useManualCodeTableModule({
     requireLogin(async () => {
       if (!isActive()) return;
       try {
-        await updateManualCodeTableStatus(item.id, status);
+        const updated = await updateManualCodeTableStatus(item.id, status);
+        applyTableWrite(item.id, updated);
         await afterRegistrationWrite();
         if (!isActive()) return;
         toast.localized("success", () => t(status === "enabled" ? "manualCodeTable.feedback.enabled" : "manualCodeTable.feedback.disabled", { name: item.tableName }));
@@ -488,6 +514,7 @@ export function useManualCodeTableModule({
       if (!isForm()) return;
       try {
         await deleteManualCodeTable(item.id);
+        applyTableWrite(item.id, null);
         await afterRegistrationWrite();
         if (!isActive()) return;
         if (isForm()) setFormModal({ open: false, mode: 'new', initial: null, busy: false });

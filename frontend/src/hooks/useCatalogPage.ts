@@ -38,6 +38,26 @@ export function useCatalogVisit(key: string | null) {
   };
 }
 
+/** Invalidate a read-only view opened while an earlier write was in flight.
+ * Keep unrelated views and all newer edit drafts intact. The route may use a
+ * legacy alias until the pending response supplies its stored spelling.
+ */
+export function useCatalogViewRefresh(route: string | null, resolved: string | undefined, retry: () => void) {
+  const current = useRef<{ route: string; resolved: string | undefined; retry: () => void } | null>(null);
+  useLayoutEffect(() => {
+    current.current = route ? { route, resolved, retry } : null;
+    return () => { current.current = null; };
+  });
+  return (...affected: (string | undefined)[]) => {
+    const view = current.current;
+    if (!view) return;
+    const matches = view.resolved !== undefined
+      ? affected.includes(view.resolved)
+      : affected.includes(view.route) || affected.includes(view.route.trim().toUpperCase());
+    if (matches) view.retry();
+  };
+}
+
 /** An independent detail or dictionary request. Never seed an editor from a list row. */
 export function useCatalogDetail<T>(key: string | null, read: (signal: AbortSignal) => Promise<T>) {
   const [revision, setRevision] = useState(0);

@@ -420,9 +420,9 @@ export async function getIndicatorDetail(indicatorId: string, signal?: AbortSign
     const legacy = item && !Object.hasOwn(item, 'sources') &&
       ['resultTableName', 'result_table_name', 'resultTable', 'result_table', 'sourceAssetId', 'source_asset_id']
         .some(key => Object.hasOwn(item, key)) && !item['sourceCount'] && !item['sourceUnknownCount'];
-    if (!item || item['id'] !== indicatorId || typeof item['name'] !== 'string' ||
+    if (!item || (item['id'] !== indicatorId && item['id'] !== indicatorId.trim().toUpperCase()) || typeof item['name'] !== 'string' ||
         (!legacy && (!Array.isArray(sources) || sources.some(row => !row || typeof row !== 'object' || Array.isArray(row)) ||
-          (!sources.length && (Number(item['sourceCount']) > 0 || Number(item['sourceUnknownCount']) > 0))))) {
+          Number(item['sourceCount'] ?? 0) + Number(item['sourceUnknownCount'] ?? 0) > sources.length))) {
       throw new Error('Invalid indicator payload');
     }
     return normalizeIndicator(item);
