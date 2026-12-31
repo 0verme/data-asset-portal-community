@@ -295,8 +295,8 @@ export function ManualCodeTablePage({ module, query, canEdit, canExport, canRead
     return <ReferenceCandidates canEdit={canEdit} canReadHistory={canReadCandidateHistory} back={() => setCandidateContext(null)} />;
   }
   if (module.detailItem) return <CodeTableDetailPage canReadMappings={canReadMappings} canReadLineage={canReadLineage} module={module} canGovern={canGovern} canEdit={canEdit} />;
-  if (module.loading) return <LoadingState title={t("manualCodeTable.list.loading")} desc={t("manualCodeTable.list.loadingHint")} />;
-  if (module.error) return <ErrorState title={t("manualCodeTable.list.loadFailed")} desc={manualCodeTableErrorMessage(module.error.cause, "loadTables", t)} onRetry={module.load} />;
+  if (!module.formModal.open && module.loading) return <LoadingState title={t("manualCodeTable.list.loading")} desc={t("manualCodeTable.list.loadingHint")} />;
+  if (!module.formModal.open && module.error) return <ErrorState title={t("manualCodeTable.list.loadFailed")} desc={manualCodeTableErrorMessage(module.error.cause, "loadTables", t)} onRetry={module.load} />;
 
   const symbols = canGovern ? [Link, Clock, SealCheck] : [Table, CheckCircle, MinusCircle, SquaresFour];
   const stats: Array<[string, number]> = canGovern ? [

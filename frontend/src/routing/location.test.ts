@@ -545,3 +545,17 @@ test("navigation never serializes a rounded asset or field ID into a usable ware
     assert.equal(built.url, "/data-warehouse");
   }
 });
+
+test("indicator filter round-trips all records, no assigned dimension and the literal all code independently", () => {
+  for (const dimension of [null, "", "all", "mem", "constructor"]) {
+    const { url } = buildNavigationLocation({
+      module: "indicator",
+      routes: { ...emptyRoutes, indicator: { page: "list", id: null, readiness: "incomplete" } },
+      urlState: { indicator: { filter: { dimension, status: "enabled" } } },
+    });
+    assert.equal(new URL(url, "http://localhost").searchParams.get("dimension"), dimension);
+    const parsed = parseLocation(url);
+    assert.deepEqual(parsed.indicatorFilter, { dimension, status: "enabled" });
+    assert.equal(parsed.indicatorRoute.readiness, "incomplete");
+  }
+});

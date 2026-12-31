@@ -173,7 +173,7 @@ export function IndicatorView({
       onToggleStatus={handleToggleIndicatorStatus}
       onClearActionError={() => setIndicatorActionError("")}
       onClearDimension={() =>
-        setIndicatorFilter((prev) => ({ ...prev, dimension: "all" }))
+        setIndicatorFilter((prev) => ({ ...prev, dimension: null }))
       }
       onClearStatus={() =>
         setIndicatorFilter((prev) => ({ ...prev, status: "all" }))

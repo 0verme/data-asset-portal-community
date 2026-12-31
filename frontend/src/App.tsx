@@ -483,6 +483,7 @@ function AppSession({ authSession, branding, showFooterExternalLinks, publicCata
   });
 
   const indicator = useIndicatorModule({
+    owner: portalOwner,
     active: activeCatalogModule === "indicator",
     query,
     indicatorRoute,
@@ -495,6 +496,7 @@ function AppSession({ authSession, branding, showFooterExternalLinks, publicCata
   });
 
   const report = useReportModule({
+    owner: portalOwner,
     active: activeCatalogModule === "report",
     query,
     reportRoute,
@@ -539,6 +541,7 @@ function AppSession({ authSession, branding, showFooterExternalLinks, publicCata
   });
 
   const manualCodeTable = useManualCodeTableModule({
+    owner: portalOwner,
     active: activeCatalogModule === "codeTable",
     governance: Boolean(auth.user) && can("code_table:read") && can("asset:read"),
     query,

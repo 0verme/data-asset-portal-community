@@ -14,7 +14,7 @@
 
 import { useTranslation } from "react-i18next";
 import type { Dispatch, SetStateAction } from "react";
-import type { ReportFilter, ReportRoute } from "../../routing/types.ts";
+import type { ReportFilter } from "../../routing/types.ts";
 import type { UseReportModuleResult } from "../../hooks/useReportModule.ts";
 import { DEFAULT_REPORT_FILTER } from "../../config/defaults.ts";
 import { SidebarActionGroup } from "./common/SidebarActionGroup.tsx";
@@ -22,17 +22,15 @@ import { SidebarFilterGroup } from "./common/SidebarFilterGroup.tsx";
 import { StatusFilterGroup } from "./common/StatusFilterGroup.tsx";
 
 export interface ReportSidebarProps {
-  report: Pick<UseReportModuleResult, "reportCount" | "reportFacets"> & {
+  report: Pick<UseReportModuleResult, "reportCount" | "reportFacets" | "reportCreate"> & {
     reportLoading?: boolean | undefined;
     reportFilter: ReportFilter;
     setReportFilter: Dispatch<SetStateAction<ReportFilter>>;
   };
-  requireLogin: (action: () => void, permission?: string) => boolean;
   canEdit?: boolean | undefined;
-  setReportRoute: (route: ReportRoute) => void;
 }
 
-export function ReportSidebar({ report, requireLogin, canEdit = false, setReportRoute }: ReportSidebarProps) {
+export function ReportSidebar({ report, canEdit = false }: ReportSidebarProps) {
   const { t } = useTranslation("report");
   const { reportCount, reportFilter, setReportFilter, reportFacets, reportLoading } = report;
   const isInitialLoading = Boolean(reportLoading) && reportCount === 0;
@@ -101,7 +99,7 @@ export function ReportSidebar({ report, requireLogin, canEdit = false, setReport
         actions={canEdit ? [{
           key: "create-report",
           label: t("list.add"),
-          onClick: () => requireLogin(() => setReportRoute({ page: "new", code: null })),
+          onClick: report.reportCreate,
         }] : []}
       />
     </>

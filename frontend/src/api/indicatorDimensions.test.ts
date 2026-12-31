@@ -9,7 +9,7 @@ const read = (relativePath: string) => readFileSync(new URL(relativePath, import
 const indicatorApiSource = read("./indicator.ts");
 
 test("remote dimension directory uses the dedicated indicators route", () => {
-  assert.match(indicatorApiSource, /requestRemote\('\/indicators\/dimensions'\)/);
+  assert.match(indicatorApiSource, /requestRemote\('\/indicators\/dimensions', \{ signal \}\)/);
 });
 
 test("mock mode keeps the eight retail demo dimensions", async () => {
@@ -42,7 +42,7 @@ test("the sidebar and page read dimensions from the module, not a static list", 
   assert.match(sidebar, /indicatorDimensions\.map/);
   assert.match(page, /dimensionOptions/);
   assert.match(page, /findIndicatorDimensionOption/);
-  assert.match(hook, /buildIndicatorDimensionOptions\(indicatorDimensionCatalog, indicatorFacets\.dimension\)/);
+  assert.match(hook, /buildIndicatorDimensionOptions\(indicatorDimensionCatalog \?\? \[\], indicatorFacets\.dimension\)/);
   // Deep links accept any real code so a newly written dimension survives a page reload.
   assert.match(location, /readIndicatorDimension/);
   assert.doesNotMatch(location, /INDICATOR_DIMENSION_OPTIONS/);

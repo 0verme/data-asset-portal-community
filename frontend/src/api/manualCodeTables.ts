@@ -199,13 +199,14 @@ export async function getManualCodeTablePage(
   page = 1,
   pageSize = 20,
   governance = false,
+  signal?: AbortSignal,
 ): Promise<ManualCodeTablePage> {
   const normalizedPageSize = Math.max(1, Number(pageSize) || 20);
   const normalizedPage = Math.max(1, Number(page) || 1);
   if (API_MODE === 'remote') {
     const payload = await requestRemote<unknown>(governance ? '/manual-code-tables/registrations/page' : '/manual-code-tables/page', {
       exactCatalogIds: governance,
-      params: { ...filters, page: normalizedPage, pageSize: normalizedPageSize },
+      params: { ...filters, page: normalizedPage, pageSize: normalizedPageSize }, signal,
     });
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new ManualCodeTableClientError("client.page", '码值表分页接口返回格式无效');
     const record = payload as Record<string, unknown>;
@@ -399,12 +400,13 @@ export async function getManualCodeValuePage(
   filters: ManualCodeValueFilterParams = {},
   page = 1,
   pageSize = 20,
+  signal?: AbortSignal,
 ): Promise<ManualCodeValuePage> {
   const normalizedPage = Math.max(1, Number(page) || 1);
   const normalizedPageSize = Math.max(1, Number(pageSize) || 20);
   if (API_MODE === 'remote') {
     const payload = await requestRemote<unknown>(`/manual-code-tables/${encodeURIComponent(tableId)}/items/page`, {
-      params: { ...filters, page: normalizedPage, pageSize: normalizedPageSize },
+      params: { ...filters, page: normalizedPage, pageSize: normalizedPageSize }, signal,
     });
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new ManualCodeTableClientError("client.entryPage", '码值条目分页接口返回格式无效');
     const record = payload as Record<string, unknown>;

@@ -136,7 +136,8 @@ export interface NavigationRoutes {
 }
 
 export interface IndicatorFilter {
-  dimension: string;
+  /** null means all, an empty string means unassigned. "all" is a valid code. */
+  dimension: string | null;
   status: string;
 }
 

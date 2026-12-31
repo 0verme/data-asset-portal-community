@@ -145,8 +145,31 @@ export const getReportPeoplePage = reportValueLoader('people');
 export const getReportCaliberPage = reportValueLoader('statCalibers');
 export const getReportDelayPage = reportValueLoader('dataDelays');
 
-export interface ReportPageResult {
-  items: MockReportItem[];
+export type ReportSummary = Pick<MockReportItem,
+  'code' | 'name' | 'purpose' | 'type' | 'ownerDept' | 'status' | 'relatedTablesStatus' | 'relatedIndicatorsStatus'
+> & {
+  relatedTableCount: number;
+  relatedIndicatorCount: number;
+  relatedTableUnknownCount: number;
+  relatedIndicatorUnknownCount: number;
+};
+
+function reportSummary(item: MockReportItem): ReportSummary {
+  // Older servers can still return full rows. A zero count is authoritative.
+  const { code, name, purpose, type, ownerDept, status, relatedTablesStatus, relatedIndicatorsStatus } = item;
+  const count = (value: number | undefined, fallback = 0) =>
+    Number.isSafeInteger(value) && Number(value) >= 0 ? Number(value) : fallback;
+  return {
+    code, name, purpose, type, ownerDept, status, relatedTablesStatus, relatedIndicatorsStatus,
+    relatedTableCount: count(item.relatedTableCount, item.relatedTables?.length),
+    relatedIndicatorCount: count(item.relatedIndicatorCount, item.relatedIndicators?.length),
+    relatedTableUnknownCount: count(item.relatedTableUnknownCount),
+    relatedIndicatorUnknownCount: count(item.relatedIndicatorUnknownCount),
+  };
+}
+
+export interface ReportPageResult<T = MockReportItem> {
+  items: T[];
   total: number;
   page: number;
   pageSize: number;
@@ -187,10 +210,25 @@ export function normalizeReportPage(payload: unknown): ReportPageResult {
 
 /** Explicit server-page API. The legacy list remains unpaged for full consumers. */
 export async function getReportPage(params: ReportQueryParams = {}): Promise<ReportPageResult> {
+  return readReportPage(params, false);
+}
+
+export async function getReportSummaryPage(
+  params: ReportQueryParams, signal?: AbortSignal,
+): Promise<ReportPageResult<ReportSummary>> {
+  const result = await readReportPage(params, true, signal);
+  return { ...result, items: result.items.map(reportSummary) };
+}
+
+async function readReportPage(
+  params: ReportQueryParams, summary: boolean, signal?: AbortSignal,
+): Promise<ReportPageResult> {
   const page = Math.max(1, Number.isSafeInteger(params.page) ? Number(params.page) : 1);
   const pageSize = Math.max(1, Number.isSafeInteger(params.pageSize) ? Number(params.pageSize) : 20);
   if (API_MODE === 'remote') {
-    const payload = await requestRemote('/reports', { params: { ...params, page, pageSize }, exactCatalogIds: true });
+    const payload = await requestRemote('/reports', {
+      params: { ...params, page, pageSize, summary: summary || undefined }, exactCatalogIds: true, signal,
+    });
     return normalizeReportPage(payload);
   }
   const all = readStore();
@@ -201,7 +239,9 @@ export async function getReportPage(params: ReportQueryParams = {}): Promise<Rep
   const key = columns[String(params.sortKey || '')] || 'code';
   const direction = params.sortDirection === 'desc' ? -1 : 1;
   items.sort((left, right) => String(left[key] || '').localeCompare(String(right[key] || '')) * direction || left.code.localeCompare(right.code));
-  const facets: ReportPageResult['facets'] = { type: {}, status: {}, ownerDept: {} };
+  const facets: ReportPageResult['facets'] = {
+    type: Object.create(null), status: Object.create(null), ownerDept: Object.create(null),
+  };
   for (const item of all) {
     for (const [field, value] of [['type', item.type], ['status', item.status], ['ownerDept', item.ownerDept]] as const) {
       if (value) facets[field][value] = (facets[field][value] || 0) + 1;
@@ -217,10 +257,18 @@ export async function getReportPage(params: ReportQueryParams = {}): Promise<Rep
   };
 }
 
-export async function getReportDetail(reportCode: string): Promise<MockReportItem> {
+export async function getReportDetail(reportCode: string, signal?: AbortSignal): Promise<MockReportItem> {
   if (API_MODE === 'remote') {
-    const payload = await requestRemote(`/reports/${encodeURIComponent(reportCode)}`, { exactCatalogIds: true });
-    return normalizeDetail(payload);
+    const suffix = reportCode === 'options' ? '/detail' : '';
+    const payload = await requestRemote(`/reports/${encodeURIComponent(reportCode)}${suffix}`, { exactCatalogIds: true, signal });
+    const item = normalizeDetail(payload);
+    const references = (value: unknown) => Array.isArray(value) &&
+      value.every(row => row && typeof row === 'object' && !Array.isArray(row));
+    if (typeof item.code !== 'string' || item.code.trim().toUpperCase() !== reportCode.trim().toUpperCase() ||
+        typeof item.name !== 'string' || !references(item.relatedTables) || !references(item.relatedIndicators)) {
+      throw new Error('Invalid report detail');
+    }
+    return item;
   }
   const item = readStore().find((report) => report.code === reportCode);
   if (!item) throw new Error(`Report not found: ${reportCode}`);

@@ -1,4 +1,5 @@
-import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { useCatalogPage, useCatalogVisit } from './useCatalogPage.ts';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   createManualCodeTable,
   deleteManualCodeTable,
@@ -82,6 +83,7 @@ export interface ManualCodeValueFormModalState {
 }
 
 export interface UseManualCodeTableModuleProps {
+  owner: string;
   governance?: boolean;
   active?: boolean | undefined;
   query?: string | undefined;
@@ -154,26 +156,15 @@ export interface UseManualCodeTableModuleResult {
 }
 
 export function useManualCodeTableModule({
+  owner,
   governance = false,
   active,
   query,
   requireLogin,
 }: UseManualCodeTableModuleProps): UseManualCodeTableModuleResult {
-  const [items, setItems] = useState<MockManualCodeTable[]>([]);
-  const [total, setTotal] = useState(0);
-  const [stats, setStats] = useState<ManualCodeTablePage['stats']>({ total: 0, enabled: 0, disabled: 0, styleCount: 0 });
-  const [facets, setFacets] = useState<ManualCodeTablePage['facets']>({
-    styleTotal: 0, styles: {}, statusTotal: 0, statuses: { enabled: 0, disabled: 0 },
-  });
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(20);
-  const [loading, setLoading] = useState(true);
-  const requestSequence = useRef(0);
-  const codeItemRequestSequence = useRef(0);
   const codeItemDetailRequestSequence = useRef(0);
-  const previousFilterKey = useRef<string | null>(null);
-  const previousCodeItemFilterKey = useRef<string | null>(null);
-  const [error, setError] = useState<{ cause: unknown } | null>(null);
+  const scope = active ? JSON.stringify([owner, governance]) : null;
+  const isActive = useCatalogVisit(scope);
   const [styleFilter, setStyleFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [formModal, setFormModal] = useState<ManualCodeTableModalState>({
@@ -183,13 +174,6 @@ export function useManualCodeTableModule({
     busy: false,
   });
   const [detailItem, setDetailItem] = useState<MockManualCodeTable | null>(null);
-  const [codeItems, setCodeItems] = useState<ManualCodeValue[]>([]);
-  const [codeItemTotal, setCodeItemTotal] = useState(0);
-  const [codeItemGroupTotal, setCodeItemGroupTotal] = useState(0);
-  const [codeItemPage, setCodeItemPage] = useState(1);
-  const [codeItemPageSize, setCodeItemPageSize] = useState(20);
-  const [codeItemLoading, setCodeItemLoading] = useState(false);
-  const [codeItemError, setCodeItemError] = useState<{ cause: unknown } | null>(null);
   const [codeItemQuery, setCodeItemQuery] = useState('');
   const [codeItemStatus, setCodeItemStatus] = useState('');
   const [codeItemDetail, setCodeItemDetail] = useState<ManualCodeValue | null>(null);
@@ -214,83 +198,57 @@ export function useManualCodeTableModule({
     setCodeItemFormErrors((current) => current.filter(issue => issue.field !== field));
   }, []);
 
-  const load = useCallback(async (requestedPage = page): Promise<void> => {
-    const sequence = ++requestSequence.current;
-    setLoading(true);
-    setError(null);
-    try {
-      const result = await getManualCodeTablePage({
-        keyword: query || '',
-        style: styleFilter || undefined,
-        status: statusFilter || undefined,
-      }, requestedPage, pageSize, governance);
-      if (sequence !== requestSequence.current) return;
-      setItems(result.items.map((item) => ({ ...item, status: getBinaryStatusValue(item.status) })));
-      setDetailItem(current => current ? (result.items.find(item => item.id === current.id) ?? current) : null);
-      setTotal(result.total);
-      setStats(result.stats);
-      setFacets(result.facets);
-      if (result.page !== page) setPage(result.page);
-      if (result.pageSize !== pageSize) setPageSize(result.pageSize);
-    } catch (nextError: unknown) {
-      if (sequence === requestSequence.current) setError({ cause: nextError });
-    } finally {
-      if (sequence === requestSequence.current) setLoading(false);
-    }
-  }, [page, pageSize, query, statusFilter, styleFilter, governance]);
-
-  const filterKey = JSON.stringify([String(query || '').trim(), styleFilter, statusFilter]);
-  useLayoutEffect(() => {
-    if (!active) return;
-    if (previousFilterKey.current !== filterKey) {
-      previousFilterKey.current = filterKey;
-      if (page !== 1) {
-        setPage(1);
-        return;
-      }
-    }
-    void load();
-    return () => { requestSequence.current += 1; };
-  }, [active, filterKey, load, page]);
-
+  const {
+    data, loading, failure: error, page, pageSize, setPage, setPageSize, reload: load, reloadFirst,
+  } = useCatalogPage(scope, JSON.stringify([query, styleFilter, statusFilter]), (page, size, signal) =>
+    getManualCodeTablePage({
+      keyword: query || '',
+      style: styleFilter || undefined,
+      status: statusFilter || undefined,
+    }, page, size, governance, signal));
+  const items = useMemo(() => data?.items.map(item => ({ ...item, status: getBinaryStatusValue(item.status) })) ?? [], [data]);
   const filteredItems = items;
+  const total = data?.total ?? 0;
+  const stats = data?.stats ?? { total: 0, enabled: 0, disabled: 0, styleCount: 0 };
+  const facets = data?.facets ?? {
+    styleTotal: 0, styles: {}, statusTotal: 0, statuses: { enabled: 0, disabled: 0 },
+  };
+  const tableId = detailItem?.id;
+  const childScope = scope && tableId ? JSON.stringify([scope, tableId]) : null;
+  const isTable = useCatalogVisit(childScope);
+  const isForm = useCatalogVisit(formModal.open ? JSON.stringify([scope, formModal.initial?.id]) : null);
+  const isEntry = useCatalogVisit(codeItemDetail ? JSON.stringify([childScope, codeItemDetail.id]) : null);
+  const isEntryForm = useCatalogVisit(codeItemFormModal.open ? JSON.stringify([childScope, codeItemFormModal.initial?.id]) : null);
+  const {
+    data: entries, loading: codeItemLoading, failure: codeItemError,
+    page: codeItemPage, pageSize: codeItemPageSize, setPage: setCodeItemPage, setPageSize: setCodeItemPageSize,
+    reload: loadCodeItems, reloadFirst: reloadFirstEntryPage,
+  } = useCatalogPage(childScope, JSON.stringify([codeItemQuery, codeItemStatus]), (page, size, signal) =>
+    getManualCodeValuePage(tableId || '', { keyword: codeItemQuery, status: codeItemStatus || undefined }, page, size, signal));
+  const codeItems = entries?.items ?? [];
+  const codeItemTotal = entries?.total ?? 0;
+  const codeItemGroupTotal = entries?.stats.total ?? 0;
 
-  const loadCodeItems = useCallback(async (requestedPage = codeItemPage): Promise<void> => {
-    const sequence = ++codeItemRequestSequence.current;
-    if (!detailItem) {
-      setCodeItems([]);
-      setCodeItemTotal(0);
-      setCodeItemGroupTotal(0);
-      setCodeItemLoading(false);
-      setCodeItemError(null);
-      return;
-    }
-    setCodeItemLoading(true);
-    setCodeItemError(null);
-    try {
-      const result = await getManualCodeValuePage(
-        detailItem.id,
-        { keyword: codeItemQuery, status: codeItemStatus || undefined },
-        requestedPage,
-        codeItemPageSize,
-      );
-      if (sequence !== codeItemRequestSequence.current) return;
-      setCodeItems(result.items);
-      setCodeItemTotal(result.total);
-      setCodeItemGroupTotal(result.stats.total);
-      if (result.page !== codeItemPage) setCodeItemPage(result.page);
-      if (result.pageSize !== codeItemPageSize) setCodeItemPageSize(result.pageSize);
-    } catch (nextError: unknown) {
-      if (sequence === codeItemRequestSequence.current) {
-        setCodeItemError({ cause: nextError });
-      }
-    } finally {
-      if (sequence === codeItemRequestSequence.current) setCodeItemLoading(false);
-    }
-  }, [codeItemPage, codeItemPageSize, codeItemQuery, codeItemStatus, detailItem]);
+  useLayoutEffect(() => {
+    setDetailItem(null);
+    setFormModal({ open: false, mode: 'new', initial: null, busy: false });
+    setForm(EMPTY_FORM);
+    setFormErrors([]);
+    submitInFlight.current = false;
+  }, [scope]);
+  useLayoutEffect(() => {
+    codeItemDetailRequestSequence.current += 1;
+    setCodeItemDetail(null);
+    setCodeItemFormModal({ open: false, mode: 'new', initial: null, busy: false });
+    setCodeItemForm(EMPTY_CODE_VALUE_FORM);
+    setCodeItemFormErrors([]);
+    codeItemSubmitInFlight.current = false;
+  }, [childScope]);
+  useLayoutEffect(() => {
+    setDetailItem(current => current ? items.find(item => item.id === current.id) ?? current : null);
+  }, [items]);
 
   const openDetail = (item: MockManualCodeTable): void => {
-    setCodeItemPage(1);
     setCodeItemQuery('');
     setCodeItemStatus('');
     setCodeItemDetail(null);
@@ -298,13 +256,9 @@ export function useManualCodeTableModule({
   };
 
   const closeDetail = (): void => {
-    codeItemRequestSequence.current += 1;
     codeItemDetailRequestSequence.current += 1;
     setDetailItem(null);
     setCodeItemDetail(null);
-    setCodeItems([]);
-    setCodeItemError(null);
-    setCodeItemLoading(false);
   };
 
   const openCodeItemDetail = async (item: ManualCodeValue): Promise<void> => {
@@ -312,27 +266,13 @@ export function useManualCodeTableModule({
     const sequence = ++codeItemDetailRequestSequence.current;
     try {
       const result = await getManualCodeValue(detailItem.id, item.id);
-      if (sequence === codeItemDetailRequestSequence.current) setCodeItemDetail(result);
+      if (isTable() && sequence === codeItemDetailRequestSequence.current) setCodeItemDetail(result);
     } catch (nextError: unknown) {
-      if (sequence === codeItemDetailRequestSequence.current) {
+      if (isTable() && sequence === codeItemDetailRequestSequence.current) {
         toast.localized("error", () => manualCodeTableErrorMessage(nextError, 'entryDetail', t));
       }
     }
   };
-
-  const codeItemFilterKey = JSON.stringify([codeItemQuery.trim(), codeItemStatus]);
-  useLayoutEffect(() => {
-    if (!active || !detailItem) return;
-    if (previousCodeItemFilterKey.current !== codeItemFilterKey) {
-      previousCodeItemFilterKey.current = codeItemFilterKey;
-      if (codeItemPage !== 1) {
-        setCodeItemPage(1);
-        return;
-      }
-    }
-    void loadCodeItems();
-    return () => { codeItemRequestSequence.current += 1; };
-  }, [active, codeItemFilterKey, codeItemPage, detailItem, loadCodeItems]);
 
   const openNew = (): void => {
     requireLogin(() => {
@@ -365,6 +305,7 @@ export function useManualCodeTableModule({
 
   const openNewCodeItem = (): void => {
     requireLogin(() => {
+      codeItemDetailRequestSequence.current += 1;
       setCodeItemFormErrors([]);
       setCodeItemForm(EMPTY_CODE_VALUE_FORM);
       setCodeItemDetail(null);
@@ -374,6 +315,7 @@ export function useManualCodeTableModule({
 
   const openEditCodeItem = (item: ManualCodeValue): void => {
     requireLogin(() => {
+      codeItemDetailRequestSequence.current += 1;
       setCodeItemFormErrors([]);
       setCodeItemDetail(null);
       setCodeItemForm({
@@ -418,20 +360,21 @@ export function useManualCodeTableModule({
     try {
       if (codeItemFormModal.mode === 'edit' && codeItemFormModal.initial) {
         await updateManualCodeValue(detailItem.id, codeItemFormModal.initial.id, payload);
-        await loadCodeItems();
+        if (isTable()) await loadCodeItems();
       } else {
         await createManualCodeValue(detailItem.id, payload);
-        setCodeItemPage(1);
-        await loadCodeItems(1);
+        if (isTable()) await reloadFirstEntryPage();
       }
+      if (!isEntryForm()) return;
       setCodeItemFormModal({ open: false, mode: 'new', initial: null, busy: false });
       toast.localized("success", () => codeItemFormModal.mode === 'edit' ? t("manualCodeTable.feedback.entryUpdated") : t("manualCodeTable.feedback.entryCreated"));
     } catch (nextError: unknown) {
+      if (!isEntryForm()) return;
       setCodeItemFormErrors(manualApiFormIssues(nextError, ['code', 'label', 'description', 'status']));
       setCodeItemErrorFocusRevision((revision) => revision + 1);
       setCodeItemFormModal((current) => ({ ...current, busy: false }));
     } finally {
-      codeItemSubmitInFlight.current = false;
+      if (isEntryForm()) codeItemSubmitInFlight.current = false;
     }
   };
 
@@ -440,10 +383,11 @@ export function useManualCodeTableModule({
     requireLogin(async () => {
       try {
         await updateManualCodeValueStatus(detailItem.id, item.id, status);
+        if (!isTable()) return;
         await loadCodeItems();
         toast.localized("success", () => t(status === "enabled" ? "manualCodeTable.feedback.enabled" : "manualCodeTable.feedback.disabled", { name: item.code }));
       } catch (nextError: unknown) {
-        toast.localized("error", () => manualCodeTableErrorMessage(nextError, 'entryStatus', t));
+        if (isTable()) toast.localized("error", () => manualCodeTableErrorMessage(nextError, 'entryStatus', t));
       }
     }, 'code_table:write');
   };
@@ -453,11 +397,12 @@ export function useManualCodeTableModule({
     requireLogin(async () => {
       try {
         await deleteManualCodeValue(detailItem.id, item.id);
-        setCodeItemDetail(null);
+        if (!isTable()) return;
+        if (isEntry()) setCodeItemDetail(null);
         await loadCodeItems();
         toast.localized("success", () => t("manualCodeTable.feedback.deleted", { name: item.code }));
       } catch (nextError: unknown) {
-        toast.localized("error", () => manualCodeTableErrorMessage(nextError, 'deleteEntry', t));
+        if (isTable()) toast.localized("error", () => manualCodeTableErrorMessage(nextError, 'deleteEntry', t));
       }
     }, 'code_table:write');
   };
@@ -491,20 +436,21 @@ export function useManualCodeTableModule({
     try {
       if (formModal.mode === 'edit' && formModal.initial) {
         await updateManualCodeTable(formModal.initial.id, payload);
-        await load();
+        if (isActive()) await load();
       } else {
         await createManualCodeTable(payload);
-        setPage(1);
-        await load(1);
+        if (isActive()) await reloadFirst();
       }
+      if (!isForm()) return;
       setFormModal({ open: false, mode: 'new', initial: null, busy: false });
       toast.localized("success", () => formModal.mode === 'edit' ? t("manualCodeTable.feedback.tableUpdated") : t("manualCodeTable.feedback.tableCreated"));
     } catch (nextError: unknown) {
+      if (!isForm()) return;
       setFormErrors(manualApiFormIssues(nextError, ['tableCode', 'tableName', 'style', 'owner', 'status', 'remark']));
       setErrorFocusRevision((revision) => revision + 1);
       setFormModal((current) => ({ ...current, busy: false }));
     } finally {
-      submitInFlight.current = false;
+      if (isForm()) submitInFlight.current = false;
     }
   };
 
@@ -512,10 +458,11 @@ export function useManualCodeTableModule({
     requireLogin(async () => {
       try {
         await updateManualCodeTableStatus(item.id, status);
+        if (!isActive()) return;
         await load();
         toast.localized("success", () => t(status === "enabled" ? "manualCodeTable.feedback.enabled" : "manualCodeTable.feedback.disabled", { name: item.tableName }));
       } catch (nextError: unknown) {
-        toast.localized("error", () => manualCodeTableErrorMessage(nextError, 'tableStatus', t));
+        if (isActive()) toast.localized("error", () => manualCodeTableErrorMessage(nextError, 'tableStatus', t));
       }
     }, 'code_table:write');
   };
@@ -524,11 +471,12 @@ export function useManualCodeTableModule({
     requireLogin(async () => {
       try {
         await deleteManualCodeTable(item.id);
+        if (!isActive()) return;
         await load();
-        setFormModal({ open: false, mode: 'new', initial: null, busy: false });
+        if (isForm()) setFormModal({ open: false, mode: 'new', initial: null, busy: false });
         toast.localized("success", () => t("manualCodeTable.feedback.deleted", { name: item.tableName }));
       } catch (nextError: unknown) {
-        toast.localized("error", () => manualCodeTableErrorMessage(nextError, 'deleteTable', t));
+        if (isForm()) toast.localized("error", () => manualCodeTableErrorMessage(nextError, 'deleteTable', t));
       }
     }, 'code_table:write');
   };
@@ -540,6 +488,7 @@ export function useManualCodeTableModule({
         style: styleFilter,
         status: statusFilter,
       }, governance);
+      if (!isActive()) return;
       if (csv !== null) {
         downloadCsvContent('手工码表清单.csv', csv);
         return;
@@ -554,6 +503,7 @@ export function useManualCodeTableModule({
         style: styleFilter,
         status: statusFilter,
       });
+      if (!isActive()) return;
       const rows = [
         ['表编码', '表名称', '表样式', '负责人', '状态', '说明', '更新时间'],
         ...exportItems.map((item) => [
@@ -568,7 +518,7 @@ export function useManualCodeTableModule({
       ];
       downloadCsvRows('手工码值表清单.csv', rows);
     } catch (exportError: unknown) {
-      toast.localized("error", () => manualCodeTableErrorMessage(exportError, 'export', t));
+      if (isActive()) toast.localized("error", () => manualCodeTableErrorMessage(exportError, 'export', t));
     }
   };
 

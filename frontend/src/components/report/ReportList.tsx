@@ -1,6 +1,6 @@
 import { Trans, useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
-import type { EnrichedReportItem } from "../../hooks/useReportModule.ts";
+import type { ReportSummary } from "../../api/report.ts";
 import { CardGridView, EmptyState, GroupView, RowActions, StatusBadge, ViewModeSwitcher, WideTableScroll } from "../common/index.ts";
 import type { ViewMode } from "../common/ViewModeSwitcher.tsx";
 import { Highlight, Icon } from "../ui.tsx";
@@ -13,7 +13,7 @@ function relationCountLabel(t: TFunction<"report">, active: number, unknown: num
 }
 
 interface ReportCardLayoutProps {
-  reports: readonly EnrichedReportItem[];
+  reports: readonly ReportSummary[];
   query: string;
   onView: (code: string, buttonId?: string) => void;
   onEdit: (code: string) => void;
@@ -55,7 +55,7 @@ function ReportCardLayout({ reports, query, onView, onEdit, canEdit }: ReportCar
 }
 
 interface ReportGroupLayoutProps {
-  reports: readonly EnrichedReportItem[];
+  reports: readonly ReportSummary[];
   query: string;
   onView: (code: string) => void;
 }
@@ -76,7 +76,7 @@ function ReportGroupLayout({ reports, query, onView }: ReportGroupLayoutProps) {
 }
 
 export interface ReportListProps {
-  reports: readonly EnrichedReportItem[];
+  reports: readonly ReportSummary[];
   total?: number | undefined;
   query: string;
   view: ViewMode;

@@ -220,9 +220,7 @@ function renderModuleSidebar(module: WorkspaceModuleId, context: AppModuleContex
     root,
     setApiAssetFilter,
     setIndicatorFilter,
-    setIndicatorRoute,
     setReportFilter,
-    setReportRoute,
     setRootRoute,
     setSystemActionIntent,
     setSystemRoute,
@@ -276,7 +274,6 @@ function renderModuleSidebar(module: WorkspaceModuleId, context: AppModuleContex
         indicator={indicator}
         indicatorFilter={indicatorFilter}
         setIndicatorFilter={setIndicatorFilter}
-        setIndicatorRoute={setIndicatorRoute}
         canEdit={canPermission("indicator:write")}
       />
     );
@@ -285,9 +282,7 @@ function renderModuleSidebar(module: WorkspaceModuleId, context: AppModuleContex
     return (
       <ReportSidebar
         report={{ ...report, reportFilter, setReportFilter }}
-        requireLogin={requireLogin}
         canEdit={canPermission("report:write")}
-        setReportRoute={setReportRoute}
       />
     );
   }

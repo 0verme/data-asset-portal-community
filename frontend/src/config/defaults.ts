@@ -118,12 +118,13 @@ export interface UpFilter {
 export const DEFAULT_UP_FILTER: UpFilter = { status: null, dbType: null };
 
 export interface IndicatorFilter {
-  dimension: string;
+  /** null means all, an empty string means unassigned. "all" is a valid code. */
+  dimension: string | null;
   status: string;
 }
 
 export const DEFAULT_INDICATOR_FILTER: IndicatorFilter = {
-  dimension: "all",
+  dimension: null,
   status: "all",
 };
 

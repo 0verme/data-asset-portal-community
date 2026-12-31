@@ -1,9 +1,8 @@
 import { useTranslation } from "react-i18next";
 import type { Dispatch, SetStateAction } from "react";
 
-import { DEFAULT_INDICATOR_ROUTE } from "../../config/defaults.ts";
 import type { UseIndicatorModuleResult } from "../../hooks/useIndicatorModule.ts";
-import type { IndicatorFilter, IndicatorRoute } from "../../routing/types.ts";
+import type { IndicatorFilter } from "../../routing/types.ts";
 import { SidebarActionGroup } from "./common/SidebarActionGroup.tsx";
 import { SidebarFilterGroup } from "./common/SidebarFilterGroup.tsx";
 import { StatusFilterGroup } from "./common/StatusFilterGroup.tsx";
@@ -12,7 +11,6 @@ export interface IndicatorSidebarProps {
   indicator: UseIndicatorModuleResult;
   indicatorFilter: IndicatorFilter;
   setIndicatorFilter: Dispatch<SetStateAction<IndicatorFilter>>;
-  setIndicatorRoute: (route: IndicatorRoute) => void;
   canEdit?: boolean | undefined;
 }
 
@@ -20,7 +18,6 @@ export function IndicatorSidebar({
   indicator,
   indicatorFilter,
   setIndicatorFilter,
-  setIndicatorRoute,
   canEdit = false,
 }: IndicatorSidebarProps) {
   const { t } = useTranslation("indicator");
@@ -36,10 +33,10 @@ export function IndicatorSidebar({
           key: "all",
           label: t("sidebar.all"),
           count: indicatorCount,
-          active: indicatorFilter.dimension === "all",
+          active: indicatorFilter.dimension === null,
           onClick: () => {
-            setIndicatorFilter((prev) => ({ ...prev, dimension: "all" }));
-            setIndicatorRoute(DEFAULT_INDICATOR_ROUTE);
+            setIndicatorFilter((prev) => ({ ...prev, dimension: null }));
+            indicator.indicatorCloseDetail();
           },
         }}
         items={indicatorDimensions.map((item) => ({
@@ -50,7 +47,7 @@ export function IndicatorSidebar({
               ...prev,
               dimension: item.value,
             }));
-            setIndicatorRoute(DEFAULT_INDICATOR_ROUTE);
+            indicator.indicatorCloseDetail();
           },
           content: (
             <>
@@ -73,7 +70,7 @@ export function IndicatorSidebar({
         loading={isInitialLoading}
         onChange={(status) => {
           setIndicatorFilter((prev) => ({ ...prev, status: status || "all" }));
-          setIndicatorRoute(DEFAULT_INDICATOR_ROUTE);
+          indicator.indicatorCloseDetail();
         }}
       />
 

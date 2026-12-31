@@ -6,11 +6,15 @@ import {
   deleteIndicator,
   getIndicatorList,
   getIndicatorPage,
+  getIndicatorSummaryPage,
   normalizeIndicatorPage,
 } from './indicator.ts';
 import {
   getReportList,
   getReportPage,
+  getReportSummaryPage,
+  createReport,
+  deleteReport,
   normalizeReportPage,
 } from './report.ts';
 
@@ -56,7 +60,7 @@ test('indicator mock page explicitly filters the unassigned dimension bucket', a
     semanticState: 'candidate',
     dimension: '',
     caliber: '',
-    path: '',
+    path: 'PRD > Legacy root',
     registrar: 'Pagination test',
     registeredAt: '2026-01-01',
     status: 'enabled',
@@ -118,4 +122,61 @@ test('remote page contract parsers reject malformed collection metadata instead 
   assert.throws(() => normalizeIndicatorPage({ ...validIndicator, pageSize: 0 }), /格式无效/);
   assert.throws(() => normalizeReportPage({ ...validReport, facets: { ...validReport.facets, type: { bad: -1 } } }), /格式无效/);
   assert.throws(() => normalizeReportPage({ ...validReport, items: null }), /格式无效/);
+});
+
+test('summary pages retain comparison and global facets while full pages retain references', async () => {
+  const [indicator] = await getIndicatorList();
+  const [report] = await getReportList();
+  assert.ok(indicator && report);
+  const id = 'PAG_SUMMARY_FIXTURE';
+  const code = 'PAG_SUMMARY_REPORT';
+  const hidden = 'fixture_filter_before_projection';
+  await createIndicator({ ...indicator, id, dimension: 'ALL', path: 'PRD', caliberFormula: 'SUM(price)',
+    aggregation: 'SUM', caliberSql: hidden });
+  try {
+    const page = await getIndicatorSummaryPage({ dimension: 'all', keyword: hidden, pageSize: 1 });
+    assert.equal(page.total, 1);
+    assert.equal(page.facets.dimension['all'], 1);
+    assert.equal(page.stats.indicatorCount, (await getIndicatorList()).length);
+    const [brief] = page.items;
+    assert.ok(brief);
+    assert.equal(brief.id, id);
+    assert.equal(brief.dimension, 'all');
+    assert.equal(brief.caliberFormula, 'SUM(price)');
+    assert.equal(brief.aggregation, 'SUM');
+    assert.equal('caliberSql' in brief || 'sources' in brief, false);
+    assert.equal((await getIndicatorPage({ keyword: hidden })).items[0]?.caliberSql, hidden);
+    assert.equal((await getIndicatorSummaryPage({ dimension: 'all' })).total, 1);
+  } finally {
+    await deleteIndicator(id);
+  }
+  await createReport({ ...report, code, type: '__proto__', ownerDept: 'constructor', alias: hidden,
+    relatedTableCount: 0, relatedTableUnknownCount: 1, relatedTables: [{ tableName: hidden, availability: 'unknown' }],
+    relatedIndicators: [{ indicatorId: 'LEGACY' }], relatedIndicatorCount: undefined });
+  try {
+    const page = await getReportSummaryPage({ keyword: hidden, type: '__proto__', ownerDept: 'constructor' });
+    assert.equal(page.total, 1);
+    assert.equal(page.facets.type['__proto__'], 1);
+    assert.equal(page.facets.ownerDept['constructor'], 1);
+    const [brief] = page.items;
+    assert.ok(brief);
+    assert.equal(brief.code, code);
+    assert.equal(brief.relatedTableCount, 0);
+    assert.equal(brief.relatedTableUnknownCount, 1);
+    assert.equal(brief.relatedIndicatorCount, 1);
+    assert.equal('relatedTables' in brief || 'relatedIndicators' in brief || 'alias' in brief, false);
+    assert.equal((await getReportPage({ keyword: hidden })).items[0]?.relatedTables[0]?.tableName, hidden);
+  } finally {
+    await deleteReport(code);
+  }
+});
+
+test('only a missing dimension falls back to the historical path', () => {
+  const items = [{}, { dimension: '' }, { dimension: null }, { dimension: '!' },
+    { dimension_code: 'MEM' }, { dimensionCode: 'CUS' }, { dimension: 'all' }];
+  const parsed = normalizeIndicatorPage({
+    items: items.map((item, index) => ({ id: String(index), path: 'PRD', ...item })),
+    total: items.length, page: 1, pageSize: 10, stats: { indicatorCount: items.length }, facets: { dimension: {}, status: {} },
+  });
+  assert.deepEqual(parsed.items.map(item => item.dimension), ['prd', '', '', '', 'mem', 'cus', 'all']);
 });

@@ -104,9 +104,9 @@ function readEnum<T extends string>(
  * dimensions the frontend has no static list for (CUS/EMP/DUE/...). An explicit
  * empty value addresses the "未标注维度" bucket.
  */
-function readIndicatorDimension(value: string | null): string {
+function readIndicatorDimension(value: string | null): string | null {
   if (value === null) return DEFAULT_INDICATOR_FILTER.dimension;
-  if (value === "" || value === DEFAULT_INDICATOR_FILTER.dimension) return value;
+  if (value === "") return value;
   return normalizeIndicatorDimensionCode(value) || DEFAULT_INDICATOR_FILTER.dimension;
 }
 
@@ -615,7 +615,7 @@ export function buildNavigationLocation({
 
   if (module === "indicator") {
     if (normalizedQuery) params.set("q", normalizedQuery);
-    if (indicatorFilter.dimension !== "all") params.set("dimension", indicatorFilter.dimension);
+    if (indicatorFilter.dimension !== null) params.set("dimension", indicatorFilter.dimension);
     if (indicatorFilter.status !== "all") params.set("status", indicatorFilter.status);
     if (indicatorView !== DEFAULT_INDICATOR_VIEW) {
       params.set("view", indicatorView);

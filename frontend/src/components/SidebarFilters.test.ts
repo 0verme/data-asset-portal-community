@@ -42,7 +42,7 @@ test("shared sidebar groups prepend an all option and expose accessible button s
 	);
 	assert.match(
 		common,
-		/const renderedItems = allOption \? \[allOption, \.\.\.items\] : items;/,
+		/\{allOption && <SidebarFilterItem item=\{allOption\}[^>]+\/>\}\s*\{items\.map\([\s\S]*?key=\{item\.key\}/,
 	);
 	assert.match(common, /<button\s+type="button"/);
 	assert.match(common, /disabled=\{item\.disabled\}/);

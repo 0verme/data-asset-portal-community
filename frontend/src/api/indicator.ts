@@ -26,6 +26,7 @@ import {
 } from '../data/indicators.ts';
 import {
   type IndicatorDimensionCatalogEntry,
+  normalizeIndicatorDimensionCode,
   resolveIndicatorDimension,
 } from '../data/indicatorDimensions.ts';
 import { INDICATOR_PATH_OPTIONS } from '../data/indicatorPathOptions.ts';
@@ -97,8 +98,8 @@ function normalizeIndicator(item: unknown): MockIndicatorItem {
   }
   const record = item as Record<string, unknown>;
   const path = firstPresent(record, ['path', 'path_desc', 'indicator_path', 'metric_path', 'path_name'], '');
-  const rawDimension = firstPresent(record, ['dimension', 'dimension_code', 'dimensionCode'], '');
-  const dimension = resolveIndicatorDimension(path, rawDimension);
+  const dimensionKey = ['dimension', 'dimension_code', 'dimensionCode'].find(key => Object.hasOwn(record, key));
+  const dimension = dimensionKey ? normalizeIndicatorDimensionCode(record[dimensionKey]) : resolveIndicatorDimension(path, '');
   const resultTableName = firstPresent(
     record,
     ['resultTableName', 'result_table_name', 'resultTable', 'result_table'],
@@ -190,7 +191,7 @@ function filterIndicators(items: readonly MockIndicatorItem[], params: Indicator
     if (params.readiness === 'incomplete' && (item.status !== 'enabled' || ready(item))) return false;
     if (params.dimensionUnassigned === true) {
       if (item.dimension !== '') return false;
-    } else if (params.dimension && params.dimension !== 'all' && item.dimension !== params.dimension) {
+    } else if (params.dimension && item.dimension !== params.dimension) {
       return false;
     }
     if (params.status && params.status !== 'all' && item.status !== params.status) return false;
@@ -296,9 +297,9 @@ function normalizeDimensionCatalog(payload: unknown): IndicatorDimensionCatalogE
  * Read the configured indicator dimension directory. The remote directory is
  * data-driven; the mock-only fallback keeps the Community demo dimensions.
  */
-export async function getIndicatorDimensions(): Promise<IndicatorDimensionCatalogEntry[]> {
+export async function getIndicatorDimensions(signal?: AbortSignal): Promise<IndicatorDimensionCatalogEntry[]> {
   if (API_MODE === 'remote') {
-    const payload = await requestRemote('/indicators/dimensions');
+    const payload = await requestRemote('/indicators/dimensions', { signal });
     return normalizeDimensionCatalog(payload);
   }
   const items = readStore().map(normalizeIndicator);
@@ -309,8 +310,21 @@ export async function getIndicatorDimensions(): Promise<IndicatorDimensionCatalo
   }));
 }
 
-export interface IndicatorPageResult {
-  items: MockIndicatorItem[];
+export type IndicatorSummary = Pick<MockIndicatorItem,
+  'id' | 'name' | 'meaning' | 'dimension' | 'caliber' | 'caliberFormula' | 'aggregation' |
+  'path' | 'status' | 'registrar' | 'registeredAt'
+>;
+
+function indicatorSummary(item: MockIndicatorItem): IndicatorSummary {
+  const { id, name, meaning, dimension, caliber, caliberFormula, aggregation, path, status, registrar, registeredAt } = item;
+  return {
+    id, name, meaning, dimension, caliber, caliberFormula: caliberFormula ?? '', aggregation: aggregation ?? null,
+    path, status, registrar, registeredAt,
+  };
+}
+
+export interface IndicatorPageResult<T = MockIndicatorItem> {
+  items: T[];
   total: number;
   page: number;
   pageSize: number;
@@ -349,10 +363,25 @@ export function normalizeIndicatorPage(payload: unknown): IndicatorPageResult {
 
 /** Explicit list pages; getIndicatorList intentionally remains a full options API. */
 export async function getIndicatorPage(params: IndicatorQueryParams = {}): Promise<IndicatorPageResult> {
+  return readIndicatorPage(params, false);
+}
+
+export async function getIndicatorSummaryPage(
+  params: IndicatorQueryParams, signal?: AbortSignal,
+): Promise<IndicatorPageResult<IndicatorSummary>> {
+  const result = await readIndicatorPage(params, true, signal);
+  return { ...result, items: result.items.map(indicatorSummary) };
+}
+
+async function readIndicatorPage(
+  params: IndicatorQueryParams, summary: boolean, signal?: AbortSignal,
+): Promise<IndicatorPageResult> {
   const page = Math.max(1, Number.isSafeInteger(params.page) ? Number(params.page) : 1);
   const pageSize = Math.max(1, Number.isSafeInteger(params.pageSize) ? Number(params.pageSize) : 20);
   if (API_MODE === 'remote') {
-    const payload = await requestRemote('/indicators', { params: { ...params, page, pageSize }, exactCatalogIds: true });
+    const payload = await requestRemote('/indicators', {
+      params: { ...params, page, pageSize, summary: summary || undefined }, exactCatalogIds: true, signal,
+    });
     return normalizeIndicatorPage(payload);
   }
   const all = readStore().map(normalizeIndicator);
@@ -363,7 +392,7 @@ export async function getIndicatorPage(params: IndicatorQueryParams = {}): Promi
   const key = columns[String(params.sortKey || '')] || 'id';
   const direction = params.sortDirection === 'desc' ? -1 : 1;
   matches.sort((left, right) => String(left[key] || '').localeCompare(String(right[key] || '')) * direction || left.id.localeCompare(right.id));
-  const facets: IndicatorPageResult['facets'] = { dimension: {}, status: {} };
+  const facets: IndicatorPageResult['facets'] = { dimension: Object.create(null), status: Object.create(null) };
   for (const item of all) {
     facets.dimension[item.dimension] = (facets.dimension[item.dimension] || 0) + 1;
     if (item.status) facets.status[item.status] = (facets.status[item.status] || 0) + 1;
@@ -378,10 +407,23 @@ export async function getIndicatorPage(params: IndicatorQueryParams = {}): Promi
   };
 }
 
-export async function getIndicatorDetail(indicatorId: string): Promise<MockIndicatorItem> {
+export async function getIndicatorDetail(indicatorId: string, signal?: AbortSignal): Promise<MockIndicatorItem> {
   if (API_MODE === 'remote') {
-    const payload = await requestRemote(`/indicators/${encodeURIComponent(indicatorId)}`, { exactCatalogIds: true });
-    return normalizeDetail(payload);
+    const suffix = indicatorId === 'dimensions' ? '/detail' : '';
+    const payload = await requestRemote<unknown>(`/indicators/${encodeURIComponent(indicatorId)}${suffix}`, { exactCatalogIds: true, signal });
+    const raw = payload && typeof payload === 'object' && 'data' in payload ? payload.data : payload;
+    const item = raw as Record<string, unknown> | null;
+    // Before sources[] the detail carried a single table/field pair. Never
+    // normalize a partial page row or a broken collection into an empty editor.
+    const sources = item?.['sources'];
+    const legacy = item && !Object.hasOwn(item, 'sources') &&
+      ['resultTableName', 'result_table_name', 'resultTable', 'result_table', 'sourceAssetId', 'source_asset_id']
+        .some(key => Object.hasOwn(item, key)) && !item['sourceCount'] && !item['sourceUnknownCount'];
+    if (!item || item['id'] !== indicatorId || typeof item['name'] !== 'string' ||
+        (!legacy && (!Array.isArray(sources) || sources.some(row => !row || typeof row !== 'object' || Array.isArray(row))))) {
+      throw new Error('Invalid indicator detail');
+    }
+    return normalizeIndicator(item);
   }
   const item = readStore().find((indicator) => indicator.id === indicatorId);
   if (!item) throw new Error(`Indicator not found: ${indicatorId}`);
