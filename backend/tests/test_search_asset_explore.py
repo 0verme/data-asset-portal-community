@@ -16,6 +16,7 @@ from collections import Counter
 from pathlib import Path
 from unittest.mock import patch
 
+from backend.app.db import write_target
 from backend.app.db.facade import clear_engine_cache, connect_with_profile
 from backend.app.migrations.schema import initialize, verify_database
 from backend.app.services.asset_field_match import (
@@ -361,6 +362,19 @@ class AssetFieldMatchContractTestCase(unittest.TestCase):
                         if child:
                             pairs = {pattern: [i] for i, pattern in enumerate(patterns)}
                             check(builder().evidence(pairs, include_field_ids=True), 1)
+
+    def test_bound_keyword_pages_do_not_tokenize_each_repeated_policy(self):
+        provider = KeywordSearchProvider()
+        words = [provider._like_pattern(x) for x in ("a", "b", "c", "d", "e", "f")]
+        for dialect in ("sqlite", "mysql", "postgres", "gaussdb"):
+            target = write_target.EffectiveWriteTarget(provider=dialect, schema="dap")
+            for entity in list_search_entities():
+                with self.subTest(dialect=dialect, entity=entity["type"]):
+                    builder = KeywordSQL(entity, "internal", provider.LIKE_ESCAPE, dialect)
+                    sql, _ = builder.expanded_page(words, 5)
+                    with patch.object(write_target, "_lex_for_provider", wraps=write_target._lex_for_provider) as lex:
+                        self.assertEqual(write_target.rewrite_logical_schema(sql, target), sql)
+                        self.assertEqual(lex.call_count, 0)
 
     def _asset_field_match(self):
         config = next(
