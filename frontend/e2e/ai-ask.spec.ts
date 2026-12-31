@@ -1831,8 +1831,15 @@ test("portal orb follows real Remote SSE frames and isolates each request", asyn
   }
 });
 
-test("indicator development distinguishes an invalid breakdown from an unavailable service", async ({ page }) => {
+async function mockSignedInMetricPortal(page: Page) {
   await mockPortalApis(page);
+  await page.route("**/api/auth/me", route => route.fulfill({ json: { data: {
+    user: "metric-reader", role: "custom", permissions: ["indicator:read"],
+  } } }));
+}
+
+test("indicator development distinguishes an invalid breakdown from an unavailable service", async ({ page }) => {
+  await mockSignedInMetricPortal(page);
   await page.route("**/api/ai/status", route => route.fulfill({
     json: { enabled: true, indicatorDevelopment: true, indicatorDevelopmentScope: `signed_in:${"d".repeat(64)}` },
   }));
@@ -1885,7 +1892,7 @@ for (const failed of [true, false]) {
     const reasonCode = failed ? "invalid_model_output" : "partial_results";
     const candidate = sample.development.branches[0].operands.a.match.candidates[0];
     candidate.advice.evidence = null;
-    await mockPortalApis(page);
+    await mockSignedInMetricPortal(page);
     await page.route("**/api/ai/status", route => route.fulfill({
       json: { enabled: true, indicatorDevelopment: true, indicatorDevelopmentScope: `signed_in:${"c".repeat(64)}` },
     }));
@@ -1943,7 +1950,7 @@ for (const requested of [false, true]) {
       target.candidates[0].registration.caliber += `${rule}。`;
       zero.registeredEvidence = { field: "caliber", quote: rule };
     }
-    await mockPortalApis(page);
+    await mockSignedInMetricPortal(page);
     await page.route("**/api/ai/status", route => route.fulfill({
       json: { enabled: true, indicatorDevelopment: true, indicatorDevelopmentScope: `signed_in:${"e".repeat(64)}` },
     }));
@@ -1987,7 +1994,7 @@ test("indicator development retains role-specific details for repeated negative 
   first.search.truncated = true;
   branches[1].operands.a.match.search.detailsComplete = false;
   const quote = branches[1].operands.a.match.candidates[0].registration.caliber;
-  await mockPortalApis(page);
+  await mockSignedInMetricPortal(page);
   await page.route("**/api/ai/status", route => route.fulfill({
     json: { enabled: true, indicatorDevelopment: true, indicatorDevelopmentScope: `signed_in:${"e".repeat(64)}` },
   }));
@@ -2051,7 +2058,7 @@ test("indicator development selects one intent, renders each V03 branch and clea
   let grant = true;
   let developmentScope = `signed_in:${"a".repeat(64)}`;
   const requests: unknown[] = [];
-  await mockPortalApis(page);
+  await mockSignedInMetricPortal(page);
   await page.route("**/api/ai/status", route => route.fulfill({
     json: { enabled: true, indicatorDevelopment: grant, indicatorDevelopmentScope: developmentScope },
   }));
@@ -3053,4 +3060,35 @@ test("metric workspace drops a draft after an account change on another tab", as
   await expect(input).toHaveValue("");
   expect(fixture.asked).toEqual([]);
   expect(fixture.searches).toEqual([]);
+});
+
+test("a guest must confirm the new signed-in owner before using another tab's metric grant", async ({ page }) => {
+  const { asked, searches } = await mockPortalApis(page);
+  let grant = false;
+  let signedIn = false;
+  let statusReads = 0;
+  await page.route("**/api/ai/status", route => {
+    statusReads++;
+    return route.fulfill({ json: metricStatus(grant ? "ready" : "denied") });
+  });
+  await page.route("**/api/auth/me", route => signedIn
+    ? route.fulfill({ json: { data: { user: "metric-reader", role: "custom", permissions: ["indicator:read"] } } })
+    : route.fulfill({ status: 401, json: {} }));
+  await page.goto("/#indicator-development");
+  await expect(page.locator(".ms-unavailable h2")).toHaveText("当前无法使用指标研发");
+  grant = true;
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  const retry = page.getByRole("button", { name: "重新检查 AI 状态" });
+  await expect(retry).toBeVisible();
+  await expect(page.locator(".login-cta")).toBeVisible();
+  await expect(page.locator(".workspace-development, .ms-guide, .sp-ask-btn")).toHaveCount(0);
+  const readsBeforeLogin = statusReads;
+  signedIn = true;
+  await retry.click();
+  await expect(page.locator(".uc-name")).toHaveText("metric-reader");
+  await expect(page.locator(".workspace-development")).toBeVisible();
+  await expect(page.locator(".ms-guide")).toBeVisible();
+  expect(statusReads - readsBeforeLogin).toBeGreaterThanOrEqual(2);
+  expect(asked).toEqual([]);
+  expect(searches).toEqual([]);
 });

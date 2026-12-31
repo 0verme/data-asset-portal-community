@@ -23,8 +23,12 @@ const loading: AiAvailability = { status: undefined, failed: false };
 // remounted session must never render the previous owner's grant, even once.
 export function useAiAvailability(owner: string | null, revalidate: UseAuthSessionResult["revalidateSession"]): AiAvailability {
   const [snapshot, setSnapshot] = useState<AiAvailability & { owner: string }>();
-  const checkOwner = useEffectEvent((signal: AbortSignal) =>
-    revalidate(signal, () => window.dispatchEvent(new Event(AI_ACCESS_LOST))));
+  const checkOwner = useEffectEvent((request: AbortController, status: AiAskAvailability) =>
+    revalidate(request.signal, () => {
+      // AppSession will request its own status after the identity change.
+      request.abort();
+      window.dispatchEvent(new Event(AI_ACCESS_LOST));
+    }, status.indicatorDevelopmentScope?.startsWith("signed_in:")));
 
   useEffect(() => {
     setSnapshot(undefined);
@@ -43,7 +47,7 @@ export function useAiAvailability(owner: string | null, revalidate: UseAuthSessi
       const request = new AbortController();
       controller = request;
       void getAiAskAvailability(request.signal).then(async status => {
-        if (!request.signal.aborted) await checkOwner(request.signal);
+        if (!request.signal.aborted) await checkOwner(request, status);
         if (request.signal.aborted) return;
         onCapability(status);
       }).catch((error: unknown) => {
