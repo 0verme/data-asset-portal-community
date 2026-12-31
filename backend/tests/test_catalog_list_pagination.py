@@ -28,7 +28,9 @@ from backend.app.migrations.schema import initialize
 from backend.app.services.assets_service import AssetsService
 from backend.app.services.indicator_service import IndicatorNotFoundError, IndicatorService
 from backend.app.services.readiness import incomplete, present
-from backend.app.services.report_service import ReportDataSourceError, ReportNotFoundError, ReportService
+from backend.app.services.report_service import (
+    ReportDataSourceError, ReportNotFoundError, ReportService, ReportValidationError,
+)
 from backend.app.services.root_service import RootService, RootValidationError
 from backend.tests.asset_drilldown_contract import AssetDrilldownContract
 from backend.tests.audit_scope_contract import AuditScopeContract
@@ -597,6 +599,7 @@ class _CatalogPaginationContract(
     def test_reference_indicator_ids_require_exact_spelling(self):
         code = self.indicator_codes[0]
         self.assertEqual(0, self.indicator.get_indicator_references(ids=[code.lower()])["total"])
+        self.assertEqual(0, self.indicator.get_indicator_references(ids=[code + " "])["total"])
         self.assertEqual(0, self.indicator.get_indicator_references(ids=[code.replace("I", "Í")])["total"])
 
     def test_reference_legacy_periods_can_be_reused_and_longer_calibers_win(self):
@@ -877,6 +880,55 @@ class _CatalogPaginationContract(
         matched = self.indicator.get_indicator_page(summary=True, keyword=self.live_name, page=2, page_size=5)
         self.assertEqual(7, matched["total"])
         self.assertEqual(self.indicator_codes[5:7], [item["id"] for item in matched["items"]])
+
+    def test_report_references_preserve_stored_indicator_spelling_and_sources(self):
+        i = indicator_item.c
+        lower = self.indicator_codes[0].lower()
+        padded = " " + self.indicator_codes[2].lower() + " "
+        with self._report_transaction():
+            # Respect the database's unique key when it cannot store a case pair.
+            insensitive = self.report._db.fetch_rows(
+                select(i.indicator_pk).where(i.indicator_id == lower, i.indicator_pk == self.indicator_ids[0])
+            )
+            other = self.indicator_codes[1] if insensitive else lower.upper()
+            execute_statements_core(self.profile, [
+                update(indicator_item).where(i.indicator_pk == self.indicator_ids[0]).values(indicator_id=lower),
+                update(indicator_item).where(i.indicator_pk == self.indicator_ids[1]).values(indicator_id=other),
+                update(indicator_item).where(i.indicator_pk == self.indicator_ids[2]).values(indicator_id=padded),
+                update(indicator_source).where(indicator_source.c.indicator_pk == self.indicator_ids[1])
+                .values(source_field_id=self.field_ids[1]),
+            ])
+            # An absent spelling still falls back to the normalized key, once.
+            requested = [lower, " " + other.lower() + " ", other, padded, lower]
+            body = self._report_body(relatedIndicators=[{"indicatorId": code} for code in requested])
+            saved = self.report._create_report(body)
+            links = saved["relatedIndicators"]
+            self.assertEqual([lower, other, padded], [link["indicatorId"] for link in links])
+            self.assertEqual(
+                [[self.field_ids[0]], [self.field_ids[1]], [self.field_ids[0]]],
+                [[source["fieldId"] for source in link["sources"]] for link in links],
+            )
+
+            def summary():
+                self.executed_sql.clear()
+                item, = self.report.get_report_page(keyword=body["code"], summary=True)["items"]
+                reads = [sql.lower() for sql, *_ in self.executed_sql if sql.lstrip().startswith("SELECT")]
+                self.assertEqual(1, sum("p_indicator_item" in sql for sql in reads))
+                self.assertFalse(any("p_indicator_source" in sql for sql in reads))
+                return item["relatedIndicatorCount"], item["relatedIndicatorUnknownCount"]
+
+            self.assertEqual((3, 0), summary())
+            execute_statements_core(self.profile, [
+                update(indicator_item).where(i.indicator_pk == self.indicator_ids[0]).values(is_deleted="Y"),
+            ])
+            self.assertEqual((2, 1), summary())
+            _, retained = self.report._update_report(saved["code"], body)
+            first, second, last = retained["relatedIndicators"]
+            self.assertEqual((lower, "unknown"), (first["indicatorId"], first["availability"]))
+            self.assertFalse(first.get("sources"))
+            self.assertEqual((other, padded), (second["indicatorId"], last["indicatorId"]))
+            with self.assertRaises(ReportValidationError):
+                self.report._normalize_payload(self._report_body(relatedIndicators=[{"indicatorId": lower}]))
 
     def test_report_summary_preserves_unknown_and_duplicate_reference_counts(self):
         metric = self.indicator_codes[0]
@@ -1187,6 +1239,51 @@ class SQLiteCatalogPaginationTests(_CatalogPaginationContract, unittest.TestCase
                 self.assertEqual(405, client.put(path, json={}).status_code)
                 with patch.dict(os.environ, {"PUBLIC_CATALOG_PROFILE": "disabled"}):
                     self.assertEqual(401, client.get(path).status_code)
+
+    def test_report_http_links_to_the_original_lowercase_indicator(self):
+        from backend.tests.test_report_option_authority_contract import ReportOptionAuthorityTests
+
+        # This SQLite fixture is private. The two codes can identify different indicators.
+        i = indicator_item.c
+        execute_statements_core(self.profile, [
+            update(indicator_item).where(i.indicator_pk == self.indicator_ids[0])
+            .values(indicator_id="new", indicator_name="Original"),
+        ])
+        body = self._report_body(relatedIndicators=[{"indicatorId": "new"}])
+        client, _ = ReportOptionAuthorityTests._authorized_client(self.report)
+        url = "/api/reports/" + body["code"]
+        with self._report_codes(), client:
+            created = client.post("/api/reports", json=body)
+            self.assertEqual(201, created.status_code, created.text)
+            execute_statements_core(self.profile, [
+                update(indicator_item).where(i.indicator_pk == self.indicator_ids[1])
+                .values(indicator_id="NEW", indicator_name="Other"),
+            ])
+            for reply in (created, client.get(url), client.put(url, params={"exactCode": True}, json=body)):
+                self.assertIn(reply.status_code, (200, 201), reply.text)
+                link, = reply.json()["data"]["relatedIndicators"]
+                self.assertEqual(("new", "Original", "available"), (
+                    link["indicatorId"], link["indicatorName"], link["availability"],
+                ))
+            page = client.get("/api/reports", params={"page": 1, "keyword": body["code"], "summary": True})
+            item, = page.json()["items"]
+            self.assertEqual((1, 0), (item["relatedIndicatorCount"], item["relatedIndicatorUnknownCount"]))
+
+    def test_indicator_lookup_does_not_redirect_a_padded_id(self):
+        plain = self.indicator_codes[0]
+        padded = " " + plain + " "
+        execute_statements_core(self.profile, [
+            update(indicator_item).where(indicator_item.c.indicator_pk == self.indicator_ids[1])
+            .values(indicator_id=padded),
+        ])
+        with self._client() as client:
+            endpoint = "/api/indicators/references/items"
+            for code in (plain, padded):
+                result = client.get(endpoint, params={"ids": code})
+                self.assertEqual(200, result.status_code, result.text)
+                self.assertEqual([code], [row["indicatorId"] for row in result.json()["items"]])
+            self.assertEqual(0, client.get(endpoint, params={"ids": plain + " "}).json()["total"])
+            self.assertEqual(422, client.get(endpoint, params={"ids": " "}).status_code)
 
     def test_report_writes_support_exact_code_without_changing_legacy_aliases(self):
         from backend.tests.test_report_option_authority_contract import ReportOptionAuthorityTests

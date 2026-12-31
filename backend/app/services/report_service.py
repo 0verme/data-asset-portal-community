@@ -22,7 +22,7 @@ from copy import deepcopy
 from sqlalchemy import String, and_, case, func, insert, or_, select, type_coerce, update
 
 from ..application import AuditActorMixin, actor_aware
-from .catalog_keys import bigint_keys, rows_by_key
+from .catalog_keys import bigint_keys, key_batches, rows_by_key
 from .catalog_page import catalog_page, visible_keyword, visible_value
 from .readiness import incomplete
 from .reference_options import report_values
@@ -326,22 +326,48 @@ class ReportService(AuditActorMixin):
             for row in rows
         }
 
+    @staticmethod
+    def _reference_indicator_id(ref):
+        code = str(ref.get("indicatorId") or "") if isinstance(ref, dict) else ""
+        return code if code.strip() else ""
+
     def _indicator_lookup(self, indicator_ids, *, summary=False):
+        """Resolve the original spelling first, including any deleted owner."""
         i = indicator_item.c
         columns = () if summary else (i.indicator_name, i.dimension_code, i.path_desc)
-        statement = select(i.indicator_id, *columns).where(i.is_deleted == "N")
-        keys = {value for value in indicator_ids if value and "\0" not in value}
-        rows = rows_by_key(self._fetch_rows, statement, i.indicator_id, keys)
-        return {
-            str(row["indicator_id"]): row if summary else {
-                "indicatorId": str(row["indicator_id"]),
-                "indicatorName": row.get("indicator_name") or row["indicator_id"],
-                "dimension": row.get("dimension_code") or "",
-                "path": row.get("path_desc") or "",
-            }
-            for row in rows
-            if row["indicator_id"] in keys
-        }
+        aliases = {key: key.strip().upper() for key in indicator_ids if key and "\0" not in key}
+        protected = {key for key, canonical in aliases.items() if key != canonical}
+        by_code = {}
+        for batch in key_batches(set(aliases).union(aliases.values())):
+            # Only a noncanonical original needs a deletion marker to block
+            # fallback. Bind each key once, even when both spellings exist.
+            originals = protected.intersection(batch)
+            active = set(batch).difference(originals)
+            filters = []
+            if active:
+                filters.append(and_(i.indicator_id.in_(sorted(active)), i.is_deleted == "N"))
+            if originals:
+                filters.append(i.indicator_id.in_(sorted(originals)))
+            statement = select(i.indicator_id, i.is_deleted, *columns).where(or_(*filters))
+            for row in self._fetch_rows(statement):
+                # Reject matches due only to database collation or padding.
+                code = row["indicator_id"]
+                if code in active or code in originals:
+                    by_code[code] = row
+        resolved = {}
+        for original, canonical in aliases.items():
+            row = by_code.get(original, by_code.get(canonical))
+            if row is None or row["is_deleted"] != "N":
+                continue
+            match = {"indicatorId": row["indicator_id"]}
+            if not summary:
+                match.update(
+                    indicatorName=row.get("indicator_name") or row["indicator_id"],
+                    dimension=row.get("dimension_code") or "",
+                    path=row.get("path_desc") or "",
+                )
+            resolved[original] = match
+        return resolved
 
     def _indicator_source_rows(self, indicator_ids):
         """Read active source relations and legacy stable IDs for linked metrics."""
@@ -374,8 +400,8 @@ class ReportService(AuditActorMixin):
         source_rows = rows_by_key(self._fetch_rows, statement, indicator_item.c.indicator_id, indicator_ids)
         grouped = {}
         for row in source_rows:
-            indicator_id = str(row.get("indicator_id") or "").upper()
-            if not indicator_id:
+            indicator_id = row["indicator_id"]
+            if indicator_id not in indicator_ids:
                 continue
             has_relation = row.get("source_pk") is not None
             asset_id = row.get("source_asset_id") if has_relation else row.get("legacy_asset_id")
@@ -521,10 +547,7 @@ class ReportService(AuditActorMixin):
     def _normalize_relations(self, related_tables, related_indicators, defaults):
         details = []
         table_keys = [self._table_key(item) for item in related_tables]
-        indicator_ids = [
-            str(item.get("indicatorId") or "").strip().upper() if isinstance(item, dict) else ""
-            for item in related_indicators
-        ]
+        indicator_ids = [self._reference_indicator_id(item) for item in related_indicators]
         asset_by_id = self._asset_lookup(asset_id for asset_id, _ in table_keys)
         asset_by_name = self._legacy_asset_lookup(name for _, name in table_keys)
         indicator_lookup = self._indicator_lookup(indicator_ids)
@@ -538,7 +561,7 @@ class ReportService(AuditActorMixin):
             if isinstance(item, dict) and item.get("assetId") is None and item.get("tableName")
         }
         old_indicators = {
-            str(item.get("indicatorId") or "").upper(): item
+            self._reference_indicator_id(item): item
             for item in defaults.get("relatedIndicators", []) if isinstance(item, dict)
         }
         normalized_tables = []
@@ -589,8 +612,6 @@ class ReportService(AuditActorMixin):
             if not indicator_id:
                 details.append({"field": f"relatedIndicators[{index}].indicatorId", "message": "indicatorId is required"})
                 continue
-            if indicator_id in seen_indicator_ids:
-                continue
             match = indicator_lookup.get(indicator_id)
             if not match:
                 prior = old_indicators.get(indicator_id)
@@ -598,8 +619,9 @@ class ReportService(AuditActorMixin):
                     details.append({"field": f"relatedIndicators[{index}].indicatorId", "message": f"related indicator does not exist: {indicator_id}"})
                     continue
                 match = {**prior, "indicatorId": indicator_id, "availability": "unknown"}
-            seen_indicator_ids.add(indicator_id)
-            normalized_indicators.append(match)
+            if match["indicatorId"] not in seen_indicator_ids:
+                seen_indicator_ids.add(match["indicatorId"])
+                normalized_indicators.append(match)
 
         if details:
             raise ReportValidationError(details)
@@ -706,14 +728,14 @@ class ReportService(AuditActorMixin):
             if (asset_id := self._table_key(ref)[0]) is not None
         }
         indicator_ids = {
-            str(ref.get("indicatorId") or "").strip().upper()
-            for item in items for ref in item["relatedIndicators"]
-            if isinstance(ref, dict) and ref.get("indicatorId")
+            self._reference_indicator_id(ref) for item in items for ref in item["relatedIndicators"]
         }
         # Summary counts depend on the reference keys, never on the number
         # of sources carried by each linked indicator.
         indicators = self._indicator_lookup(indicator_ids, summary=summary)
-        sources_by_indicator = {} if summary else self._indicator_source_rows(indicators)
+        sources_by_indicator = {} if summary else self._indicator_source_rows(
+            {metric["indicatorId"] for metric in indicators.values()}
+        )
         source_rows = [source for rows in sources_by_indicator.values() for source in rows]
         field_ids = set()
         all_asset_ids = set(asset_ids)
@@ -777,12 +799,13 @@ class ReportService(AuditActorMixin):
             active_metrics = 0
             for raw in item["relatedIndicators"]:
                 snapshot = raw if isinstance(raw, dict) else {}
-                indicator_id = str(snapshot.get("indicatorId") or "").strip().upper()
-                key = indicator_id or f"legacy:{snapshot.get('indicatorName', '')}"
+                original = self._reference_indicator_id(snapshot)
+                current = indicators.get(original)
+                indicator_id = current["indicatorId"] if current else original
+                key = indicator_id or ("legacy", str(snapshot.get("indicatorName", "")))
                 if key in seen_metrics:
                     continue
                 seen_metrics.add(key)
-                current = indicators.get(indicator_id) if indicator_id else None
                 active_metrics += int(current is not None)
                 if summary:
                     continue

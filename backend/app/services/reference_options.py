@@ -3,6 +3,7 @@
 from sqlalchemy import case, func, literal, or_, select, true, union, union_all
 
 from ..db.catalog_labels import ExactCatalogLabel, IndicatorDimensionCode, ReferenceLabel, TrimCatalogLabel
+from ..db.code_ownership import ExactCode
 from ..db.facade import database_transaction
 from ..db.tables import asset_domain, asset_field, asset_table, indicator_item, report_asset
 from ..security.public_field_policy import public_key_visible, redact_reference_text
@@ -121,8 +122,8 @@ def indicator_options(fetch, *, profile=None, **query):
         path.label("path"), dimension.label("dimension"),
     ).where(i.is_deleted == "N")
     if query.get("ids"):
-        # Preserve indexed IN in _read and check exact identity even under MySQL ai_ci.
-        statement = statement.where(ExactCatalogLabel(i.indicator_id).in_(query["ids"]))
+        # Keep the indexed IN in _read. Even utf8mb4_bin can ignore trailing spaces.
+        statement = statement.where(ExactCode(i.indicator_id).in_(query["ids"]))
     return _choices(fetch, statement, profile=profile, key=i.indicator_id,
                     search=(i.indicator_id, name, path, dimension),
                     order=(i.indicator_id, i.indicator_pk), **query)
