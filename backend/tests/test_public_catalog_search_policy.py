@@ -63,7 +63,7 @@ class PublicFieldPolicyUnitTests(unittest.TestCase):
     def test_free_text_removes_nested_credentials_and_retains_visible_uri_parts(self):
         for original, expected in (
             ("poſtgreſ://demo:fixture@demo.invalid/db", "poſtgreſ://demo.invalid/db"),
-            ("https://a?mail=demo@example.org", "https://a?mail=demo@example.org"),
+            ("https://a?mail=sample@demo.invalid", "https://a?mail=sample@demo.invalid"),
             ("https://a?pwd=demo@fixture&mode=ok", "https://a?mode=ok"),
             ("https://a/p?next=https://b?pwd=demo@fixture&mode=ok", "https://a/p?next=https://b?mode=ok"),
             ("https://a/p?next=https://b?x=1&https://c/p?auth=fixture", "https://a/p?next=https://b?x=1&https://c/p"),

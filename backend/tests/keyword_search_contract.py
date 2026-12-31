@@ -446,7 +446,7 @@ class KeywordSearchContract:
             "https://a/p?next=https://b/p?token=https://inner.invalid/private&mode=visible",
             "https://a/p?next=https://b/p&pwd=private&mode=visible",
             "https://a/p?next=https://b?pwd=demo@private&mode=visible",
-            "https://a?mail=demo@example.org",
+            "https://a?mail=sample@demo.invalid",
             "https://a?https://b?auth=private",
             "https://a/p?next=https://b?x=1&https://c/p?auth=private",
             "https://a/p?next=https://b/p?x=1&pwd=private&mode=visible",
@@ -459,6 +459,8 @@ class KeywordSearchContract:
             samples.append("=" + "a" * 64500 + " https://demo.invalid/path?pwd=private&ssl=1")
             for word in ("https://a/?x=", "https://", "x=ok&", "a&", "&"):
                 samples.append("https://x/p?next=" + word * (19500 // len(word)) + "&pwd=private&mode=visible")
+            for word in ("x=ok&", "pass", "https://b/p?next="):
+                samples.append("https://x/p?next=" + word * (64000 // len(word)) + "&pwd=private&mode=visible")
         for raw in samples:
             source = select(literal(raw).label("description")).subquery()
             for profile in ("strict", "internal"):

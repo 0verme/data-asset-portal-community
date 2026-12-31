@@ -276,17 +276,14 @@ _CREDENTIAL_KEY_PARTS = (
 
 # Query parameter / key=value names that carry credentials. ``user`` alone is
 # included because JDBC URLs commonly use ``?user=...``.
-_CREDENTIAL_PARAMETER = re.compile(
-    r"^(?:"
-    r"authorization|authentication|auth(?:[-_]?type)?|cookie|"
-    r"password|passwd|pwd|sslpassword|secret|token|credential|signature|"
-    r"api[-_]?key|access[-_]?key|private[-_]?key|"
-    r"user(?:[-_]?name)?|login[-_]?name|account(?:[-_]?name)?|"
-    r"service[-_]?account|db[-_]?user|database[-_]?user|"
-    r"truststorepassword|keystorepassword"
-    r")$",
-    re.IGNORECASE,
+_CREDENTIAL_PARAMETERS = (
+    "authorization", "authentication", "auth(?:[-_]?type)?", "cookie",
+    "password", "passwd", "pwd", "sslpassword", "secret", "token", "credential", "signature",
+    "api[-_]?key", "access[-_]?key", "private[-_]?key",
+    "user(?:[-_]?name)?", "login[-_]?name", "account(?:[-_]?name)?", "service[-_]?account",
+    "dbuser", "db-user", "db_user", "database[-_]?user", "truststorepassword", "keystorepassword",
 )
+_CREDENTIAL_PARAMETER = re.compile("^(?:" + "|".join(_CREDENTIAL_PARAMETERS) + ")$", re.IGNORECASE)
 
 _URI_SCHEMES = (
     r"(?:https?|ftp|postgres(?:ql)?|mysql|mariadb|oracle|sqlserver|"
@@ -488,7 +485,7 @@ def catalog_uri_patterns() -> tuple[str, str, str, str, str]:
     return _CONNECTION_URI.pattern, _URI_AUTHORITY, empty_fragment, followed, last
 
 
-def _prefix_guard(*groups: list[str]) -> str:
+def _prefix_guard(*groups: tuple[str, ...] | list[str]) -> str:
     # ICU can exhaust its step budget trying every alternative at every
     # character of a long SQL expression. Reject impossible prefixes with
     # a few character classes. The full rules below still decide the match.
@@ -502,10 +499,12 @@ _ICU_SCHEME = _prefix_guard([
     "jdbc:", "http:", "https", "ftp:/", "postgres", "mysql", "mariadb", "oracle", "sqlserver",
     "mongodb", "redis", "amqp:", "kafka",
 ])
+# Each parameter has at least three literal prefix characters.
+_ICU_PARAMETER = _prefix_guard(_CREDENTIAL_PARAMETERS)
 _ICU_CREDENTIAL = _prefix_guard(
     ["authorization", "authentication", "secret", "signature", "api-key", "api_key", "apikey",
-     "access", "account", "user", "token"],
-    ["cookie", "password", "passphrase", "credential", "private", "database", "db-user", "db_user", "dbuser"],
+     "access", "account", "user", "token", "database"],
+    ["cookie", "password", "passphrase", "credential", "private", "db-user", "db_user", "dbuser"],
 )
 _ICU_PATH = _prefix_guard(["path", "directory", "dir", "file", "source", "target", "config", "log", "work"])
 # The short keys "db" and "dsn" must be followed by whitespace or
@@ -525,33 +524,27 @@ def mysql_catalog_masks() -> tuple[str, str, str, str]:
     )
 
 
-def mysql_catalog_uri_patterns() -> tuple[str, str, str, str]:
-    r"""Consume the query prefix forwards, without a bounded ICU lookbehind.
+def mysql_catalog_uri_patterns() -> tuple[str, str, str, str, str]:
+    r"""Remove credentials without a bounded lookbehind or truncation.
 
-    Keep ordinary pairs up to the next credential run. After removing a
-    run, \G resumes at its trailing '&'. A nested URL starts its own query.
-    Possessive quantifiers avoid backtracking across long paths and lists.
+    Each pass consumes the path even when it has nothing to remove.
+    Otherwise ICU can retry the rest of a long path for every embedded
+    scheme. Process outer pairs first so a URL inside a credential
+    cannot consume a later visible pair. Then handle nested queries.
     """
-    guard = _ICU_SCHEME
-    scheme = guard + rf"(?:jdbc:{_URI_DRIVER}++:|{_URI_SCHEMES}://)"
-    authority = guard + _URI_AUTHORITY.replace("*@", "*+@")
+    scheme = _ICU_SCHEME + rf"(?:jdbc:{_URI_DRIVER}++:|{_URI_SCHEMES}://)"
+    authority = _ICU_SCHEME + _URI_AUTHORITY.replace("*@", "*+@")
     base = rf"""{scheme}[^\s?'"<>]*+"""
-    # Even the shortest credential parameter ("pwd") needs three
-    # characters. Skip the name alternatives for short or empty pairs.
-    pair = rf"""(?:(?=[^\s&#'"<>]{{3}}){_QUERY_CREDENTIAL}(?:=[^\s&#'"<>]*+)?)?"""
-    # A nested endpoint without its own query is just a value. Continue
-    # removing outer credentials that follow it in the same query.
-    nested_query = rf"""(?>[^\s&#'"<>]*?{scheme})[^\s?&#'"<>]*+\?"""
-    plain = rf"""(?!{pair}&)(?!{nested_query})[^\s&#'"<>]++&"""
-    # Consume the path once even when a pass has nothing to remove.
-    # Otherwise many scheme prefixes in one token can make ICU retry
-    # the entire remaining path from each prefix.
+    pair = rf"""(?:{_ICU_PARAMETER}{_QUERY_CREDENTIAL}(?:=[^\s&#'"<>]*+)?)?"""
+    end = r"""(?=[\s#'"<>]|\z)"""
+    plain = rf"""(?!{pair}&)[^\s&#'"<>]++&"""
+    # After removing a run, \G resumes at the previous trailing '&'.
     start = rf"({base}|\G(?<=&))"
     empty_fragment = rf"""({base})(?:(\?[^\s#'"<>]*+)(?:#(?=[\s'"<>]|\z))?)?"""
     followed = rf"{start}(?:((?:\?|(?<=&))(?:{plain})*+)(?:{pair}&)++)?"
-    segment = rf"""(?!{nested_query})[^\s&#'"<>]*+"""
-    last = rf"""({base})(?:(?:\?|(\?{segment}(?:&{segment})*)&){pair}(?=[\s#'"<>]|\z))?"""
-    return authority, empty_fragment, followed, last
+    last = rf"""({base})(?:(\?(?:[^\s&#'"<>]*+&(?!{pair}{end}))*+[^\s&#'"<>]*+)(?:&{pair}{end})?)?"""
+    leading = rf"({base})(?:\?{pair}{end}|(\?)(?:{pair}&)++)?"
+    return authority, empty_fragment, followed, last, leading
 
 
 def reference_text_masks(profile: PublicCatalogProfile | None) -> tuple[str, tuple[str, ...]]:
