@@ -3162,3 +3162,97 @@ test("a guest must confirm the new signed-in owner before using another tab's me
   expect(asked).toEqual([]);
   expect(searches).toEqual([]);
 });
+
+for (const scenario of ["revoked", "republished", "late indicator", "late field", "studio enabled"] as const) {
+  test(`ordinary Ask isolates its scope with development disabled: ${scenario}`, async ({ page }, info) => {
+    await mockPortalApis(page, { typedAssetModules: true });
+    await page.route("**/api/auth/me", route => route.fulfill({ json: { data: {
+      user: "qa-reader", role: "custom", permissions: ["indicator:read", "metadata:read", "asset:read"],
+    } } }));
+    let askScope: string | undefined = "signed_in:" + "b".repeat(64);
+    let studio = false;
+    await page.route("**/api/ai/status", route => {
+      expect(route.request().headers()["prefer"]).toBe("indicator-development-state");
+      return route.fulfill({ json: { ...metricStatus(studio ? "ready" : "disabled"), indicatorAskScope: askScope } });
+    });
+    const field = scenario === "late field";
+    const delayed = field || scenario === "late indicator";
+    const query = field ? "请核对账户余额字段" : "请核对合成指标口径";
+    const indicator = typedAnswer("indicator");
+    const indicatorReference = "d".repeat(64);
+    const response = field ? answer(query) : {
+      ...indicator,
+      candidates: indicator.candidates.map(item => ({ ...item, indicatorReference })),
+      citations: indicator.citations.map(item => ({ ...item, indicatorReference })),
+    };
+    let release = () => {};
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    let requests = 0;
+    await page.route("**/api/ai/ask/stream", async route => {
+      requests++;
+      if (delayed) await gate;
+      await route.fulfill(sseResponse(response, query));
+    });
+    const refresh = async () => {
+      const checked = page.waitForResponse("**/api/auth/me");
+      await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+      await checked;
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    };
+    await page.goto("/");
+    const input = page.locator(".sp-search-field input");
+    await input.fill(query);
+    await page.locator(".sp-ask-btn").click();
+    await expect.poll(() => requests).toBe(1);
+    const source = page.locator(".sp-ai-candidate");
+    await expect(page.locator(".workspace-development")).toHaveCount(0);
+    if (!delayed) {
+      await expect(source).toBeVisible();
+      await refresh();
+      await expect(source).toBeVisible();
+      if (scenario === "revoked") await page.screenshot({ path: info.outputPath("ask-before-revoke.png") });
+    }
+    if (scenario === "studio enabled") studio = true;
+    else askScope = scenario === "republished" ? "signed_in:" + "c".repeat(64) : undefined;
+    await refresh();
+    release();
+    if (field || studio) {
+      await expect(source).toBeVisible();
+      await expect(input).toHaveValue(query);
+      if (studio) await expect(page.locator(".workspace-development")).toBeVisible();
+    } else {
+      await expect(input).toHaveValue("");
+      await expect(source).toHaveCount(0);
+      await expect(page.locator(".sp-ai-summary")).toHaveCount(0);
+      await expect(page.locator("body")).not.toContainText("合成指标资产");
+      expect(await page.evaluate(() => history.state?.dapCompletedAskV1)).toBeFalsy();
+      expect(new URL(page.url()).searchParams.has("q")).toBe(false);
+      if (scenario === "revoked") await page.screenshot({ path: info.outputPath("ask-after-revoke.png") });
+    }
+    expect(requests).toBe(1);
+  });
+}
+
+test("an Ask-only signed-in scope cannot be installed while the browser still has a guest owner", async ({ page }) => {
+  await mockPortalApis(page);
+  let signedIn = false;
+  let reads = 0;
+  await page.route("**/api/auth/me", route => {
+    reads++;
+    return signedIn
+      ? route.fulfill({ json: { data: { user: "qa-reader", role: "custom", permissions: ["indicator:read"] } } })
+      : route.fulfill({ status: 401, json: {} });
+  });
+  await page.route("**/api/ai/status", route => route.fulfill({ json: {
+    ...metricStatus("disabled"), indicatorAskScope: "signed_in:" + "c".repeat(64),
+  } }));
+  await page.goto("/");
+  await expect.poll(() => reads).toBeGreaterThanOrEqual(2);
+  await expect(page.locator(".login-cta")).toBeVisible();
+  await expect(page.locator(".sp-ask-btn, .workspace-development")).toHaveCount(0);
+  signedIn = true;
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.locator(".uc-name")).toHaveText("qa-reader");
+  await expect(page.locator(".sp-ask-btn")).toBeVisible();
+  await expect(page.locator(".workspace-development")).toHaveCount(0);
+});

@@ -475,6 +475,8 @@ In **System Administration → Homepage Recommendations**, select a group to fil
 
 `indicatorDevelopmentEnabled` 表示当前会话可确认功能已开启。权限无法确认时也返回 false，客户端根据状态展示通用提示。仅可见的入口带有 `indicatorDevelopmentScope`。缺少模型配置时，即使普通问答 `enabled` 为 false，获准的用户仍能看到待配置提示。只有同时满足 `ready`、两个开关、可见性和 `indicatorDevelopment: true` 才能提交。工作空间不使用首页分组判断权限。外部执行预检失败在分配工作进程前返回 403（授权）或 503（尚未就绪），不会转交普通问答。
 
+扩展响应中，受管普通问答的有效授权单独返回可选 `indicatorAskScope`，即使研发关闭也独立核验。该会话标记仅用于清除旧答案和引用。切换账号、变更授权或更换发布代次时标记变化；撤销或无法核验时省略。不能把标记提交给检索服务当作准入凭据。
+
 原生入口的已登录 External 会话可在 `GET /api/ai/status` 收到可选 `indicatorRetrieval`。键 `ask` 和 `development` 分别表示普通问答和研发，未开放的研发用途可省略。值 `configured` 表示本次用途预检通过。标准授权还要求当前发布与服务的在线探针通过，旧配置仅核验本地准入。其他值为 `not_configured`、`unauthorized`、`unsupported`、`unavailable`、`stale` 或 `partial`。不返回审批路径、回执、工作负载名或认证信息。仅研发用途获准时普通问答不能借用该审批。原生 External 不向访客开放指标研发。
 
 指标检索阶段沿用 `indicator-evidence` 的 `data.status`。除上述失败状态外，实际检索区分 `available`、`empty`（健康零候选）、`insufficient_evidence`（未核实唯一登记）与 `partial`，普通登记核验还可报告 `degraded`。健康空结果与证据不足均不能证明不存在。全角色检索均失败时返回 `retrieval_unavailable` 和失败终态。部分故障保留独立角色的未核实状态。配置和处置见[受信指标检索](configuration.md#受信指标检索)。

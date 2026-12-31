@@ -283,8 +283,27 @@ def _register_ai_ask_routes(
                 ]).encode()
                 tag = hmac.digest(get_session_secret().encode(), b"indicator-development:" + binding, "sha256")
                 scope = f"signed_in:{tag.hex()}"
+        # Ordinary Ask may remain authorized with the studio switched off.
+        # Return only a session-specific invalidation tag, never a grant.
+        ask_scope = None
+        if expanded and enabled and context.identity is not None:
+            session = request.cookies.get(SESSION_COOKIE_NAME)
+            if session and indicator_admission.delivery_binding() is not None:
+                try:
+                    pair = indicator_catalog_access(context, authorization)
+                    if pair is not None and pair[1] is not None:
+                        _, revision, publication = indicator_admission.authorized(context.identity, "ask")
+                        binding = json.dumps([
+                            pair[1].username, pair[1].role_code, session, revision, publication.indexGeneration,
+                        ]).encode()
+                        tag = hmac.digest(get_session_secret().encode(), b"indicator-ask:" + binding, "sha256")
+                        ask_scope = f"signed_in:{tag.hex()}"
+                except Exception:
+                    # The missing tag invalidates previously displayed evidence.
+                    ask_scope = None
         return AiAskAvailability(
             enabled=enabled,
+            indicatorAskScope=ask_scope,
             indicatorRetrieval=capabilities or None,
             indicatorDevelopmentEnabled=(state not in {"disabled", "denied"}) if expanded else None,
             indicatorDevelopmentVisible=(access is not None) if expanded else None,

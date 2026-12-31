@@ -74,6 +74,22 @@ test("AI availability accepts only bounded capabilities and no deployment materi
   }), { enabled: true });
 });
 
+test("Ask has an independent signed-in invalidation tag even with development disabled", () => {
+  const tag = "signed_in:" + "b".repeat(64);
+  const disabled = { enabled: true, indicatorDevelopmentEnabled: false, indicatorDevelopmentVisible: false,
+    indicatorDevelopmentState: "disabled", indicatorAskScope: tag };
+  assert.deepEqual(parseAiAskAvailability(disabled), {
+    enabled: true, indicatorDevelopmentState: "disabled", indicatorAskScope: tag,
+  });
+  for (const value of [null, true, "strict", "internal", tag.toUpperCase(), tag.slice(1), tag + "0", undefined]) {
+    assert.equal(parseAiAskAvailability({ ...disabled, indicatorAskScope: value }).indicatorAskScope, undefined);
+  }
+  assert.equal(parseAiAskAvailability({ ...disabled, enabled: false }).indicatorAskScope, undefined);
+  assert.equal(parseAiAskAvailability({
+    enabled: true, indicatorDevelopment: true, indicatorDevelopmentScope: tag,
+  }).indicatorAskScope, undefined);
+});
+
 test("progress parser accepts real states and counts but rejects answer/token payloads", () => {
   assert.deepEqual(parseAiAskProgressStep({
     id: "analyzing", status: "running", intent: "metadata_count", elapsedMs: 14.5,

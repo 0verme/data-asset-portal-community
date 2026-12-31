@@ -24,6 +24,7 @@ export interface AiAskAvailability {
   indicatorDevelopmentState?: "disabled" | "denied" | "pending" | "unavailable" | "ready";
   indicatorDevelopmentVisible?: true;
   indicatorDevelopmentScope?: string;
+  indicatorAskScope?: string;
   enabled: boolean;
 }
 
@@ -442,6 +443,10 @@ export function parseAiAskAvailability(value: unknown): AiAskAvailability {
         result.indicatorRetrieval[purpose] = state;
       }
     }
+  }
+  const askScope = value["indicatorAskScope"];
+  if (result.enabled && typeof askScope === "string" && /^signed_in:[0-9a-f]{64}$/.test(askScope)) {
+    result.indicatorAskScope = askScope;
   }
   const granted = result.enabled && value["indicatorDevelopment"] === true;
   const state = value["indicatorDevelopmentState"];

@@ -352,3 +352,39 @@ class OnlineAdmissionTests(fixture.TypedSnapshotFixture):
                 client.probe_indicators(config, token="synthetic", generation="a" * 64)
             self.assertEqual(send.call_count, 2)
             self.assertLessEqual(sum(call.kwargs["timeout_ms"] for call in send.call_args_list), 3000)
+
+    def test_ask_scope_tracks_publication_and_revocation_with_development_disabled(self):
+        from types import SimpleNamespace
+        from backend.app.application import SESSION_COOKIE_NAME
+        from backend.app.fastapi.routers import ai_ask as route
+        self.publish()
+        client = self._client({"indicator:read", "metadata:read", "asset:read"})
+        path = "/api/ai/status"
+        headers = {"Prefer": "indicator-development-state"}
+
+        def status():
+            response = client.get(path, headers=headers)
+            self.assertEqual(response.status_code, 200)
+            data = response.json()
+            self.assertEqual(data["indicatorDevelopmentState"], "disabled")
+            self.assertNotIn("indicatorDevelopmentScope", data)
+            return data.get("indicatorAskScope")
+
+        pref = SimpleNamespace(enabled=True, indicator_development_enabled=False)
+        with patch.dict(os.environ, {"APP_SECRET_KEY": "synthetic-session"}), patch.object(
+            route, "resolve_llm_settings", return_value=SimpleNamespace(preferences=pref),
+        ):
+            self.assertIsNone(status())
+            client.cookies.set(SESSION_COOKIE_NAME, "one")
+            first = status()
+            self.assertRegex(first, r"^signed_in:[0-9a-f]{64}$")
+            self.assertEqual(first, status())
+            self.assertNotIn("indicatorAskScope", client.get(path).json())
+            client.cookies.set(SESSION_COOKIE_NAME, "two")
+            second = status()
+            self.assertNotEqual(second, first)
+            receipt, lease = self.export()
+            admission.accept(self.service, receipt, lease.proof)
+            self.assertNotEqual(status(), second)
+            self.approve()
+            self.assertIsNone(status())
