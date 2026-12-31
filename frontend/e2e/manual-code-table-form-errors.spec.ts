@@ -242,3 +242,252 @@ test("manual code table edit keeps the PUT contract and presents safe form-level
     },
   });
 });
+
+for (const method of ["PATCH", "DELETE"]) {
+  test(`manual table ${method} finishing after navigation only refreshes its current scope`, async ({ page }) => {
+    test.skip(process.env["VITE_API_MODE"] !== "remote", "Uses remote manual tables.");
+    const tables = ["1", "2"].map(id => ({
+      id, tableCode: "HEADER_" + id, tableName: "Synthetic " + id, style: "enum", owner: "Tester",
+      bindingState: "LEGACY", status: "enabled", remark: "",
+    }));
+    const entry = (id: string) => ({
+      id: id + "1", code: "ENTRY_" + id, label: "Synthetic value " + id, description: "", status: "enabled",
+    });
+    await mockManualCodeTableApi(page, () => null, tables);
+    const writes: string[] = [];
+    const metrics: string[] = [];
+    page.on("request", request => {
+      const url = new URL(request.url());
+      if (url.pathname === "/api/portal/readiness") metrics.push(url.searchParams.get("module") || "");
+    });
+    const reads: string[] = [];
+    let release!: () => void;
+    const defer = () => new Promise<void>(resolve => { release = resolve; });
+    let wait = defer();
+    await page.route("**/api/manual-code-tables/**", async route => {
+      const request = route.request();
+      const url = new URL(request.url());
+      const path = url.pathname.slice("/api/manual-code-tables/".length);
+      if (request.method() === method) {
+        if (method === "PATCH") expect(request.postDataJSON()).toEqual({ status: "disabled" });
+        writes.push(path);
+        await wait;
+        if (path.includes("items")) return route.fulfill({ json: { data: { ...entry("1"), status: "disabled" } } });
+        if (method === "DELETE") tables.shift();
+        else tables[0]!.status = "disabled";
+        return route.fulfill({ json: { data: tables[0] } });
+      }
+      expect(request.method()).toBe("GET");
+      if (path === "page") {
+        const status = url.searchParams.get("status");
+        reads.push("page/" + (status || "all"));
+        if (!status) return route.fallback();
+        const items = tables.filter(item => item.status === status);
+        const disabled = tables.filter(item => item.status === "disabled").length;
+        return route.fulfill({ json: { items, total: items.length, page: 1, pageSize: 20,
+          stats: { total: 2, enabled: 2 - disabled, disabled, styleCount: 1 },
+          facets: { styleTotal: items.length, styles: { enum: items.length }, statusTotal: 2, statuses: { enabled: 2 - disabled, disabled } },
+        } });
+      }
+      reads.push(path);
+      const data = entry(path.charAt(0));
+      return route.fulfill({ json: path.endsWith("/page")
+        ? { items: [data], total: 1, page: 1, pageSize: 20, stats: { total: 1 } } : { data } });
+    });
+    const row = (text: string) => page.getByRole("row").filter({ hasText: text });
+    const modal = page.locator('[role="dialog"][aria-modal="true"]');
+    const mutate = async (text: string, n: number) => {
+      const action = method === "PATCH" ? "禁用" : n === 1 ? "查看" : "编辑";
+      await row(text).getByRole("button", { name: action, exact: true }).click();
+      if (method === "DELETE") await modal.locator(".danger-zone button").click();
+      const confirm = page.getByRole("alertdialog");
+      if (method === "DELETE") await confirm.getByRole("textbox").fill(text);
+      await confirm.getByRole("button").filter({ hasText: /禁用|确认|确定/ }).last().click();
+      await expect.poll(() => writes.length).toBe(n);
+      await expect(confirm).toHaveCount(0);
+      if (method === "DELETE") await page.keyboard.press("Escape");
+      await expect(modal).toHaveCount(0);
+    };
+    const finish = async () => {
+      const done = page.waitForResponse(r => r.request().method() === method);
+      release();
+      await done;
+      await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    };
+    const back = () => page.getByRole("button", { name: "返回码值表列表" }).click();
+    try {
+      await openCodeTablePage(page, { width: 1366, height: 920 });
+      await row("HEADER_1").getByRole("button", { name: "查看" }).click();
+      await mutate("ENTRY_1", 1);
+      await back();
+      await row("HEADER_2").getByRole("button", { name: "查看" }).click();
+      await expect(row("ENTRY_2")).toBeVisible();
+      if (method === "DELETE") {
+        await row("ENTRY_2").getByRole("button", { name: "查看" }).click();
+        await expect(modal).toContainText("ENTRY_2");
+      }
+      const previous = reads.slice();
+      await finish();
+      if (method === "DELETE") {
+        await expect(modal).toContainText("ENTRY_2");
+        await page.keyboard.press("Escape");
+      }
+      await expect(row("ENTRY_2")).toBeVisible();
+      expect(reads).toEqual(previous);
+      expect(metrics).toEqual(["codeTable"]);
+      await back();
+      wait = defer();
+      await mutate("HEADER_1", 2);
+      if (method === "DELETE") {
+        await row("HEADER_2").getByRole("button", { name: "编辑" }).click();
+        await modal.getByLabel("表名称").fill("Unsaved name");
+      } else {
+        await page.locator(".sidebar").getByRole("button", { name: /^禁用/ }).click();
+        await expect(row("HEADER_2")).toHaveCount(0);
+        await expect.poll(() => reads.at(-1)).toBe("page/disabled");
+      }
+      const prior = reads.length;
+      await finish();
+      await expect.poll(() => reads.length).toBe(prior + 1);
+      if (method === "DELETE") {
+        await expect(page.locator("main tbody")).not.toContainText("HEADER_1");
+        await expect(modal.getByLabel("表名称")).toHaveValue("Unsaved name");
+      } else {
+        await expect(row("HEADER_1")).toBeVisible();
+        await expect(row("HEADER_2")).toHaveCount(0);
+      }
+      expect(reads.slice(prior)).toEqual([method === "DELETE" ? "page/all" : "page/disabled"]);
+      const suffix = method === "DELETE" ? "" : "/status";
+      expect(writes).toEqual(["1/items/11" + suffix, "1" + suffix]);
+      expect(metrics).toEqual(["codeTable", "codeTable"]);
+    } finally {
+      release();
+    }
+  });
+}
+
+test("manual value mutation refreshes a later visit to the same table without reopening its old modal", async ({ page }) => {
+  test.skip(process.env["VITE_API_MODE"] !== "remote", "Uses remote table pages.");
+  const row = { id: "5", tableCode: "TYPE_A", tableName: "Type A", owner: "Test", style: "enum", status: "enabled" };
+  const entry = { id: "9", code: "CODE_A", label: "Synthetic", status: "enabled" };
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  let reads = 0;
+  let metrics = 0;
+  await mockManualCodeTableApi(page, () => null, [row]);
+  page.on("request", request => {
+    if (new URL(request.url()).pathname === "/api/portal/readiness") metrics++;
+  });
+  await page.route("**/api/manual-code-tables/5/items/**", async route => {
+    if (route.request().method() === "PATCH") {
+      await pending;
+      entry.status = "disabled";
+      return route.fulfill({ json: { data: entry } });
+    }
+    reads++;
+    return route.fulfill({ json: { items: [entry], total: 1, page: 1, pageSize: 20, stats: { total: 1 } } });
+  });
+  const open = () => page.getByRole("row").filter({ hasText: "TYPE_A" }).getByRole("button", { name: "查看" }).click();
+  const action = (name: string) => page.getByRole("row").filter({ hasText: "CODE_A" }).getByRole("button", { name, exact: true });
+  try {
+    await openCodeTablePage(page, { width: 1366, height: 920 });
+    await open();
+    await action("禁用").click();
+    const started = page.waitForRequest(r => r.method() === "PATCH");
+    await page.getByRole("alertdialog").getByRole("button").filter({ hasText: /禁用|确认|确定/ }).last().click();
+    await started;
+    await page.getByRole("button", { name: "返回码值表列表" }).click();
+    await open();
+    await expect(action("禁用")).toBeVisible();
+    expect(reads).toBe(2);
+    release();
+    await expect(action("启用")).toBeVisible();
+    expect(reads).toBe(3);
+    expect(metrics).toBe(1);
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  } finally {
+    release();
+  }
+});
+
+for (const target of ["filtered header", "open value", "pending value"]) {
+  test("manual status commit refreshes the " + target, async ({ page }) => {
+    test.skip(process.env["VITE_API_MODE"] !== "remote", "Remote status and detail contract.");
+    const header = { id: "5", tableCode: "TYPE_A", tableName: "Type A", owner: "Test", style: "enum", status: "enabled" };
+    const entry = { id: "9", code: "CODE_A", label: "Synthetic", status: "enabled" };
+    const table = target === "filtered header";
+    await mockManualCodeTableApi(page, () => null, [header]);
+    let commit!: () => void;
+    let finishRead!: () => void;
+    const write = new Promise<void>(resolve => { commit = resolve; });
+    const read = new Promise<void>(resolve => { finishRead = resolve; });
+    let refreshed = false;
+    let detailReads = 0;
+    await page.route("**/api/manual-code-tables/**", async route => {
+      const req = route.request();
+      const url = new URL(req.url());
+      if (req.method() === "PATCH") {
+        await write;
+        const data = table ? header : entry;
+        data.status = "disabled";
+        return route.fulfill({ json: { data } });
+      }
+      if (url.pathname.endsWith("/items/9")) {
+        const data = { ...entry };
+        detailReads++;
+        if (target === "pending value" && detailReads === 1) await read;
+        return route.fulfill({ json: { data } });
+      }
+      if (url.pathname.endsWith("/items/page")) {
+        if (entry.status === "disabled") refreshed = true;
+        return route.fulfill({ json: { items: [entry], total: 1, page: 1, pageSize: 20, stats: { total: 1 } } });
+      }
+      if (header.status === "disabled" && url.pathname.endsWith("/page")) {
+        expect(url.searchParams.get("status")).toBe("enabled");
+        refreshed = true;
+        return route.fulfill({ json: { items: [], total: 0, page: 1, pageSize: 20,
+          stats: { total: 1, enabled: 0, disabled: 1, styleCount: 1 },
+          facets: { styleTotal: 0, styles: {}, statusTotal: 1, statuses: { enabled: 0, disabled: 1 } } } });
+      }
+      return route.fallback();
+    });
+    const action = (key: string, name: string) =>
+      page.getByRole("row").filter({ hasText: key }).getByRole("button", { name, exact: true });
+    try {
+      await openCodeTablePage(page, { width: 1366, height: 920 });
+      if (table) {
+        const filter = page.waitForResponse(r => new URL(r.url()).searchParams.get("status") === "enabled");
+        await page.locator(".sidebar").getByRole("button", { name: /^启用/ }).click();
+        await filter;
+      } else {
+        await action("TYPE_A", "查看").click();
+      }
+      const key = table ? "TYPE_A" : "CODE_A";
+      await action(key, "禁用").click();
+      const started = page.waitForRequest(r => r.method() === "PATCH");
+      await page.getByRole("alertdialog").getByRole("button").filter({ hasText: /禁用|确认|确定/ }).last().click();
+      await started;
+      const opened = page.waitForRequest(r => new URL(r.url()).pathname.endsWith(table ? "/items/page" : "/items/9"));
+      await action(key, "查看").click();
+      await opened;
+      const detail = table ? page.locator(".code-table-page details .indicator-detail-grid").first()
+        : page.locator('[role="dialog"][aria-modal="true"]');
+      if (target !== "pending value") await expect(detail).toContainText("启用");
+      commit();
+      await expect.poll(() => refreshed).toBe(true);
+      await expect(detail).toContainText("禁用");
+      if (target === "pending value") {
+        await page.keyboard.press("Escape");
+        await expect(detail).toHaveCount(0);
+        await action(key, "查看").click();
+        await expect.poll(() => detailReads).toBe(2);
+        finishRead();
+        await expect(detail).toContainText("禁用");
+        await expect(detail).not.toContainText("启用");
+      }
+    } finally {
+      commit();
+      finishRead();
+    }
+  });
+}

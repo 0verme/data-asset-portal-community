@@ -64,7 +64,9 @@ export async function mockManualCodeTableApi(
         });
         return;
       }
-      await route.fulfill({ status: method === "POST" ? 201 : 200, json: { data: payload } });
+      const id = path.split("/")[2];
+      const data = method === "POST" ? payload : { ...items.find(item => item["id"] === id), ...payload, id };
+      await route.fulfill({ status: method === "POST" ? 201 : 200, json: { data } });
       return;
     }
 

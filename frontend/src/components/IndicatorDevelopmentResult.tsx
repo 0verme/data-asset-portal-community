@@ -7,6 +7,7 @@ import type { AiAskExecutionEvent } from "../api/aiAskExecution.ts";
 import { developmentCounts, type DevelopmentAnswer, type DevelopmentMatch, type IndicatorRegistration } from "../api/indicatorDevelopment.ts";
 import { INDICATOR_AGGREGATION_OPTIONS } from "../data/indicators.ts";
 import { coverageIssues, developmentOverview } from "./indicatorDevelopmentOverview.ts";
+import { catalogDetailPath } from "../utils/catalogId.ts";
 import "../styles/indicatorDevelopment.css";
 
 function aggregationLabel(value: string | null, t: TFunction): string {
@@ -16,7 +17,7 @@ function aggregationLabel(value: string | null, t: TFunction): string {
 }
 
 function AssetLink({ fact }: { fact: IndicatorRegistration }) {
-  return <a href={`/indicator-maintenance/${encodeURIComponent(fact.citation.assetId)}`} aria-describedby="sp-dev-leave-notice">
+  return <a href={catalogDetailPath("indicator", fact.citation.assetId)} aria-describedby="sp-dev-leave-notice">
     {fact.name} <code>{fact.citation.assetId}</code>
   </a>;
 }

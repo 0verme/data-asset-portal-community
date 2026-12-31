@@ -255,17 +255,17 @@ class IndicatorService(AuditActorMixin):
         # Count first so a data-source failure keeps the standard error envelope
         # instead of being masked by best-effort label enrichment.
         rows = self._fetch_rows(statement)
+        return self._dimension_entries(
+            (normalize_dimension_code(row.get("dimension_code")), int(row.get("indicator_count") or 0))
+            for row in rows
+        )
+
+    def _dimension_entries(self, counts):
         labels = self._dimension_labels()
-        items = []
-        for row in rows:
-            code = normalize_dimension_code(row.get("dimension_code"))
-            items.append(
-                {
-                    "code": code,
-                    "label": labels.get(code) or code.upper(),
-                    "count": int(row.get("indicator_count") or 0),
-                }
-            )
+        items = [
+            {"code": code, "label": labels.get(code) or code.upper(), "count": count}
+            for code, count in counts
+        ]
         items.sort(key=lambda item: (-item["count"], item["code"]))
         return items
 
@@ -281,7 +281,8 @@ class IndicatorService(AuditActorMixin):
             raise IndicatorValidationError([{"field": "body", "message": "Request body must be a JSON object"}])
 
         details = []
-        indicator_id = str(payload.get("id") or "").strip()
+        submitted_id = str(payload.get("id") or "")
+        indicator_id = submitted_id.strip()
         name = str(payload.get("name") or "").strip()
         meaning = str(payload.get("meaning") or "").strip()
         result_table_name = str(payload.get("resultTableName") or payload.get("result_table_name") or "").strip()
@@ -349,7 +350,7 @@ class IndicatorService(AuditActorMixin):
             raise IndicatorValidationError(details)
 
         item = {
-            "id": indicator_id.upper(),
+            "id": submitted_id if defaults and submitted_id == defaults.get("id") else indicator_id.upper(),
             "name": name,
             "meaning": meaning,
             "resultTableName": result_table_name,
@@ -564,6 +565,22 @@ class IndicatorService(AuditActorMixin):
             ))
         return clauses
 
+    @staticmethod
+    def _page_fields(row):
+        return {
+            "id": row["indicator_id"],
+            "name": row["indicator_name"],
+            "meaning": row.get("meaning_desc") or "",
+            "aggregation": row.get("aggregation_code") or None,
+            "dimension": normalize_dimension_code(row["dimension_code"]),
+            "caliber": row.get("caliber_desc") or "",
+            "caliberFormula": row.get("caliber_formula") or "",
+            "path": row.get("path_desc") or "",
+            "status": row["status_code"],
+            "registrar": row["registrar_name"],
+            "registeredAt": row["registered_date"],
+        }
+
     def _row_to_item(self, row):
         source_asset_id, result_field_id = _source_ids(
             row.get("source_asset_id"), row.get("result_field_id"), row.get("resolved_source_asset_id"),
@@ -588,32 +605,33 @@ class IndicatorService(AuditActorMixin):
         ):
             result_field_name = resolved_field_name
         return {
+            **self._page_fields(row),
             "_indicatorPk": stored_catalog_id(row.get("indicator_pk")),
             "_legacySource": (row.get("source_asset_id"), row.get("result_field_id")),
-            "id": row["indicator_id"],
-            "name": row["indicator_name"],
-            "meaning": row.get("meaning_desc") or "",
             "resultTableName": result_table_name,
             "resultFieldName": result_field_name,
             "sourceAssetId": source_asset_id,
             "sourceAssetName": source_asset_name,
             "sourceAssetQualifiedName": source_asset_qualified_name,
             "resultFieldId": result_field_id,
-            "aggregation": row.get("aggregation_code") or None,
             "semanticState": row.get("semantic_state") or DEFAULT_SEMANTIC_STATE,
-            "dimension": normalize_dimension_code(row["dimension_code"]),
-            "caliber": row.get("caliber_desc") or "",
-            "caliberFormula": row.get("caliber_formula") or "",
             "caliberSql": row.get("caliber_sql") or "",
             "sources": [],
             "sourceRelationsStatus": "configured" if available else "unknown" if has_source else "unconfigured",
             "sourceCount": int(available),
             "sourceUnknownCount": int(has_source and not available),
-            "path": row.get("path_desc") or "",
-            "status": row["status_code"],
-            "registrar": row["registrar_name"],
-            "registeredAt": row["registered_date"],
         }
+
+    @staticmethod
+    def _summary_statement(base, keyword):
+        i = indicator_item.c
+        # Only the filtered keys need header source labels for search.
+        if keyword and base is indicator_item:
+            base = _with_source(base, i.source_asset_id, i.result_field_id)
+        return select(
+            i.indicator_id, i.indicator_name, i.meaning_desc, i.aggregation_code, i.dimension_code,
+            i.caliber_desc, i.caliber_formula, i.path_desc, i.status_code, i.registrar_name, i.registered_date,
+        ).select_from(base)
 
     def _item_statement(self, base=indicator_item):
         return select(
@@ -825,7 +843,8 @@ class IndicatorService(AuditActorMixin):
     @database_read_snapshot()
     def get_indicator_page(self, keyword=None, dimension=None, status=None, page=None, page_size=None,
                            sort_key=None, sort_direction=None, profile=None,
-                           dimension_unassigned=False, *, exact_first=False, readiness=None):
+                           dimension_unassigned=False, *, exact_first=False, readiness=None, summary=False,
+                           include_dimensions=False):
         page, page_size = resolve_paging(page, page_size)
         filters = self._build_indicator_filters(
             keyword, dimension, status, dimension_unassigned=dimension_unassigned,
@@ -849,13 +868,21 @@ class IndicatorService(AuditActorMixin):
             ))
         i = indicator_item.c
         rows, matched, total, facets = catalog_page(
-            self._fetch_rows, self._item_statement, i.indicator_pk,
+            self._fetch_rows, (lambda base: self._summary_statement(base, keyword)) if summary else self._item_statement,
+            i.indicator_pk,
             {"dimension": i.dimension_code, "status": i.status_code}, filters, ordering,
             page, page_size, keyword=keyword, profile=profile,
         )
-        items = self._resolve_item_sources([self._row_to_item(row) for row in rows])
-        return {"items": items, "total": matched, "page": page, "pageSize": page_size,
-                "facets": facets, "stats": {"indicatorCount": total}}
+        if summary:
+            items = [self._page_fields(row) for row in rows]
+        else:
+            items = self._resolve_item_sources([self._row_to_item(row) for row in rows])
+        result = {"items": items, "total": matched, "page": page, "pageSize": page_size,
+                  "facets": facets, "stats": {"indicatorCount": total}}
+        if include_dimensions:
+            # Labels follow the same global facets without another scan of indicators.
+            result["dimensions"] = self._dimension_entries(facets["dimension"].items())
+        return result
 
     @database_read_snapshot()
     def get_indicators(self, keyword=None, dimension=None, status=None, dimension_unassigned=False,

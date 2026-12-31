@@ -59,13 +59,12 @@ export function SidebarFilterGroup({
   allOption,
   loading = false,
 }: SidebarFilterGroupProps) {
-  const renderedItems = allOption ? [allOption, ...items] : items;
-
   return (
     <div className="side-group sidebar-filter-group" aria-busy={loading || undefined}>
       <div className="side-title">{title}</div>
       {controls}
-      {renderedItems.map((item) => (
+      {allOption && <SidebarFilterItem item={allOption} loading={loading} />}
+      {items.map((item) => (
         <SidebarFilterItem key={item.key} item={item} loading={loading} />
       ))}
     </div>

@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { useTranslation } from "react-i18next";
-import { Activity, useState } from "react";
+import { Activity, useLayoutEffect, useState } from "react";
 import type { UseReportModuleResult } from "../../hooks/useReportModule.ts";
 import type { ReportRoute } from "../../routing/types.ts";
 import { useDetailErrorReturn } from "../common/useDetailDrawer.ts";
@@ -48,6 +48,7 @@ export function ReportView({
 }: ReportViewProps) {
     const { t } = useTranslation("report");
     const [deleteCode, setDeleteCode] = useState<string | null>(null);
+    useLayoutEffect(() => { setDeleteCode(null); }, [reportRoute.page, reportRoute.code]);
     const {
         reportLoading,
         reportError,

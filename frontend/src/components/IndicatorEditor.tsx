@@ -127,7 +127,7 @@ function createFormState(initial: MockIndicatorItem | null | undefined): Indicat
     ...next,
     resultTableName: String(next.resultTableName || "").trim(),
     resultFieldName: String(next.resultFieldName || "").trim(),
-    dimension: getIndicatorDimensionFromPath(normalizedPath) || normalizedDimension,
+    dimension: initial?.dimension === undefined ? getIndicatorDimensionFromPath(normalizedPath) : normalizedDimension,
     // A path root may default to the upper-cased dimension code; the operator
     // can always pick a different root from the configured path tree.
     path: normalizedPath || (normalizedDimension ? normalizedDimension.toUpperCase() : ""),
@@ -350,13 +350,13 @@ export function IndicatorEditor({
     }
 
     const normalizedPath = form.path.trim();
-    const derivedDimension = getIndicatorDimensionFromPath(normalizedPath) || normalizeIndicatorDimension(form.dimension);
+    const derivedDimension = normalizeIndicatorDimension(form.dimension);
     const aggregation = INDICATOR_AGGREGATION_OPTIONS.includes(form.aggregation as IndicatorAggregation)
       ? form.aggregation
       : null;
 
     void onSave({
-      id: form.id.trim().toUpperCase(),
+      id: initial && initial.id === form.id ? initial.id : form.id.trim().toUpperCase(),
       name: form.name.trim(),
       meaning: form.meaning.trim(),
       resultTableName: form.resultTableName.trim(),

@@ -1,4 +1,5 @@
-import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { useCatalogPage, useCatalogVisit } from './useCatalogPage.ts';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   createManualCodeTable,
   deleteManualCodeTable,
@@ -82,6 +83,7 @@ export interface ManualCodeValueFormModalState {
 }
 
 export interface UseManualCodeTableModuleProps {
+  owner: string;
   governance?: boolean;
   active?: boolean | undefined;
   query?: string | undefined;
@@ -89,6 +91,7 @@ export interface UseManualCodeTableModuleProps {
 }
 
 export interface UseManualCodeTableModuleResult {
+  readinessRevision: number;
   items: MockManualCodeTable[];
   filteredItems: MockManualCodeTable[];
   total: number;
@@ -101,6 +104,7 @@ export interface UseManualCodeTableModuleResult {
   loading: boolean;
   error: { cause: unknown } | null;
   load: () => Promise<void>;
+  afterRegistrationWrite: () => Promise<void>;
   styleFilter: string;
   setStyleFilter: React.Dispatch<React.SetStateAction<string>>;
   statusFilter: string;
@@ -154,26 +158,20 @@ export interface UseManualCodeTableModuleResult {
 }
 
 export function useManualCodeTableModule({
+  owner,
   governance = false,
   active,
   query,
   requireLogin,
 }: UseManualCodeTableModuleProps): UseManualCodeTableModuleResult {
-  const [items, setItems] = useState<MockManualCodeTable[]>([]);
-  const [total, setTotal] = useState(0);
-  const [stats, setStats] = useState<ManualCodeTablePage['stats']>({ total: 0, enabled: 0, disabled: 0, styleCount: 0 });
-  const [facets, setFacets] = useState<ManualCodeTablePage['facets']>({
-    styleTotal: 0, styles: {}, statusTotal: 0, statuses: { enabled: 0, disabled: 0 },
-  });
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(20);
-  const [loading, setLoading] = useState(true);
-  const requestSequence = useRef(0);
-  const codeItemRequestSequence = useRef(0);
-  const codeItemDetailRequestSequence = useRef(0);
-  const previousFilterKey = useRef<string | null>(null);
-  const previousCodeItemFilterKey = useRef<string | null>(null);
-  const [error, setError] = useState<{ cause: unknown } | null>(null);
+  const pendingEntry = useRef<{ id: string; controller: AbortController } | null>(null);
+  const cancelEntryRead = useCallback(() => {
+    pendingEntry.current?.controller.abort();
+    pendingEntry.current = null;
+  }, []);
+  const scope = active ? JSON.stringify([owner, governance]) : null;
+  const [readinessRevision, refreshReadiness] = useState(0);
+  const { isCurrent: isActive, isSelected } = useCatalogVisit(scope);
   const [styleFilter, setStyleFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [formModal, setFormModal] = useState<ManualCodeTableModalState>({
@@ -183,13 +181,6 @@ export function useManualCodeTableModule({
     busy: false,
   });
   const [detailItem, setDetailItem] = useState<MockManualCodeTable | null>(null);
-  const [codeItems, setCodeItems] = useState<ManualCodeValue[]>([]);
-  const [codeItemTotal, setCodeItemTotal] = useState(0);
-  const [codeItemGroupTotal, setCodeItemGroupTotal] = useState(0);
-  const [codeItemPage, setCodeItemPage] = useState(1);
-  const [codeItemPageSize, setCodeItemPageSize] = useState(20);
-  const [codeItemLoading, setCodeItemLoading] = useState(false);
-  const [codeItemError, setCodeItemError] = useState<{ cause: unknown } | null>(null);
   const [codeItemQuery, setCodeItemQuery] = useState('');
   const [codeItemStatus, setCodeItemStatus] = useState('');
   const [codeItemDetail, setCodeItemDetail] = useState<ManualCodeValue | null>(null);
@@ -214,83 +205,62 @@ export function useManualCodeTableModule({
     setCodeItemFormErrors((current) => current.filter(issue => issue.field !== field));
   }, []);
 
-  const load = useCallback(async (requestedPage = page): Promise<void> => {
-    const sequence = ++requestSequence.current;
-    setLoading(true);
-    setError(null);
-    try {
-      const result = await getManualCodeTablePage({
-        keyword: query || '',
-        style: styleFilter || undefined,
-        status: statusFilter || undefined,
-      }, requestedPage, pageSize, governance);
-      if (sequence !== requestSequence.current) return;
-      setItems(result.items.map((item) => ({ ...item, status: getBinaryStatusValue(item.status) })));
-      setDetailItem(current => current ? (result.items.find(item => item.id === current.id) ?? current) : null);
-      setTotal(result.total);
-      setStats(result.stats);
-      setFacets(result.facets);
-      if (result.page !== page) setPage(result.page);
-      if (result.pageSize !== pageSize) setPageSize(result.pageSize);
-    } catch (nextError: unknown) {
-      if (sequence === requestSequence.current) setError({ cause: nextError });
-    } finally {
-      if (sequence === requestSequence.current) setLoading(false);
-    }
-  }, [page, pageSize, query, statusFilter, styleFilter, governance]);
-
-  const filterKey = JSON.stringify([String(query || '').trim(), styleFilter, statusFilter]);
-  useLayoutEffect(() => {
-    if (!active) return;
-    if (previousFilterKey.current !== filterKey) {
-      previousFilterKey.current = filterKey;
-      if (page !== 1) {
-        setPage(1);
-        return;
-      }
-    }
-    void load();
-    return () => { requestSequence.current += 1; };
-  }, [active, filterKey, load, page]);
-
+  const {
+    data, loading, failure: error, page, pageSize, setPage, setPageSize, reload: load, reloadFirst,
+  } = useCatalogPage(scope, JSON.stringify([query, styleFilter, statusFilter]), (page, size, signal) =>
+    getManualCodeTablePage({
+      keyword: query || '',
+      style: styleFilter || undefined,
+      status: statusFilter || undefined,
+    }, page, size, governance, signal));
+  const items = useMemo(() => data?.items.map(item => ({ ...item, status: getBinaryStatusValue(item.status) })) ?? [], [data]);
   const filteredItems = items;
+  const total = data?.total ?? 0;
+  const stats = data?.stats ?? { total: 0, enabled: 0, disabled: 0, styleCount: 0 };
+  const facets = data?.facets ?? {
+    styleTotal: 0, styles: {}, statusTotal: 0, statuses: { enabled: 0, disabled: 0 },
+  };
+  const tableId = detailItem?.id;
+  const childScope = scope && tableId ? JSON.stringify([scope, tableId]) : null;
+  const { isCurrent: isTable, isSelected: hasTable } = useCatalogVisit(childScope);
+  const { isCurrent: isForm } = useCatalogVisit(formModal.open ? JSON.stringify([scope, formModal.initial?.id]) : null);
+  const { isCurrent: isEntry } = useCatalogVisit(codeItemDetail ? JSON.stringify([childScope, codeItemDetail.id]) : null);
+  const { isCurrent: isEntryForm } = useCatalogVisit(codeItemFormModal.open ? JSON.stringify([childScope, codeItemFormModal.initial?.id]) : null);
+  const {
+    data: entries, loading: codeItemLoading, failure: codeItemError,
+    page: codeItemPage, pageSize: codeItemPageSize, setPage: setCodeItemPage, setPageSize: setCodeItemPageSize,
+    reload: loadCodeItems, reloadFirst: reloadFirstEntryPage,
+  } = useCatalogPage(childScope, JSON.stringify([codeItemQuery, codeItemStatus]), (page, size, signal) =>
+    getManualCodeValuePage(tableId || '', { keyword: codeItemQuery, status: codeItemStatus || undefined }, page, size, signal));
+  const afterRegistrationWrite = async (): Promise<void> => {
+    if (!isSelected()) return;
+    refreshReadiness(value => value + 1);
+    await load();
+  };
+  const codeItems = entries?.items ?? [];
+  const codeItemTotal = entries?.total ?? 0;
+  const codeItemGroupTotal = entries?.stats.total ?? 0;
 
-  const loadCodeItems = useCallback(async (requestedPage = codeItemPage): Promise<void> => {
-    const sequence = ++codeItemRequestSequence.current;
-    if (!detailItem) {
-      setCodeItems([]);
-      setCodeItemTotal(0);
-      setCodeItemGroupTotal(0);
-      setCodeItemLoading(false);
-      setCodeItemError(null);
-      return;
-    }
-    setCodeItemLoading(true);
-    setCodeItemError(null);
-    try {
-      const result = await getManualCodeValuePage(
-        detailItem.id,
-        { keyword: codeItemQuery, status: codeItemStatus || undefined },
-        requestedPage,
-        codeItemPageSize,
-      );
-      if (sequence !== codeItemRequestSequence.current) return;
-      setCodeItems(result.items);
-      setCodeItemTotal(result.total);
-      setCodeItemGroupTotal(result.stats.total);
-      if (result.page !== codeItemPage) setCodeItemPage(result.page);
-      if (result.pageSize !== codeItemPageSize) setCodeItemPageSize(result.pageSize);
-    } catch (nextError: unknown) {
-      if (sequence === codeItemRequestSequence.current) {
-        setCodeItemError({ cause: nextError });
-      }
-    } finally {
-      if (sequence === codeItemRequestSequence.current) setCodeItemLoading(false);
-    }
-  }, [codeItemPage, codeItemPageSize, codeItemQuery, codeItemStatus, detailItem]);
+  useLayoutEffect(() => {
+    setDetailItem(null);
+    setFormModal({ open: false, mode: 'new', initial: null, busy: false });
+    setForm(EMPTY_FORM);
+    setFormErrors([]);
+    submitInFlight.current = false;
+  }, [scope]);
+  useLayoutEffect(() => {
+    setCodeItemDetail(null);
+    setCodeItemFormModal({ open: false, mode: 'new', initial: null, busy: false });
+    setCodeItemForm(EMPTY_CODE_VALUE_FORM);
+    setCodeItemFormErrors([]);
+    codeItemSubmitInFlight.current = false;
+    return cancelEntryRead;
+  }, [childScope, cancelEntryRead]);
+  useLayoutEffect(() => {
+    setDetailItem(current => current ? items.find(item => item.id === current.id) ?? current : null);
+  }, [items]);
 
   const openDetail = (item: MockManualCodeTable): void => {
-    setCodeItemPage(1);
     setCodeItemQuery('');
     setCodeItemStatus('');
     setCodeItemDetail(null);
@@ -298,41 +268,47 @@ export function useManualCodeTableModule({
   };
 
   const closeDetail = (): void => {
-    codeItemRequestSequence.current += 1;
-    codeItemDetailRequestSequence.current += 1;
+    cancelEntryRead();
     setDetailItem(null);
     setCodeItemDetail(null);
-    setCodeItems([]);
-    setCodeItemError(null);
-    setCodeItemLoading(false);
   };
 
   const openCodeItemDetail = async (item: ManualCodeValue): Promise<void> => {
     if (!detailItem) return;
-    const sequence = ++codeItemDetailRequestSequence.current;
+    // An old GET started during a mutation must never be reused on reopen.
+    cancelEntryRead();
+    const request = { id: item.id, controller: new AbortController() };
+    pendingEntry.current = request;
     try {
-      const result = await getManualCodeValue(detailItem.id, item.id);
-      if (sequence === codeItemDetailRequestSequence.current) setCodeItemDetail(result);
+      const result = await getManualCodeValue(detailItem.id, item.id, request.controller.signal);
+      if (isTable() && pendingEntry.current === request) setCodeItemDetail(result);
     } catch (nextError: unknown) {
-      if (sequence === codeItemDetailRequestSequence.current) {
+      if (isTable() && pendingEntry.current === request) {
         toast.localized("error", () => manualCodeTableErrorMessage(nextError, 'entryDetail', t));
       }
+    } finally {
+      if (pendingEntry.current === request) pendingEntry.current = null;
     }
   };
 
-  const codeItemFilterKey = JSON.stringify([codeItemQuery.trim(), codeItemStatus]);
-  useLayoutEffect(() => {
-    if (!active || !detailItem) return;
-    if (previousCodeItemFilterKey.current !== codeItemFilterKey) {
-      previousCodeItemFilterKey.current = codeItemFilterKey;
-      if (codeItemPage !== 1) {
-        setCodeItemPage(1);
-        return;
-      }
+  // A detail read may have started before a PATCH and still be in flight.
+  // Apply the committed value only to that row, even if it left the filter.
+  const applyEntryWrite = (id: string, saved: ManualCodeValue | null) => {
+    if (!hasTable()) return;
+    if (pendingEntry.current?.id === id) {
+      cancelEntryRead();
+      setCodeItemDetail(saved);
+    } else {
+      setCodeItemDetail(current => current?.id === id ? saved : current);
     }
-    void loadCodeItems();
-    return () => { codeItemRequestSequence.current += 1; };
-  }, [active, codeItemFilterKey, codeItemPage, detailItem, loadCodeItems]);
+  };
+
+  const applyTableWrite = (id: string, saved: MockManualCodeTable | null) => {
+    if (!isSelected()) return;
+    setDetailItem(current => current?.id === id
+      ? saved && { ...current, ...saved, status: getBinaryStatusValue(saved.status) }
+      : current);
+  };
 
   const openNew = (): void => {
     requireLogin(() => {
@@ -360,11 +336,12 @@ export function useManualCodeTableModule({
   };
 
   const closeForm = (): void => {
-    if (!formModal.busy) setFormModal({ open: false, mode: 'new', initial: null, busy: false });
+    if (isForm() && !formModal.busy) setFormModal({ open: false, mode: 'new', initial: null, busy: false });
   };
 
   const openNewCodeItem = (): void => {
     requireLogin(() => {
+      cancelEntryRead();
       setCodeItemFormErrors([]);
       setCodeItemForm(EMPTY_CODE_VALUE_FORM);
       setCodeItemDetail(null);
@@ -374,6 +351,7 @@ export function useManualCodeTableModule({
 
   const openEditCodeItem = (item: ManualCodeValue): void => {
     requireLogin(() => {
+      cancelEntryRead();
       setCodeItemFormErrors([]);
       setCodeItemDetail(null);
       setCodeItemForm({
@@ -393,7 +371,7 @@ export function useManualCodeTableModule({
   };
 
   const submitCodeItem = async (): Promise<void> => {
-    if (!detailItem || codeItemSubmitInFlight.current || codeItemFormModal.busy) return;
+    if (!isEntryForm() || !detailItem || codeItemSubmitInFlight.current || codeItemFormModal.busy) return;
     const payload = {
       code: codeItemForm.code.trim().toUpperCase(),
       label: codeItemForm.label.trim(),
@@ -417,33 +395,39 @@ export function useManualCodeTableModule({
     setCodeItemFormModal((current) => ({ ...current, busy: true }));
     try {
       if (codeItemFormModal.mode === 'edit' && codeItemFormModal.initial) {
-        await updateManualCodeValue(detailItem.id, codeItemFormModal.initial.id, payload);
-        await loadCodeItems();
+        const updated = await updateManualCodeValue(detailItem.id, codeItemFormModal.initial.id, payload);
+        applyEntryWrite(codeItemFormModal.initial.id, updated);
+        if (hasTable()) await loadCodeItems();
       } else {
         await createManualCodeValue(detailItem.id, payload);
-        setCodeItemPage(1);
-        await loadCodeItems(1);
+        if (hasTable()) await (isEntryForm() ? reloadFirstEntryPage() : loadCodeItems());
       }
+      if (!isEntryForm()) return;
       setCodeItemFormModal({ open: false, mode: 'new', initial: null, busy: false });
       toast.localized("success", () => codeItemFormModal.mode === 'edit' ? t("manualCodeTable.feedback.entryUpdated") : t("manualCodeTable.feedback.entryCreated"));
     } catch (nextError: unknown) {
+      if (!isEntryForm()) return;
       setCodeItemFormErrors(manualApiFormIssues(nextError, ['code', 'label', 'description', 'status']));
       setCodeItemErrorFocusRevision((revision) => revision + 1);
       setCodeItemFormModal((current) => ({ ...current, busy: false }));
     } finally {
-      codeItemSubmitInFlight.current = false;
+      if (isEntryForm()) codeItemSubmitInFlight.current = false;
     }
   };
 
   const changeCodeItemStatus = (item: ManualCodeValue, status: string): void => {
     if (!detailItem) return;
     requireLogin(async () => {
+      if (!isTable()) return;
       try {
-        await updateManualCodeValueStatus(detailItem.id, item.id, status);
+        const updated = await updateManualCodeValueStatus(detailItem.id, item.id, status);
+        applyEntryWrite(item.id, updated);
+        if (!hasTable()) return;
         await loadCodeItems();
+        if (!isTable()) return;
         toast.localized("success", () => t(status === "enabled" ? "manualCodeTable.feedback.enabled" : "manualCodeTable.feedback.disabled", { name: item.code }));
       } catch (nextError: unknown) {
-        toast.localized("error", () => manualCodeTableErrorMessage(nextError, 'entryStatus', t));
+        if (isTable()) toast.localized("error", () => manualCodeTableErrorMessage(nextError, 'entryStatus', t));
       }
     }, 'code_table:write');
   };
@@ -451,19 +435,22 @@ export function useManualCodeTableModule({
   const removeCodeItem = (item: ManualCodeValue): void => {
     if (!detailItem) return;
     requireLogin(async () => {
+      if (!isEntry()) return;
       try {
         await deleteManualCodeValue(detailItem.id, item.id);
-        setCodeItemDetail(null);
+        if (!hasTable()) return;
+        applyEntryWrite(item.id, null);
         await loadCodeItems();
+        if (!isTable()) return;
         toast.localized("success", () => t("manualCodeTable.feedback.deleted", { name: item.code }));
       } catch (nextError: unknown) {
-        toast.localized("error", () => manualCodeTableErrorMessage(nextError, 'deleteEntry', t));
+        if (isTable()) toast.localized("error", () => manualCodeTableErrorMessage(nextError, 'deleteEntry', t));
       }
     }, 'code_table:write');
   };
 
   const submit = async (): Promise<void> => {
-    if (submitInFlight.current || formModal.busy) return;
+    if (!isForm() || submitInFlight.current || formModal.busy) return;
     const payload = {
       tableCode: form.tableCode.trim().toUpperCase(),
       tableName: form.tableName.trim(),
@@ -490,45 +477,56 @@ export function useManualCodeTableModule({
     setFormModal((current) => ({ ...current, busy: true }));
     try {
       if (formModal.mode === 'edit' && formModal.initial) {
-        await updateManualCodeTable(formModal.initial.id, payload);
-        await load();
+        const updated = await updateManualCodeTable(formModal.initial.id, payload);
+        applyTableWrite(formModal.initial.id, updated);
+        await afterRegistrationWrite();
       } else {
         await createManualCodeTable(payload);
-        setPage(1);
-        await load(1);
+        if (isSelected()) {
+          refreshReadiness(value => value + 1);
+          await (isForm() ? reloadFirst() : load());
+        }
       }
+      if (!isForm()) return;
       setFormModal({ open: false, mode: 'new', initial: null, busy: false });
       toast.localized("success", () => formModal.mode === 'edit' ? t("manualCodeTable.feedback.tableUpdated") : t("manualCodeTable.feedback.tableCreated"));
     } catch (nextError: unknown) {
+      if (!isForm()) return;
       setFormErrors(manualApiFormIssues(nextError, ['tableCode', 'tableName', 'style', 'owner', 'status', 'remark']));
       setErrorFocusRevision((revision) => revision + 1);
       setFormModal((current) => ({ ...current, busy: false }));
     } finally {
-      submitInFlight.current = false;
+      if (isForm()) submitInFlight.current = false;
     }
   };
 
   const changeStatus = (item: MockManualCodeTable, status: string): void => {
     requireLogin(async () => {
+      if (!isActive()) return;
       try {
-        await updateManualCodeTableStatus(item.id, status);
-        await load();
+        const updated = await updateManualCodeTableStatus(item.id, status);
+        applyTableWrite(item.id, updated);
+        await afterRegistrationWrite();
+        if (!isActive()) return;
         toast.localized("success", () => t(status === "enabled" ? "manualCodeTable.feedback.enabled" : "manualCodeTable.feedback.disabled", { name: item.tableName }));
       } catch (nextError: unknown) {
-        toast.localized("error", () => manualCodeTableErrorMessage(nextError, 'tableStatus', t));
+        if (isActive()) toast.localized("error", () => manualCodeTableErrorMessage(nextError, 'tableStatus', t));
       }
     }, 'code_table:write');
   };
 
   const remove = (item: MockManualCodeTable): void => {
     requireLogin(async () => {
+      if (!isForm()) return;
       try {
         await deleteManualCodeTable(item.id);
-        await load();
-        setFormModal({ open: false, mode: 'new', initial: null, busy: false });
+        applyTableWrite(item.id, null);
+        await afterRegistrationWrite();
+        if (!isActive()) return;
+        if (isForm()) setFormModal({ open: false, mode: 'new', initial: null, busy: false });
         toast.localized("success", () => t("manualCodeTable.feedback.deleted", { name: item.tableName }));
       } catch (nextError: unknown) {
-        toast.localized("error", () => manualCodeTableErrorMessage(nextError, 'deleteTable', t));
+        if (isForm()) toast.localized("error", () => manualCodeTableErrorMessage(nextError, 'deleteTable', t));
       }
     }, 'code_table:write');
   };
@@ -540,6 +538,7 @@ export function useManualCodeTableModule({
         style: styleFilter,
         status: statusFilter,
       }, governance);
+      if (!isActive()) return;
       if (csv !== null) {
         downloadCsvContent('手工码表清单.csv', csv);
         return;
@@ -554,6 +553,7 @@ export function useManualCodeTableModule({
         style: styleFilter,
         status: statusFilter,
       });
+      if (!isActive()) return;
       const rows = [
         ['表编码', '表名称', '表样式', '负责人', '状态', '说明', '更新时间'],
         ...exportItems.map((item) => [
@@ -568,11 +568,12 @@ export function useManualCodeTableModule({
       ];
       downloadCsvRows('手工码值表清单.csv', rows);
     } catch (exportError: unknown) {
-      toast.localized("error", () => manualCodeTableErrorMessage(exportError, 'export', t));
+      if (isActive()) toast.localized("error", () => manualCodeTableErrorMessage(exportError, 'export', t));
     }
   };
 
   return {
+    readinessRevision,
     items,
     filteredItems,
     total,
@@ -585,6 +586,7 @@ export function useManualCodeTableModule({
     loading,
     error,
     load,
+    afterRegistrationWrite,
     styleFilter,
     setStyleFilter,
     statusFilter,

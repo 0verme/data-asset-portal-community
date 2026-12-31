@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import type { ReactNode } from "react";
 
 import type { MockReportItem, RelatedIndicatorSource, RelatedIndicatorSummary, RelatedTableSummary } from "../../data/reports.ts";
-import { warehouseReferencePath } from "../../utils/catalogId.ts";
+import { catalogDetailPath, warehouseReferencePath } from "../../utils/catalogId.ts";
 import { formatDate, formatDateTime } from "../../utils/date.ts";
 import { RowActions, StatusBadge } from "../common/index.ts";
 import { Icon } from "../ui.tsx";
@@ -187,7 +187,7 @@ export function ReportDetailDrawer({ report, open, onClose, onEdit, onDelete, ca
                 empty={indicatorStatus === "unconfigured" ? t("references.indicatorsUnconfigured") : t("references.indicatorsEmpty")}
                 getHref={(item) => item.availability === "unknown" || !item.indicatorId
                   ? null
-                  : `/indicator-maintenance/${encodeURIComponent(item.indicatorId)}`}
+                  : catalogDetailPath("indicator", item.indicatorId)}
               />
               {(report.relatedIndicators || []).map((indicator) => {
                 const sources = indicator.sources || [];

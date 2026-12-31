@@ -87,7 +87,7 @@ export function buildIndicatorDimensionOptions(
     const label = String(entry?.label ?? "").trim();
     if (label) labels.set(code, label);
     if (ordered.includes(code)) continue;
-    const hasData = counts[code] !== undefined || Number(entry?.count ?? 0) > 0;
+    const hasData = Object.hasOwn(counts, code) || Number(entry?.count ?? 0) > 0;
     if (hasData) ordered.push(code);
   }
 
@@ -113,7 +113,7 @@ export function buildIndicatorDimensionOptions(
 
 export function findIndicatorDimensionOption(
   options: readonly IndicatorDimensionOption[],
-  dimension: string,
+  dimension: string | null,
 ): IndicatorDimensionOption | undefined {
   return options.find((item) => item.value === dimension);
 }

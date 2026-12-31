@@ -3,6 +3,7 @@ import test from "node:test";
 
 import {
   buildNavigationLocation,
+  buildPathname,
   parseInitialLocation,
   resolveHistoryAction,
 } from "./location.ts";
@@ -76,6 +77,17 @@ test("only a bare lineage entry requests the initial graph before URL canonicali
   for (const query of ["rootId=orders", "view=table", "direction=both", "depth=2"]) {
     assert.equal(parseLocation(`/lineage?${query}`).lineageRoute.initialEntry, undefined);
   }
+});
+
+test("reserved new identifiers round trip separately from creation routes", () => {
+  for (const page of ["view", "edit"] as const) {
+    const indicator = { page, id: "new" };
+    const report = { page, code: "new" };
+    assert.deepEqual(parseLocation(buildPathname("indicator", indicator, { page: "users" })).indicatorRoute, indicator);
+    assert.deepEqual(parseLocation(buildPathname("report", report, { page: "users" })).reportRoute, report);
+  }
+  assert.equal(parseLocation("/report-assets/new").reportRoute.page, "new");
+  assert.equal(parseLocation("/indicator-maintenance/new").indicatorRoute.page, "new");
 });
 
 test("initial location parsing restores deep links and query state", () => {
@@ -543,5 +555,19 @@ test("navigation never serializes a rounded asset or field ID into a usable ware
       routes: { asset: { page: "detail", table: "orders", ...ids } },
     });
     assert.equal(built.url, "/data-warehouse");
+  }
+});
+
+test("indicator filter round-trips all records, no assigned dimension and the literal all code independently", () => {
+  for (const dimension of [null, "", "all", "mem", "constructor"]) {
+    const { url } = buildNavigationLocation({
+      module: "indicator",
+      routes: { ...emptyRoutes, indicator: { page: "list", id: null, readiness: "incomplete" } },
+      urlState: { indicator: { filter: { dimension, status: "enabled" } } },
+    });
+    assert.equal(new URL(url, "http://localhost").searchParams.get("dimension"), dimension);
+    const parsed = parseLocation(url);
+    assert.deepEqual(parsed.indicatorFilter, { dimension, status: "enabled" });
+    assert.equal(parsed.indicatorRoute.readiness, "incomplete");
   }
 });

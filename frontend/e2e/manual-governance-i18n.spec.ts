@@ -400,3 +400,53 @@ test("Remote: inspection preserves exact mapping and reference IDs, retries read
   await expect.poll(() => body).toMatchObject({ tableId: registration, assetId: asset, fieldId: column,
     standardVersionId: edition, mappingRevision: "rev-1", processingNote: "test" });
 });
+
+test("Remote: a completed registration refreshes the list without closing a newer draft", async ({ page }) => {
+  const base = "/api/manual-code-tables/registrations";
+  let reads = 0;
+  let release!: () => void;
+  const hold = new Promise<void>(done => { release = done; });
+  await page.route(url => url.pathname.startsWith(base), async route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === base + "/page") reads++;
+    if (path === base + "/assets") return route.fulfill({ json: {
+      items: [{ assetId: 22, tableName: "DIM_REGION" }], hasMore: false,
+    } });
+    if (path === base && route.request().method() === "POST") {
+      await hold;
+      return route.fulfill({ status: 201, json: { data: { tableId: 1, version: 1 } } });
+    }
+    return route.fallback();
+  });
+  const open = page.getByRole("button", { name: "登记物理资产", exact: true }).first();
+  const dialog = page.getByRole("dialog");
+  const navigate = (url: string) => page.evaluate(target => {
+    history.pushState(null, "", target);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  }, url);
+  try {
+    await page.goto("/code-table-maintenance");
+    await open.click();
+    for (const [label, value] of [["物理资产", "DIM_REGION"], ["码表分类", "业务码表"], ["维护方式", "待核实"]] as const) {
+      await dialog.getByRole("combobox", { name: label }).click();
+      await page.getByRole("option", { name: new RegExp(value) }).click();
+    }
+    await dialog.getByLabel("码表用途").fill("first");
+    await dialog.getByLabel("维护负责人").fill("ops");
+    await dialog.getByLabel("操作原因").fill("first saved");
+    const request = page.waitForRequest(req => req.method() === "POST" && new URL(req.url()).pathname === base);
+    await dialog.getByRole("button", { name: "确认保存" }).click();
+    await request;
+    await navigate("/portal");
+    await expect(dialog).toHaveCount(0);
+    await navigate("/code-table-maintenance");
+    await open.click();
+    await dialog.getByLabel("码表用途").fill("new draft");
+    await expect.poll(() => reads).toBe(2);
+    release();
+    await expect.poll(() => reads).toBe(3);
+    await expect(dialog.getByLabel("码表用途")).toHaveValue("new draft");
+  } finally {
+    release();
+  }
+});

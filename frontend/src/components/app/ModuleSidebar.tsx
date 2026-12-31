@@ -53,12 +53,11 @@ function moduleReadinessRefreshKey(
     case "root":
       return `root:${context.root.rootGlobalTotal}:${context.root.roots.length}:${context.root.rootLoading}:${context.root.rootError}`;
     case "indicator":
-      // Refresh on changes to catalog state, not on translated error copy.
-      return `indicator:${context.indicator.indicatorCount}:${context.indicator.indicators.length}:${context.indicator.indicatorLoading}:${Boolean(context.indicator.indicatorError)}`;
+      return `indicator:${context.indicator.readinessRevision}`;
     case "codeTable":
-      return `codeTable:${context.manualCodeTable.stats.total}:${context.manualCodeTable.stats.enabled}:${context.manualCodeTable.items.length}:${context.manualCodeTable.loading}:${Boolean(context.manualCodeTable.error)}`;
+      return `codeTable:${context.manualCodeTable.readinessRevision}`;
     case "report":
-      return `report:${context.report.reportCount}:${context.report.reports.length}:${context.report.reportLoading}:${Boolean(context.report.reportError)}`;
+      return `report:${context.report.readinessRevision}`;
     case "apiAsset":
       return `apiAsset:${context.apiAsset.readinessRevision}`;
     case "push":
@@ -220,9 +219,7 @@ function renderModuleSidebar(module: WorkspaceModuleId, context: AppModuleContex
     root,
     setApiAssetFilter,
     setIndicatorFilter,
-    setIndicatorRoute,
     setReportFilter,
-    setReportRoute,
     setRootRoute,
     setSystemActionIntent,
     setSystemRoute,
@@ -276,7 +273,6 @@ function renderModuleSidebar(module: WorkspaceModuleId, context: AppModuleContex
         indicator={indicator}
         indicatorFilter={indicatorFilter}
         setIndicatorFilter={setIndicatorFilter}
-        setIndicatorRoute={setIndicatorRoute}
         canEdit={canPermission("indicator:write")}
       />
     );
@@ -285,9 +281,7 @@ function renderModuleSidebar(module: WorkspaceModuleId, context: AppModuleContex
     return (
       <ReportSidebar
         report={{ ...report, reportFilter, setReportFilter }}
-        requireLogin={requireLogin}
         canEdit={canPermission("report:write")}
-        setReportRoute={setReportRoute}
       />
     );
   }

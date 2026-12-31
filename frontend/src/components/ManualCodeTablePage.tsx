@@ -204,7 +204,7 @@ function CodeTableDetailPage({ module, canEdit, canGovern, canReadMappings, canR
     <div className="asset-page code-table-page">
       <PageHeader back={{ onClick: module.closeDetail, text: t("manualCodeTable.detail.back") }} title={item.tableName} subtitle={canGovern && item.governance?.identity ? t("manualCodeTable.detail.registration", { name: item.governance.identity.tableName, id: item.id }) : item.tableCode} icon="table" />
       {canGovern ? <GovernanceDetail key={item.id} id={item.id} canEdit={canEdit} canReadMappings={canReadMappings} canReadLineage={canReadLineage}
-        onChanged={() => { void module.load(); }} /> : null}
+        onChanged={() => { void module.afterRegistrationWrite(); }} /> : null}
       <details open={item.bindingState !== "BOUND"}><summary>{t("manualCodeTable.detail.history")}</summary>
       <div className="indicator-detail-grid">
         <div className="indicator-detail-item"><div className="indicator-detail-label">{t("manualCodeTable.detail.code")}</div><div className="indicator-detail-value mono">{item.tableCode}</div></div>
@@ -295,8 +295,8 @@ export function ManualCodeTablePage({ module, query, canEdit, canExport, canRead
     return <ReferenceCandidates canEdit={canEdit} canReadHistory={canReadCandidateHistory} back={() => setCandidateContext(null)} />;
   }
   if (module.detailItem) return <CodeTableDetailPage canReadMappings={canReadMappings} canReadLineage={canReadLineage} module={module} canGovern={canGovern} canEdit={canEdit} />;
-  if (module.loading) return <LoadingState title={t("manualCodeTable.list.loading")} desc={t("manualCodeTable.list.loadingHint")} />;
-  if (module.error) return <ErrorState title={t("manualCodeTable.list.loadFailed")} desc={manualCodeTableErrorMessage(module.error.cause, "loadTables", t)} onRetry={module.load} />;
+  if (!module.formModal.open && module.loading) return <LoadingState title={t("manualCodeTable.list.loading")} desc={t("manualCodeTable.list.loadingHint")} />;
+  if (!module.formModal.open && module.error) return <ErrorState title={t("manualCodeTable.list.loadFailed")} desc={manualCodeTableErrorMessage(module.error.cause, "loadTables", t)} onRetry={module.load} />;
 
   const symbols = canGovern ? [Link, Clock, SealCheck] : [Table, CheckCircle, MinusCircle, SquaresFour];
   const stats: Array<[string, number]> = canGovern ? [
@@ -325,7 +325,7 @@ export function ManualCodeTablePage({ module, query, canEdit, canExport, canRead
         </div>
       </div>
 
-      {canGovern && module.formModal.open && module.formModal.mode === "new" ? <GovernanceForm action="register" onClose={module.closeForm} onSaved={() => {module.closeForm(); void module.load();}} /> : null}
+      {canGovern && module.formModal.open && module.formModal.mode === "new" ? <GovernanceForm action="register" onClose={module.closeForm} onSaved={() => {module.closeForm(); void module.afterRegistrationWrite();}} /> : null}
       <div className="stat-row std-code-stats">{stats.map(([label, value], index) => {
         const Symbol = symbols[index];
         return <div className="stat-card" key={label}>

@@ -399,7 +399,7 @@ export function ReportEditor({
     }
 
     void onSave({
-      code: form.code.trim().toUpperCase(),
+      code: initial && initial.code === form.code ? initial.code : form.code.trim().toUpperCase(),
       name: form.name.trim(),
       alias: form.alias.trim(),
       type: form.type.trim(),

@@ -199,13 +199,14 @@ export async function getManualCodeTablePage(
   page = 1,
   pageSize = 20,
   governance = false,
+  signal?: AbortSignal,
 ): Promise<ManualCodeTablePage> {
   const normalizedPageSize = Math.max(1, Number(pageSize) || 20);
   const normalizedPage = Math.max(1, Number(page) || 1);
   if (API_MODE === 'remote') {
     const payload = await requestRemote<unknown>(governance ? '/manual-code-tables/registrations/page' : '/manual-code-tables/page', {
       exactCatalogIds: governance,
-      params: { ...filters, page: normalizedPage, pageSize: normalizedPageSize },
+      params: { ...filters, page: normalizedPage, pageSize: normalizedPageSize }, signal,
     });
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new ManualCodeTableClientError("client.page", '码值表分页接口返回格式无效');
     const record = payload as Record<string, unknown>;
@@ -238,7 +239,12 @@ export async function getManualCodeTablePage(
       if (!Number.isSafeInteger(statusRecord[key]) || Number(statusRecord[key]) < 0) throw new ManualCodeTableClientError("client.facets", '码值表筛选统计返回格式无效');
     }
     return {
-      items: normalizeCollection(record['items']),
+      items: normalizeCollection(record['items']).map(item => {
+        if (!item || typeof item.id !== 'string' || !item.id.trim()) {
+          throw new ManualCodeTableClientError("client.page", '码值表分页接口返回格式无效');
+        }
+        return item;
+      }),
       total: Number(record['total']),
       page: Number(record['page']),
       pageSize: Number(record['pageSize']),
@@ -340,12 +346,14 @@ export async function updateManualCodeTable(
 ): Promise<MockManualCodeTable> {
   const normalizedPayload = normalizeManualCodeTablePayload(payload);
   if (API_MODE === 'remote') {
-    return detail<MockManualCodeTable>(
+    const saved = detail<MockManualCodeTable>(
       await requestRemote(`/manual-code-tables/${encodeURIComponent(id)}`, {
         method: 'PUT',
         body: normalizedPayload,
       }),
     );
+    if (saved.id !== id) throw new ManualCodeTableClientError("client.page", '码值表分页接口返回格式无效');
+    return saved;
   }
   if (mockItems.some((item) => item.id !== id && item.tableCode === normalizedPayload.tableCode)) {
     throw new ManualCodeTableClientError("client.duplicateTable", `码表编码已存在：${normalizedPayload.tableCode}`, normalizedPayload.tableCode);
@@ -370,12 +378,14 @@ export async function updateManualCodeTable(
 export async function updateManualCodeTableStatus(id: string, status: unknown): Promise<MockManualCodeTable> {
   const normalizedStatus = normalizeManualCodeTableStatus(status);
   if (API_MODE === 'remote') {
-    return detail<MockManualCodeTable>(
+    const saved = detail<MockManualCodeTable>(
       await requestRemote(`/manual-code-tables/${encodeURIComponent(id)}/status`, {
         method: 'PATCH',
         body: { status: normalizedStatus },
       }),
     );
+    if (saved.id !== id) throw new ManualCodeTableClientError("client.page", '码值表分页接口返回格式无效');
+    return saved;
   }
   const current = mockItems.find((item) => item.id === id);
   if (!current) throw new ManualCodeTableClientError("client.missingRegistration", `码表不存在：${id}`, id);
@@ -399,12 +409,13 @@ export async function getManualCodeValuePage(
   filters: ManualCodeValueFilterParams = {},
   page = 1,
   pageSize = 20,
+  signal?: AbortSignal,
 ): Promise<ManualCodeValuePage> {
   const normalizedPage = Math.max(1, Number(page) || 1);
   const normalizedPageSize = Math.max(1, Number(pageSize) || 20);
   if (API_MODE === 'remote') {
     const payload = await requestRemote<unknown>(`/manual-code-tables/${encodeURIComponent(tableId)}/items/page`, {
-      params: { ...filters, page: normalizedPage, pageSize: normalizedPageSize },
+      params: { ...filters, page: normalizedPage, pageSize: normalizedPageSize }, signal,
     });
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new ManualCodeTableClientError("client.entryPage", '码值条目分页接口返回格式无效');
     const record = payload as Record<string, unknown>;
@@ -442,11 +453,14 @@ export async function getManualCodeValuePage(
   };
 }
 
-export async function getManualCodeValue(tableId: string, itemId: string): Promise<ManualCodeValue> {
+export async function getManualCodeValue(tableId: string, itemId: string, signal?: AbortSignal): Promise<ManualCodeValue> {
   if (API_MODE === 'remote') {
-    return normalizeManualCodeValueDetail(await requestRemote(
+    const item = normalizeManualCodeValueDetail(await requestRemote(
       `/manual-code-tables/${encodeURIComponent(tableId)}/items/${encodeURIComponent(itemId)}`,
+      { signal },
     ));
+    if (item.id !== itemId) throw new ManualCodeTableClientError("client.entryResponse", '码值条目接口返回格式无效');
+    return item;
   }
   const item = mockValuesForTable(tableId).find((current) => current.id === itemId);
   if (!item) throw new ManualCodeTableClientError("client.missingEntry", `码值条目不存在：${itemId}`, itemId);
@@ -477,10 +491,12 @@ export async function updateManualCodeValue(
 ): Promise<ManualCodeValue> {
   const normalized = normalizeManualCodeValuePayload(payload);
   if (API_MODE === 'remote') {
-    return normalizeManualCodeValueDetail(await requestRemote(
+    const saved = normalizeManualCodeValueDetail(await requestRemote(
       `/manual-code-tables/${encodeURIComponent(tableId)}/items/${encodeURIComponent(itemId)}`,
       { method: 'PUT', body: normalized },
     ));
+    if (saved.id !== itemId) throw new ManualCodeTableClientError("client.entryResponse", '码值条目接口返回格式无效');
+    return saved;
   }
   requireWritableMockCode(requireMockTable(tableId).tableCode);
   const all = mockValuesForTable(tableId);
@@ -496,10 +512,12 @@ export async function updateManualCodeValueStatus(tableId: string, itemId: strin
   const normalizedStatus = String(status || '').trim().toLowerCase();
   if (!MANUAL_CODE_VALUE_STATUS_VALUES.has(normalizedStatus)) throw new ManualCodeTableClientError("client.entryStatus", '码值条目状态仅支持启用或禁用');
   if (API_MODE === 'remote') {
-    return normalizeManualCodeValueDetail(await requestRemote(
+    const saved = normalizeManualCodeValueDetail(await requestRemote(
       `/manual-code-tables/${encodeURIComponent(tableId)}/items/${encodeURIComponent(itemId)}/status`,
       { method: 'PATCH', body: { status: normalizedStatus } },
     ));
+    if (saved.id !== itemId) throw new ManualCodeTableClientError("client.entryResponse", '码值条目接口返回格式无效');
+    return saved;
   }
   requireWritableMockCode(requireMockTable(tableId).tableCode);
   const all = mockValuesForTable(tableId);

@@ -4,6 +4,7 @@ import { MetricDefinitionCompare } from "./MetricDefinitionCompare.tsx";
 import "./metricMaintenance.css";
 import type { TFunction } from "i18next";
 import { Trans, useTranslation } from "react-i18next";
+import type { IndicatorSummary } from "../api/indicator.ts";
 import type { IndicatorDimensionOption, MockIndicatorItem } from "../data/indicators.ts";
 import {
   findIndicatorDimensionOption,
@@ -273,8 +274,9 @@ function buildFilterChips(
   const chips: IndicatorFilterChip[] = [];
   const dimensionMeta = findIndicatorDimensionOption(dimensionOptions, filter.dimension);
 
-  if (filter.dimension && filter.dimension !== "all" && dimensionMeta) {
-    chips.push({ key: "dimension", label: t("list.dimensionFilter", { value: dimensionMeta.label }) });
+  if (filter.dimension !== null) {
+    const label = dimensionMeta?.label || (filter.dimension ? indicatorDimensionLabel(filter.dimension) : t("list.unassigned"));
+    chips.push({ key: "dimension", label: t("list.dimensionFilter", { value: label }) });
   }
   if (filter.status && filter.status !== "all") {
     const value = filter.status === "enabled" || filter.status === "disabled"
@@ -330,14 +332,14 @@ function IndicatorFilterBar({ filter, query, dimensionOptions, onClearDimension,
 }
 
 interface IndicatorTableProps {
-  indicators: readonly MockIndicatorItem[];
+  indicators: readonly IndicatorSummary[];
   query: string;
   dimensionOptions: readonly IndicatorDimensionOption[];
   pendingIds?: readonly string[] | undefined;
   canEdit: boolean;
   onView: (indicatorId: string, buttonId?: string) => void;
   onEdit: (indicatorId: string) => void;
-  onToggleStatus: (indicator: MockIndicatorItem) => void | Promise<unknown>;
+  onToggleStatus: (indicator: IndicatorSummary) => void | Promise<unknown>;
 }
 
 function IndicatorTable({ indicators, query, dimensionOptions, pendingIds = [], canEdit, onView, onEdit, onToggleStatus }: IndicatorTableProps) {
@@ -412,7 +414,7 @@ function IndicatorTable({ indicators, query, dimensionOptions, pendingIds = [], 
 }
 
 interface IndicatorCardLayoutProps {
-  indicators: readonly MockIndicatorItem[];
+  indicators: readonly IndicatorSummary[];
   query: string;
   dimensionOptions: readonly IndicatorDimensionOption[];
   onView: (indicatorId: string) => void;
@@ -448,7 +450,7 @@ function IndicatorCardLayout({ indicators, query, dimensionOptions, onView }: In
 }
 
 interface IndicatorGroupLayoutProps {
-  indicators: readonly MockIndicatorItem[];
+  indicators: readonly IndicatorSummary[];
   query: string;
   dimensionOptions: readonly IndicatorDimensionOption[];
   onView: (indicatorId: string) => void;
@@ -480,8 +482,8 @@ function IndicatorGroupLayout({ indicators, query, dimensionOptions, onView }: I
 }
 
 export interface IndicatorPageProps {
-  indicators: readonly MockIndicatorItem[];
-  allIndicators: readonly MockIndicatorItem[];
+  indicators: readonly IndicatorSummary[];
+  allIndicators: readonly IndicatorSummary[];
   total?: number | undefined;
   overallCount?: number | undefined;
   query: string;
@@ -497,7 +499,7 @@ export interface IndicatorPageProps {
   onView: (indicatorId: string, buttonId?: string) => void;
   onCloseDetail: () => void;
   onEdit: (indicatorId: string) => void;
-  onToggleStatus: (indicator: MockIndicatorItem) => void | Promise<unknown>;
+  onToggleStatus: (indicator: IndicatorSummary) => void | Promise<unknown>;
   onClearActionError: () => void;
   onClearDimension: () => void;
   onClearStatus: () => void;
@@ -532,7 +534,6 @@ export function IndicatorPage({
 }: IndicatorPageProps) {
   const { t } = useTranslation("indicator");
   const activeDimension = findIndicatorDimensionOption(dimensionOptions, filter.dimension);
-  const hasActiveDimension = Boolean(activeDimension && activeDimension.value !== "all");
 
   return (
     <div className="indicator-page" data-metric-page="">
@@ -542,7 +543,7 @@ export function IndicatorPage({
           <div className="page-sub">
             <Trans t={t} i18nKey="list.summary" count={total} components={{ b: <b /> }} />
             {dimensionOptions.length ? <Trans t={t} i18nKey="list.dimensions" count={dimensionOptions.length} components={{ b: <b /> }} /> : null}
-            {hasActiveDimension && activeDimension ? <Trans t={t} i18nKey="list.currentDimension" values={{ value: activeDimension.label }} components={{ b: <b /> }} /> : null}
+            {activeDimension ? <Trans t={t} i18nKey="list.currentDimension" values={{ value: activeDimension.label }} components={{ b: <b /> }} /> : null}
             {overallCount !== total ? <Trans t={t} i18nKey="list.total" values={{ value: overallCount }} components={{ b: <b /> }} /> : null}
           </div>
         </div>

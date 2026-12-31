@@ -79,9 +79,9 @@ The following routes intentionally accept anonymous requests:
 | `GET /api/field-mappings/export` | `401` for guests by default; `PUBLIC_CATALOG_EXPORT_ENABLED=true` opts into profile-projected anonymous CSV export |
 | `GET /api/lineage/*` | `200`; public graph metadata with sensitive nested values redacted |
 | `GET /api/roots/*` | `200`; root dictionary metadata |
-| `GET /api/indicators/*` | `200`; indicator metadata |
+| `GET /api/indicators/*` | `200` for indicator metadata, including paged summaries and the explicit `/{indicator_id}/detail` route |
 | `GET /api/indicator-path/tree` | `200`; enabled indicator path tree, profile-projected |
-| `GET /api/reports/*` | `200` for report lists and details without audit actors. Editor options and suggestions require the permission below |
+| `GET /api/reports/*` | `200` for report lists, paged summaries and details (including `/{report_code}/detail`) without audit actors. Editor options and suggestions require the permission below |
 | `GET /api/reports/options`, `GET /api/reports/references/values` | `401` for guests. Reading editor dictionaries, people, and free-text history requires `report:write` |
 | `GET /api/api-assets/*` | `200`; API catalog metadata without examples/credentials/audit actors |
 | `GET /api/manual-code-tables` and `GET /api/manual-code-tables/{table_id}` | `200`; table-level code metadata without audit actors |

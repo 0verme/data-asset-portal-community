@@ -2,11 +2,11 @@ import { useState } from "react";
 import { ArrowsLeftRight, ArrowUpRight, CaretDown } from "@phosphor-icons/react";
 import { useTranslation } from "react-i18next";
 import { Button, Select } from "../ui/index.ts";
-import type { MockIndicatorItem } from "../data/indicators.ts";
+import type { IndicatorSummary } from "../api/indicator.ts";
 
 // Comparison intentionally uses only records already visible on the current page.
 export function MetricDefinitionCompare({ indicators, onView }: {
-  indicators: readonly MockIndicatorItem[];
+  indicators: readonly IndicatorSummary[];
   onView: (id: string, buttonId?: string) => void;
 }) {
   const { t } = useTranslation("indicator");

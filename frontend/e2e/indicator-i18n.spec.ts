@@ -30,16 +30,18 @@ test("Mock: switching language keeps indicator drafts and updates visible valida
 test("Remote: switching language keeps a failed indicator detail request and its diagnostic", async ({ page }) => {
   test.skip(!remote, "Exercises the remote HTTP contract.");
   // Detail and list load independently. Keep the list pending until the
-  // diagnostic is visible, then observe the sidebar refresh it triggers.
+  // diagnostic is visible, then retry the unavailable metric independently.
   let releaseList!: () => void;
   const pendingList = new Promise<void>(resolve => { releaseList = resolve; });
   let listReleased = false;
+  let readinessCalls = 0;
   await page.route(url => url.pathname.startsWith("/api/"), async route => {
     const { pathname: path, searchParams } = new URL(route.request().url());
     if (path === "/api/indicators/TEST_42") {
       return route.fulfill({ contentType: "text/html", body: "<html></html>" });
     }
     if (path === "/api/portal/readiness" && searchParams.get("module") === "indicator") {
+      readinessCalls += 1;
       return route.fulfill({ json: { data: { status: "unavailable",
         definition: listReleased ? "After indicator list" : "Before indicator list" } } });
     }
@@ -71,7 +73,11 @@ test("Remote: switching language keeps a failed indicator detail request and its
     releaseList();
   }
   await expect(filters).not.toHaveAttribute("aria-busy", "true");
+  await expect(readiness).toContainText("Before indicator list");
+  expect(readinessCalls).toBe(1);
+  await readiness.getByRole("button").click();
   await expect(readiness).toContainText("After indicator list");
+  expect(readinessCalls).toBe(2);
   await switchLocale("en-US", async () => {
     await expect(error).toContainText("The API returned HTML instead of JSON");
     await expect(error.getByRole("heading")).toHaveText("Unable to load indicator information");

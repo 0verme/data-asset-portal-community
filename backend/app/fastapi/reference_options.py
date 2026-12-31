@@ -40,8 +40,6 @@ def indicator_query(
     ids: list[IndicatorId] | None = Query(None, max_length=MAX_REFERENCE_IDS),
     query: dict = Depends(reference_page),
 ):
-    if ids is not None:
-        ids = [item.strip() for item in ids]
-        if not all(ids):
-            raise HTTPException(422, "Expected non-empty indicator IDs.")
+    if ids is not None and not all(item.strip() for item in ids):
+        raise HTTPException(422, "Expected non-empty indicator IDs.")
     return _selection(query, ids)

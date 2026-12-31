@@ -27,8 +27,9 @@ class ReportLineageResolverTests(unittest.TestCase):
             20: {"assetId": 20, "tableName": "events", "schemaName": "archive", "qualifiedName": "archive.events"},
             30: {"assetId": 30, "tableName": "events", "schemaName": "warehouse", "qualifiedName": "warehouse.events"},
         }
-        self.service._asset_lookup = MagicMock(side_effect=lambda ids: {
-            asset_id: assets[asset_id] for asset_id in ids if asset_id in assets
+        self.service._asset_lookup = MagicMock(side_effect=lambda ids, *, summary=False: {
+            asset_id: {"asset_id": asset_id} if summary else assets[asset_id]
+            for asset_id in ids if asset_id in assets
         })
 
     def _report_item(self):
@@ -86,6 +87,17 @@ class ReportLineageResolverTests(unittest.TestCase):
         self.assertFalse(metrics["METRIC_DELETED"].get("sources"))
         requested_asset_ids = self.service._asset_lookup.call_args.args[0]
         self.assertEqual({10, 20, 30, 77, 99}, requested_asset_ids)
+
+    def test_summary_matches_resolved_counts_without_source_or_field_reads(self):
+        full = self.service._resolve_item_relations([self._report_item()])[0]
+        self.service._asset_lookup.reset_mock()
+        self.service._indicator_source_rows.reset_mock()
+        self.service._field_lookup.reset_mock()
+        brief = self.service._resolve_item_relations([self._report_item()], summary=True)[0]
+        self.assertEqual({k: v for k, v in full.items() if k not in ("relatedTables", "relatedIndicators")}, brief)
+        self.service._asset_lookup.assert_called_once_with({10, 20, 77}, summary=True)
+        self.service._indicator_source_rows.assert_not_called()
+        self.service._field_lookup.assert_not_called()
 
     def test_unconfigured_report_relations_are_not_reported_as_unknown(self):
         report = self.service._resolve_item_relations([{

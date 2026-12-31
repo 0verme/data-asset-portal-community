@@ -34,6 +34,11 @@ KIND_ACCESS = {
 CONSUMERS = ("indicator", "report", "push", "api")
 
 
+def _catalog_segment(code: str) -> str:
+    """Reserve the literal new path for creation, as in the portal router."""
+    return "%6Eew" if code == "new" else quote(code, safe="")
+
+
 class ImpactReader(LineageDatabaseReader):
     def visible_kinds(self, permissions, admin):
         mod = menu_table.c
@@ -311,7 +316,7 @@ def catalog_relations(reader, snapshot, nodes, visible, budget):
                         row["indicator_name"],
                         "snapshot_indicator",
                         edge["edge_id"],
-                        "/indicator-maintenance/" + quote(code, safe=""),
+                        "/indicator-maintenance/" + _catalog_segment(code),
                     )
             confirmed = defaultdict(dict)
             sources = reader.corroborated_tables(list(indicators), budget + 1)
@@ -356,7 +361,7 @@ def catalog_relations(reader, snapshot, nodes, visible, budget):
                         row["indicator_name"],
                         relation,
                         row["ref"],
-                        "/indicator-maintenance/" + quote(code, safe=""),
+                        "/indicator-maintenance/" + _catalog_segment(code),
                     )
     if bindings and "api" in visible:
         for row in bounded(reader.apis(list(by_name), budget + 1), "api"):
@@ -381,7 +386,7 @@ def catalog_relations(reader, snapshot, nodes, visible, budget):
             status["report"] = "partial"
         for row in bounded(reader.reports(budget + 1), "report"):
             code = row["report_code"]
-            detail = "/report-assets/" + quote(code, safe="")
+            detail = "/report-assets/" + _catalog_segment(code)
             for ref in _decode_json(row["related_tables_json"], []):
                 ident = ref.get("assetId") if isinstance(ref, dict) else None
                 if str(ident).isdigit():

@@ -12,9 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCatalogDetail, useCatalogPage, useCatalogViewRefresh, useCatalogVisit } from './useCatalogPage.ts';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 
-import { createReport, deleteReport, getReportDetail, getReportPage, updateReport, type ReportPageResult } from '../api/report.ts';
+import { createReport, deleteReport, getReportDetail, getReportSummaryPage, updateReport, type ReportSummary } from '../api/report.ts';
 import type { MockReportItem } from '../data/reports.ts';
 import { isUnauthorizedError } from '../api/http.ts';
 import { i18n } from '../i18n/index.ts';
@@ -55,6 +56,7 @@ export interface ReportFacets {
 }
 
 export interface UseReportModuleProps {
+  owner: string;
   active?: boolean | undefined;
   query: string;
   reportRoute: ReportRoute;
@@ -67,7 +69,8 @@ export interface UseReportModuleProps {
 }
 
 export interface UseReportModuleResult {
-  reports: MockReportItem[];
+  readinessRevision: number;
+  reports: ReportSummary[];
   reportLoading: boolean;
   reportError: string;
   reportLoaded: boolean;
@@ -95,12 +98,13 @@ export interface UseReportModuleResult {
   handleSaveReport: (payload: MockReportItem) => Promise<void>;
   handleDeleteReport: (reportCode?: string) => Promise<void>;
   reportFacets: ReportFacets;
-  filteredReports: EnrichedReportItem[];
+  filteredReports: ReportSummary[];
   currentReportEdit: MockReportItem | null;
   currentReportDetail: EnrichedReportItem | null;
 }
 
 export function useReportModule({
+  owner,
   active,
   query,
   reportRoute,
@@ -114,11 +118,6 @@ export function useReportModule({
   const { t } = useTranslation("report");
   const readiness = reportRoute.readiness;
   const listRoute = readiness ? { ...DEFAULT_REPORT_ROUTE, readiness } : DEFAULT_REPORT_ROUTE;
-  const [reports, setReports] = useState<MockReportItem[]>([]);
-  const [reportLoading, setReportLoading] = useState(false);
-  const [listFailure, setListFailure] = useState<{ error: unknown } | null>(null);
-  const reportError = listFailure ? reportLoadMessage(listFailure.error, "list", t) : "";
-  const [reportLoaded, setReportLoaded] = useState(false);
   const [reportSaveBusy, setReportSaveBusy] = useState(false);
   const [fieldIssues, setFieldIssues] = useState<ReportFieldIssues>({});
   const reportSaveFieldErrors = useMemo(() => localizeReportFieldIssues(fieldIssues, t), [fieldIssues, t]);
@@ -126,78 +125,39 @@ export function useReportModule({
     useState<FormFieldErrors | null>(null);
   const reportSaveInFlight = useRef(false);
 
-  const [reportPage, setReportPage] = useState(1);
-  const [reportPageSize, setReportPageSize] = useState(20);
   const [reportSort, setReportSort] = useState('code:asc');
-  const [pageData, setPageData] = useState<ReportPageResult | null>(null);
-  const listSequence = useRef(0);
-  const listKey = JSON.stringify([active, reportRoute.readiness, query, reportFilter, reportPage, reportPageSize, reportSort, canEdit]);
-  const latestListKey = useRef(listKey);
-  latestListKey.current = listKey;
-  const [detail, setDetail] = useState<{ key: string; item: MockReportItem | null; error?: unknown }>({ key: '', item: null });
-  const [detailVersion, setDetailVersion] = useState(0);
-  const detailKey = JSON.stringify([active, reportRoute.page, reportRoute.code, canEdit, detailVersion]);
-  const latestDetailKey = useRef(detailKey);
-  latestDetailKey.current = detailKey;
-  const needsDetail = ['view', 'edit'].includes(reportRoute.page) && Boolean(reportRoute.code);
-  const reportDetailLoading = needsDetail && detail.key !== detailKey;
-  const reportDetailError = needsDetail && detail.key === detailKey && 'error' in detail
-    ? reportLoadMessage(detail.error, 'detail', t, reportRoute.code) : '';
-
-  const loadReportData = useCallback(async (): Promise<void> => {
-    const sequence = ++listSequence.current;
-    setReportLoading(true);
-    setListFailure(null);
-    try {
-      const result = await getReportPage({
-        readiness: reportRoute.readiness,
-        keyword: query, type: reportFilter.type === 'all' ? undefined : reportFilter.type || undefined,
-        status: reportFilter.status === 'all' ? undefined : reportFilter.status || undefined,
-        ownerDept: reportFilter.ownerDept === 'all' ? undefined : reportFilter.ownerDept || undefined,
-        page: reportPage, pageSize: reportPageSize,
-        sortKey: reportSort.split(':')[0], sortDirection: reportSort.split(':')[1],
-      });
-      if (sequence !== listSequence.current || latestListKey.current !== listKey) return;
-      if (result.pageSize !== reportPageSize) setReportPageSize(result.pageSize);
-      const lastPage = Math.max(1, Math.ceil(result.total / result.pageSize));
-      if (reportPage > lastPage) { setReportPage(lastPage); return; }
-      setReports(result.items);
-      setPageData(result);
-      setReportLoaded(true);
-    } catch (error: unknown) {
-      if (sequence === listSequence.current && latestListKey.current === listKey) {
-        setListFailure({ error });
-      }
-    } finally {
-      if (sequence === listSequence.current && latestListKey.current === listKey) setReportLoading(false);
-    }
-  }, [reportRoute.readiness, query, reportFilter, reportPage, reportPageSize, reportSort, listKey]);
-  const reloadRef = useRef(loadReportData);
-  reloadRef.current = loadReportData;
+  const scope = active ? JSON.stringify([owner, canEdit]) : null;
+  const [readinessRevision, refreshReadiness] = useState(0);
+  const { isSelected } = useCatalogVisit(scope);
+  const visit = active ? JSON.stringify([scope, reportRoute.page, reportRoute.code]) : null;
+  const { isCurrent } = useCatalogVisit(visit);
+  const {
+    data: pageData, failure, loading: reportLoading, page: reportPage, pageSize: reportPageSize,
+    setPage: setReportPage, setPageSize: setReportPageSize, reload: loadReportData,
+  } = useCatalogPage(scope, JSON.stringify([readiness, query, reportFilter, reportSort]), (page, pageSize, signal) =>
+    getReportSummaryPage({
+      readiness, keyword: query, type: reportFilter.type || undefined,
+      status: reportFilter.status || undefined, ownerDept: reportFilter.ownerDept || undefined,
+      page, pageSize, sortKey: reportSort.split(':')[0], sortDirection: reportSort.split(':')[1],
+    }, signal));
+  const reports = pageData?.items ?? [];
+  const reportLoaded = pageData !== null;
+  const reportError = failure ? reportLoadMessage(failure.cause, 'list', t) : '';
+  const code = reportRoute.code;
+  const needsDetail = ['view', 'edit'].includes(reportRoute.page) && code;
+  const detail = useCatalogDetail(needsDetail ? visit : null, signal => getReportDetail(code || '', signal));
+  const refreshView = useCatalogViewRefresh(
+    reportRoute.page === 'view' ? code : null, detail.data?.code, detail.retry,
+  );
+  const reportDetailLoading = detail.loading;
+  const reportDetailError = detail.failure ? reportLoadMessage(detail.failure.cause, 'detail', t, code) : '';
 
   useLayoutEffect(() => {
-    if (active) void loadReportData();
-    return () => { listSequence.current += 1; };
-  }, [active, loadReportData]);
-
-  useEffect(() => {
-    setReportPage(1);
-  }, [reportRoute.readiness, query, reportFilter, reportPageSize, reportSort]);
-
-  useEffect(() => {
-    if (!active || !needsDetail || !reportRoute.code) return;
-    let cancelled = false;
-    void getReportDetail(reportRoute.code).then((item) => {
-      if (!cancelled && latestDetailKey.current === detailKey) {
-        setDetail({ key: detailKey, item });
-      }
-    }).catch((error: unknown) => {
-      if (!cancelled && latestDetailKey.current === detailKey) {
-        setDetail({ key: detailKey, item: null, error });
-      }
-    });
-    return () => { cancelled = true; };
-  }, [active, needsDetail, reportRoute.code, detailKey]);
+    reportSaveInFlight.current = false;
+    setReportSaveBusy(false);
+    setFieldIssues({});
+    setReportSaveFieldErrorFocusRequest(null);
+  }, [visit]);
 
   const clearReportSaveFieldError = (field: string): void => {
     setFieldIssues((current) => {
@@ -241,6 +201,7 @@ export function useReportModule({
   };
 
   const handleSaveReport = async (payload: MockReportItem): Promise<void> => {
+    if (!isCurrent()) return;
     if (!canEdit) {
       setAuthError('');
       setLoginOpen(true);
@@ -253,19 +214,21 @@ export function useReportModule({
     setReportSaveFieldErrorFocusRequest(null);
     setReportSaveBusy(true);
     try {
-      if (isEditing && reportRoute.code) {
-        await updateReport(reportRoute.code, payload);
-      } else {
-        await createReport(payload);
-      }
-      await reloadRef.current();
+      const previous = detail.data?.code;
+      if (reportRoute.page === 'edit' && !previous) return;
+      const saved = previous ? await updateReport(previous, payload) : await createReport(payload);
+      if (!isSelected()) return;
+      refreshView(previous, saved.code);
+      refreshReadiness(value => value + 1);
+      await loadReportData();
+      if (!isCurrent()) return;
       toast.localized('success', () => i18n.t(isEditing ? 'report:feedback.updated' : 'report:feedback.created'));
       setFieldIssues({});
       setReportSaveFieldErrorFocusRequest(null);
       setReportRoute(listRoute);
       scrollMainToTop();
     } catch (error: unknown) {
-      if (isUnauthorizedError(error)) return;
+      if (!isCurrent() || isUnauthorizedError(error)) return;
       const mappedErrors = reportApiFieldIssues(error);
       const hasFieldErrors = Object.keys(mappedErrors.fieldIssues).length > 0;
       if (hasFieldErrors) {
@@ -276,13 +239,15 @@ export function useReportModule({
         toast.localized('error', () => reportActionErrorMessage(error, i18n.getFixedT(null, 'report')));
       }
     } finally {
-      reportSaveInFlight.current = false;
-      setReportSaveBusy(false);
+      if (isCurrent()) {
+        reportSaveInFlight.current = false;
+        setReportSaveBusy(false);
+      }
     }
   };
 
   const handleDeleteReport = async (reportCode?: string): Promise<void> => {
-    if (!reportCode) return;
+    if (!isCurrent() || !reportCode || reportCode !== detail.data?.code) return;
     if (!canEdit) {
       setAuthError('');
       setLoginOpen(true);
@@ -290,26 +255,22 @@ export function useReportModule({
     }
     try {
       await deleteReport(reportCode);
-      await reloadRef.current();
-      if (reportRoute.code === reportCode) {
-        setReportRoute(listRoute);
-      }
+      if (!isSelected()) return;
+      if (!isCurrent()) refreshView(reportCode);
+      refreshReadiness(value => value + 1);
+      await loadReportData();
+      if (!isCurrent()) return;
+      setReportRoute(listRoute);
       toast.localized('success', () => i18n.t('report:feedback.deleted'));
       scrollMainToTop();
     } catch (error: unknown) {
-      if (!isUnauthorizedError(error)) toast.localized('error', () => reportActionErrorMessage(error, i18n.getFixedT(null, 'report')));
+      if (isCurrent() && !isUnauthorizedError(error)) toast.localized('error', () => reportActionErrorMessage(error, i18n.getFixedT(null, 'report')));
     }
   };
 
   const reportFacets = pageData?.facets || { type: {}, status: {}, ownerDept: {} };
-  const filteredReports = useMemo<EnrichedReportItem[]>(() => reports.map((item) => ({
-    ...item,
-    relatedTableCount: getRelatedTableCount(item),
-    relatedIndicatorCount: getRelatedIndicatorCount(item),
-    relatedTableUnknownCount: getUnknownCount(item.relatedTableUnknownCount),
-    relatedIndicatorUnknownCount: getUnknownCount(item.relatedIndicatorUnknownCount),
-  })), [reports]);
-  const current = detail.key === detailKey ? detail.item : null;
+  const filteredReports = reports;
+  const current = detail.data;
   const currentReportEdit = reportRoute.page === 'edit' ? current : null;
   const currentReportDetail: EnrichedReportItem | null = reportRoute.page === 'view' && current ? {
     ...current,
@@ -320,13 +281,14 @@ export function useReportModule({
   } : null;
 
   return {
+    readinessRevision,
     reports,
     reportLoading,
     reportError,
     reportLoaded,
     reportTotal: pageData?.total || 0, reportCount: pageData?.stats.reportCount || 0,
     reportPage, setReportPage, reportPageSize, setReportPageSize, reportSort, setReportSort,
-    reportDetailLoading, reportDetailError, retryReportDetail: () => setDetailVersion((version) => version + 1),
+    reportDetailLoading, reportDetailError, retryReportDetail: detail.retry,
     loadReportData,
     reportSaveBusy,
     reportSaveFieldErrors,

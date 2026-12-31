@@ -180,7 +180,7 @@ for the complete route classification, redaction boundary and direct API matrix.
 | `/api/reports/references/values` | 需要 `report:write`。必传 `kind=people`、`kind=statCalibers` 或 `kind=dataDelays`，返回字符串选项 | 去重后按值排序 |
 
 - 分页模式接受 `page`、`pageSize` 和 `keyword`。页码从 1 开始，默认每页 20 项，最大 200 项。关键词在候选的可见名称、编码和辅助标签中按字面子串匹配，`%`、`_`、`~` 视作普通字符。隐藏的 schema 和全名不参与匹配。引用标签中嵌入的连接 URI 整段隐藏，凭据、路径和受限的连接定位信息在搜索、去重和计数前按相同规则脱敏。返回 `{items, page, pageSize, total}`，`total` 为完整筛选结果条数，越界页返回空数组并保留总数。
-- 表、字段和指标支持批量回显。重复传递 `ids` 参数，每次最多 100 个，例如 `GET /api/assets/references/fields?ids=12&ids=37`。只提交选中的 ID，空集合跳过请求。指标编码按原始拼写精确回显，大小写和重音不同的编码不能互相替代。回显模式不与分页、搜索或 `assetId` 混用，`page=1`，`pageSize` 为去重后的请求 ID 数，`total` 为命中数。缺失的旧引用保留原标识和快照，不能用同名条目替换。跨 schema 同名表按 `assetId` 分开，原本只存表名的消费者保持其名称契约。
+- 表、字段和指标支持批量回显。重复传递 `ids` 参数，每次最多 100 个，例如 `GET /api/assets/references/fields?ids=12&ids=37`。只提交选中的 ID，空集合跳过请求。指标编码按原始拼写精确回显，大小写、重音和首尾空白不同的编码不能互相替代。全空白编码返回 422。回显模式不与分页、搜索或 `assetId` 混用，`page=1`，`pageSize` 为去重后的请求 ID 数，`total` 为命中数。缺失的旧引用保留原标识和快照，不能用同名条目替换。跨 schema 同名表按 `assetId` 分开，原本只存表名的消费者保持其名称契约。
 - 报表人员取自所有未删除报表的负责人、维护人和未删除表的负责人。统计口径与时效优先使用自定义文字，再取结构化编码，最后沿用报表详情的旧字段推导。旧描述中有重叠口径时优先匹配长词，例如“上一自然周”优先于“自然周”。自由文本候选按需翻页，不需要读取报表正文或关联 JSON。
 - `GET /api/reports/options` 同样需要 `report:write`，独立返回 `options` 中的报表类型、周期、统计口径、时效和部门字典。类型、部门、周期合并相应历史值，周期同时保留旧频率和详情展示值，读取和保存使用相同的首尾空白处理。需要脱敏的字典值或脱敏占位符不会作为写入选项返回。字典失败或候选失败时分别提示并允许重试，不能用演示值替代。
 - 非法作用域、空 ID 或超出批量上限返回 422，数据源故障返回 503。先部署提供这些增量接口的服务，再升级编辑器。回退时先还原编辑器。原有完整列表、详情和导出接口保留原契约。
@@ -895,6 +895,7 @@ Base Path: `/api/indicators`
 - `GET /api/indicators/dimensions`（维度目录）
 - `GET /api/indicators/references/items`（[编辑器引用候选](#编辑器引用候选)）
 - `GET /api/indicators/{indicatorId}`
+- `GET /api/indicators/{indicatorId}/detail`（编码与 `dimensions` 同名时使用）
 - `POST /api/indicators`
 - `PUT /api/indicators/{indicatorId}`
 - `PATCH /api/indicators/{indicatorId}/status`
@@ -904,8 +905,11 @@ Base Path: `/api/indicators`
 
 `GET /api/indicators`
 
+- `summary=true` 直接启用分页，省略页码时从第一页开始。列表项只含 `id`、`name`、`meaning`、`dimension`、`caliber`、`caliberFormula`、`aggregation`、`path`、`status`、`registrar`、`registeredAt` 中可见的字段。公式和聚合方式用于比较，来源与口径 SQL 按需从详情读取。默认 `summary=false` 保留原有字段。
+- `includeDimensions=true` 同样启用分页，并用本次请求的全局分面生成 `dimensions`。各项的 `code`、`label` 和 `count`、排序和权限沿用维度目录。首次进入和成功新增、修改、删除后可随列表取回目录，后续翻页与筛选只更新分面。省略此参数时响应不含 `dimensions`。
+- 页面地址省略 `dimension` 表示全部，`dimension=` 表示未标注并向 API 传 `dimensionUnassigned=true`，`dimension=all` 匹配实际业务码 `all`。有显式维度时以该值为准，缺少维度字段的旧记录才从路径推导。切换筛选保留搜索词和待完善范围。
 - `keyword` 按调用者可见的编码、名称、含义、口径、公式、SQL、路径和登记人做字面子串检索，同时搜索当前来源可见的表名、限定名、字段名及字段中文名。严格公开模式下不按隐藏的限定名检索。没有活动来源关系时，沿用单来源表头可解析的现表名、限定名和字段名。父表失效后，保留原有快照并标记未知，不用残留字段覆盖快照。
-- 不传分页参数时保留完整集合及历史表名、字段名的快照检索。传入 `page`、`pageSize` 或 `limit` 后按当前关系检索。`total` 是筛选后的精确总数，越界保留页码并返回空数组。`facets` 和 `stats.indicatorCount` 始终覆盖全部未删除指标。
+- 省略分页参数和两个开关时保留完整集合及历史表名、字段名的快照检索。传入 `page`、`pageSize`、`limit`、`summary=true` 或 `includeDimensions=true` 后按当前关系检索。`total` 是筛选后的精确总数，越界保留页码并返回空数组。`facets` 和 `stats.indicatorCount` 始终覆盖全部未删除指标。
 - `dimension`：维度码，大小写不敏感。取值完全由数据决定 —— 系统不内置任何合法业务维度清单，任何符合存储格式的码（`^[A-Za-z][A-Za-z0-9_]{0,15}$`）都可直接筛选；格式非法的值不命中任何行（不会回退成「未标注」桶）
 - `status`：`enabled` / `disabled`
 
@@ -913,7 +917,7 @@ Base Path: `/api/indicators`
 
 #### 指标保存与来源
 
-- 新建、编辑时，编码去除首尾空白后须以英文字母开头，只含英文字母、数字和下划线，最多 64 个字符。保存为大写。修改可沿用当前编码，改码成功后原编码可复用。已停用或软删除的记录仍占用编码。重码返回 HTTP 409 和 `INDICATOR_ALREADY_EXISTS`。
+- 新建、编辑时，编码去除首尾空白后须以英文字母开头，只含英文字母、数字和下划线，最多 64 个字符。新建或改码时保存为大写。修改其他字段并沿用原编码时保留历史拼写，改码成功后原编码可复用。已停用或软删除的记录仍占用编码。重码返回 HTTP 409 和 `INDICATOR_ALREADY_EXISTS`。
 - `sources` 按提交顺序保存。每项由 `assetId` 和可空的 `fieldId` 指定。只给字段时，根据该字段的实际归属补全表。表级引用和字段级引用分别保留，重复的同一对编号仅保留第一次。第一项同时回填旧的单来源字段和名称快照。不能把不存在、已删除或归属不符的表和字段当作有效来源保存。列表和详情仍可展示历史快照及不可解析的来源。旧数据中无法无损表示为整数的表或字段编号会令该对引用标为未知，两个编号均返回 `null`，不推断归属或降为表级来源。库内全角数字等无法与整型主键相等的文本也按此规则处理。指标和报表只有首项原始编号对与旧单来源一致时才沿用其快照。其他项只展示自身可核实的名称。重新提交前需要修正或移除该项。
 - 编辑时省略来源数组及两个单来源编号会沿用当前来源。提供空数组会清空来源。仅提交旧的单来源编号时按单来源处理。响应里的编号仍为 JSON 整数。表和字段编号是正整数，上限为 `9223372036854775807`。不能无损处理大整数的客户端应保留数字原文，写入时可传十进制字符串。布尔值、分数、超出安全整数范围的浮点数和越界编号返回 HTTP 422。
 - 按去重后的来源编号分批校验，不按来源个数逐项查库。更改内容、修改状态和删除均在同一事务内锁定当前指标，再读取旧值。发生并发唯一键冲突时整笔回滚。确认编码已被占用时按重码处理，其他写入键冲突返回 HTTP 409 和 `CONCURRENT_WRITE_CONFLICT`，请刷新后重试。未成功的请求不留下部分来源、变更历史或成功操作日志。
@@ -1005,6 +1009,7 @@ Base Path: `/api/reports`
 - `GET /api/reports/options`（报表写入字典）
 - `GET /api/reports/references/values`（[编辑器引用候选](#编辑器引用候选)）
 - `GET /api/reports/{reportCode}`
+- `GET /api/reports/{reportCode}/detail`（编码与 `options` 同名时使用）
 - `POST /api/reports`
 - `PUT /api/reports/{reportCode}`
 - `DELETE /api/reports/{reportCode}`
@@ -1013,6 +1018,7 @@ Base Path: `/api/reports`
 
 `GET /api/reports`
 
+- `summary=true` 直接启用分页，列表项包含 `code`、`name`、`type`、`purpose`、`ownerDept`、`status` 和两类关联的有效数、未知数及状态，沿用完整详情的去重和有效性判断。具体字段为 `relatedTableCount`、`relatedTableUnknownCount`、`relatedTablesStatus`、`relatedIndicatorCount`、`relatedIndicatorUnknownCount`、`relatedIndicatorsStatus`。默认 `summary=false` 保留原有字段。
 - `keyword`：模糊匹配 `code`、`name`、`alias`、`ownerName`、`ownerDept`、`domain`、`purpose`
 - `type`：按报表类型过滤
 - `domain`：按主题域过滤
@@ -1021,7 +1027,19 @@ Base Path: `/api/reports`
 
 报表和指标均按调用者可见的文本检索，隐藏的人员和凭据不参与匹配。关键词含空字符（U+0000）时返回零匹配，避免数据库截断后扩大结果范围。报表类型、主题域、状态、归属部门以及指标状态按可见值精确匹配，区分大小写、重音和尾部空格。不同原值投影为同一个名称时合并侧栏计数。
 
-报表不传分页参数时仍返回完整集合。传入 `page`、`pageSize` 或 `limit` 时，`total` 是筛选后的精确总数，越界保留页码并返回空数组。`facets` 和 `stats.reportCount` 始终覆盖全部未删除报表。报表与指标的同一次分页请求在同一读快照中获取分组、页内记录及关联信息。另一次请求能看到已提交的更新。
+报表详情、修改和删除先按路径原码定位。历史导入的大小写不同编码可以分别读取和维护。仅当原码不存在（包括没有该原码的软删除记录）时，才兼容去除首尾空白、转为大写的旧链接。已有原码被软删除时返回 404。新增或改码仍统一为大写，原码不变的编辑保留历史拼写。
+
+报表关联指标在读取和保存时都优先使用原始编码，保留历史大小写与首尾空白。仅当原码没有对应记录时，兼容去除首尾空白后转大写的旧引用。已软删除的原码仍显示为未知，不能借此改绑同名大写指标。按实际命中的编码去重、统计并归集来源。
+
+门户中 `/report-assets/new` 与 `/indicator-maintenance/new` 进入新建页。历史报表或指标的编码恰为小写 `new` 时，目录、引用及血缘影响分析生成的详情链接使用 `%6Eew`，解码一次后按原码查询。其余编码仍按普通路径段转义。
+
+门户编辑和删除使用详情返回的实际编码，在 PUT 和 DELETE 上显式传入 `exactCode=true`。此时锁定的有效记录必须与路径编码逐字相同，包括大小写以及首尾空格。若其他窗口已改码，原码已不存在，返回 404，避免误写同名大写记录。省略该参数时保留旧链接的兼容定位规则。编码可以复用，此参数仅校验当前编码，不能检测同一编码被重新分配或同一行的其他字段已被修改。
+
+报表省略分页参数及摘要开关时仍返回完整集合。传入 `page`、`pageSize`、`limit` 或 `summary=true` 时，`total` 是筛选后的精确总数，越界保留页码并返回空数组。`facets` 和 `stats.reportCount` 始终覆盖全部未删除报表。报表与指标的同一次分页请求在同一读快照中获取分组、页内记录及关联信息。另一次请求能看到已提交的更新。
+
+报表和指标的摘要与完整分页共用可见范围、筛选、排序、全局统计和页长上限。查看和编辑时按编码另取完整详情。详情末尾可加 `/detail`，其公开策略、脱敏及 404 行为与原入口相同。原有 `GET /api/reports/options` 仍要求 `report:write`，`GET /api/indicators/dimensions` 仍返回维度目录。写入沿用原路径。客户端遇到错误对象、摘要或格式损坏的详情时须重新加载，避免把缺少的关联保存为空。
+
+升级时先部署服务端，再更新前端。旧客户端仍可请求完整分页。回退时先恢复旧前端，再回退服务端。
 
 ### 5.4 写接口约束
 

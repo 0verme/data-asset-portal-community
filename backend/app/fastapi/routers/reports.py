@@ -68,6 +68,7 @@ def _register_report_routes(app: FastAPI, service: Any) -> None:
         limit: str | None = Query(default=None),
         sort_key: str | None = Query(default=None, alias="sortKey"),
         sort_direction: str | None = Query(default=None, alias="sortDirection"),
+        summary: bool = Query(default=False),
         readiness: dict = Depends(readiness_filter("report", "report:read")),
         current_service: Any = Depends(get_service),
         context: Any = Depends(get_request_context),
@@ -75,13 +76,13 @@ def _register_report_routes(app: FastAPI, service: Any) -> None:
     ):
         profile = profile_for_request(context, authorization)
         try:
-            if any(value is not None for value in (page, page_size, limit)):
+            if summary or any(value is not None for value in (page, page_size, limit)):
                 payload = current_service.get_report_page(
                     keyword=keyword, report_type=report_type, domain=domain, status=status,
                     owner_dept=owner_dept, page=page,
                     page_size=page_size if page_size is not None else limit,
                     sort_key=sort_key, sort_direction=sort_direction, profile=profile,
-                    **readiness,
+                    summary=summary, **readiness,
                 )
             else:
                 payload = {"items": current_service.get_reports(
@@ -118,6 +119,7 @@ def _register_report_routes(app: FastAPI, service: Any) -> None:
             return error_response(error, 503)
         return JSONResponse(content=validate_contract(redact_public_report(page, profile="internal"), ReferencePage[str]))
 
+    @router.get("/{report_code}/detail", response_model=None)
     @router.get("/{report_code}", response_model=None)
     def get_report_detail(
         report_code: str,
@@ -162,12 +164,13 @@ def _register_report_routes(app: FastAPI, service: Any) -> None:
     @router.put("/{report_code}", response_model=None)
     def update_report(
         report_code: str,
+        exact_code: bool = Query(default=False, alias="exactCode"),
         payload: ReportRequest | None = Body(default=None),
         _context: RequestContext = Depends(require_permission("report:write")),
         current_service: Any = Depends(get_service),
     ):
         try:
-            data = current_service.update_report(report_code, report_payload(payload))
+            data = current_service.update_report(report_code, report_payload(payload), exact_code=exact_code)
         except ReportNotFoundError as error:
             return error_response(error, 404)
         except ReportValidationError as error:
@@ -186,11 +189,12 @@ def _register_report_routes(app: FastAPI, service: Any) -> None:
     @router.delete("/{report_code}", response_model=None)
     def delete_report(
         report_code: str,
+        exact_code: bool = Query(default=False, alias="exactCode"),
         _context: RequestContext = Depends(require_permission("report:write")),
         current_service: Any = Depends(get_service),
     ):
         try:
-            current_service.delete_report(report_code)
+            current_service.delete_report(report_code, exact_code=exact_code)
         except ReportNotFoundError as error:
             return error_response(error, 404)
         except ReportDataSourceError as error:

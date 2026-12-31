@@ -12,14 +12,15 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCatalogDetail, useCatalogPage, useCatalogViewRefresh, useCatalogVisit } from './useCatalogPage.ts';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   createIndicator,
   deleteIndicator,
   getIndicatorDimensions,
   getIndicatorDetail,
-  getIndicatorPage,
-  type IndicatorPageResult,
+  getIndicatorSummaryPage,
+  type IndicatorSummary,
   updateIndicator,
   updateIndicatorStatus,
 } from '../api/indicator.ts';
@@ -41,6 +42,7 @@ export interface IndicatorFacets {
 }
 
 export interface UseIndicatorModuleProps {
+  owner: string;
   active?: boolean | undefined;
   query: string;
   indicatorRoute: IndicatorRoute;
@@ -53,7 +55,8 @@ export interface UseIndicatorModuleProps {
 }
 
 export interface UseIndicatorModuleResult {
-  indicators: MockIndicatorItem[];
+  readinessRevision: number;
+  indicators: IndicatorSummary[];
   indicatorLoading: boolean;
   indicatorError: string;
   indicatorLoaded: boolean;
@@ -82,16 +85,17 @@ export interface UseIndicatorModuleResult {
   indicatorViewDetail: (indicatorId: string) => void;
   handleSaveIndicator: (payload: MockIndicatorItem) => Promise<void>;
   handleDeleteIndicator: (indicatorId?: string) => Promise<void>;
-  handleToggleIndicatorStatus: (indicator: MockIndicatorItem) => Promise<void>;
+  handleToggleIndicatorStatus: (indicator: IndicatorSummary) => Promise<void>;
   indicatorFacets: IndicatorFacets;
   indicatorDimensions: IndicatorDimensionOption[];
-  filteredIndicators: MockIndicatorItem[];
+  filteredIndicators: IndicatorSummary[];
   currentIndicatorEdit: MockIndicatorItem | null;
   currentIndicatorDetail: MockIndicatorItem | null;
   canEdit: boolean;
 }
 
 export function useIndicatorModule({
+  owner,
   active,
   query,
   indicatorRoute,
@@ -105,103 +109,58 @@ export function useIndicatorModule({
   const { t } = useTranslation("indicator");
   const readiness = indicatorRoute.readiness;
   const listRoute = readiness ? { ...DEFAULT_INDICATOR_ROUTE, readiness } : DEFAULT_INDICATOR_ROUTE;
-  const [indicators, setIndicators] = useState<MockIndicatorItem[]>([]);
-  const [indicatorDimensionCatalog, setIndicatorDimensionCatalog] = useState<
-    IndicatorDimensionCatalogEntry[]
-  >([]);
-  const [indicatorLoading, setIndicatorLoading] = useState(false);
-  const [listFailure, setListFailure] = useState<IndicatorFailure | null>(null);
-  const [indicatorLoaded, setIndicatorLoaded] = useState(false);
+  const saveInFlight = useRef(false);
   const [indicatorPendingIds, setIndicatorPendingIds] = useState<string[]>([]);
   const [indicatorSaveBusy, setIndicatorSaveBusy] = useState(false);
   const [indicatorSaveError, setIndicatorSaveError] = useState<IndicatorFailure | string>('');
   const [indicatorActionError, setIndicatorActionError] = useState<IndicatorFailure | string>('');
 
-  const [indicatorPage, setIndicatorPage] = useState(1);
-  const [indicatorPageSize, setIndicatorPageSize] = useState(20);
   const [indicatorSort, setIndicatorSort] = useState('id:asc');
-  const [pageData, setPageData] = useState<IndicatorPageResult | null>(null);
-  const listSequence = useRef(0);
-  const listKey = JSON.stringify([active, indicatorRoute.readiness, query, indicatorFilter, indicatorPage, indicatorPageSize, indicatorSort, canEdit]);
-  const latestListKey = useRef(listKey);
-  latestListKey.current = listKey;
-  const [detail, setDetail] = useState<{ key: string; item: MockIndicatorItem | null; failure: IndicatorFailure | null }>({ key: '', item: null, failure: null });
-  const [detailVersion, setDetailVersion] = useState(0);
-  const detailKey = JSON.stringify([active, indicatorRoute.page, indicatorRoute.id, canEdit, detailVersion]);
-  const latestDetailKey = useRef(detailKey);
-  latestDetailKey.current = detailKey;
-  const needsDetail = ['view', 'edit'].includes(indicatorRoute.page) && Boolean(indicatorRoute.id);
-  const indicatorDetailLoading = needsDetail && detail.key !== detailKey;
-  const indicatorDetailError = needsDetail && detail.key === detailKey ? indicatorErrorMessage(detail.failure, t) : '';
-
-  const loadIndicatorData = useCallback(async (): Promise<void> => {
-    const sequence = ++listSequence.current;
-    setIndicatorLoading(true);
-    setListFailure(null);
-    try {
-      const [result, dimensionCatalog] = await Promise.all([
-        getIndicatorPage({
-          readiness: indicatorRoute.readiness,
-          keyword: query,
-          dimension: indicatorFilter.dimension === 'all' || indicatorFilter.dimension === ''
-            ? undefined
-            : indicatorFilter.dimension,
-          dimensionUnassigned: indicatorFilter.dimension === '',
-          status: indicatorFilter.status === 'all' ? undefined : indicatorFilter.status,
-          page: indicatorPage,
-          pageSize: indicatorPageSize,
-          sortKey: indicatorSort.split(':')[0],
-          sortDirection: indicatorSort.split(':')[1],
-        }),
-        getIndicatorDimensions(),
-      ]);
-      if (sequence !== listSequence.current || latestListKey.current !== listKey) return;
-      if (result.pageSize !== indicatorPageSize) setIndicatorPageSize(result.pageSize);
-      const lastPage = Math.max(1, Math.ceil(result.total / result.pageSize));
-      if (indicatorPage > lastPage) {
-        setIndicators([]);
-        setPageData(result);
-        setIndicatorPage(lastPage);
-        return;
-      }
-      setIndicators(result.items);
-      setPageData(result);
-      setIndicatorDimensionCatalog(dimensionCatalog);
-      setIndicatorLoaded(true);
-    } catch (error: unknown) {
-      if (sequence === listSequence.current && latestListKey.current === listKey) {
-        setListFailure({ error, fallback: "error.list" });
-      }
-    } finally {
-      if (sequence === listSequence.current && latestListKey.current === listKey) setIndicatorLoading(false);
-    }
-  }, [indicatorRoute.readiness, query, indicatorFilter, indicatorPage, indicatorPageSize, indicatorSort, listKey]);
-  const reloadRef = useRef(loadIndicatorData);
-  reloadRef.current = loadIndicatorData;
-
+  const scope = active ? JSON.stringify([owner, canEdit]) : null;
+  const [readinessRevision, refreshReadiness] = useState(0);
+  const { isCurrent: isActive, isSelected } = useCatalogVisit(scope);
+  const visit = active ? JSON.stringify([scope, indicatorRoute.page, indicatorRoute.id]) : null;
+  const { isCurrent } = useCatalogVisit(visit);
+  const directory = useRef<IndicatorDimensionCatalogEntry[] | null>(null);
+  useLayoutEffect(() => { directory.current = null; }, [scope]);
+  const {
+    data: pageData, failure, loading, page: indicatorPage, pageSize: indicatorPageSize,
+    setPage: setIndicatorPage, setPageSize: setIndicatorPageSize, reload,
+  } = useCatalogPage(scope, JSON.stringify([readiness, query, indicatorFilter, indicatorSort]), async (page, pageSize, signal) => {
+    const result = await getIndicatorSummaryPage({
+      includeDimensions: directory.current === null || undefined,
+      readiness, keyword: query, dimension: indicatorFilter.dimension || undefined,
+      dimensionUnassigned: indicatorFilter.dimension === '',
+      status: indicatorFilter.status === 'all' ? undefined : indicatorFilter.status,
+      page, pageSize, sortKey: indicatorSort.split(':')[0], sortDirection: indicatorSort.split(':')[1],
+    }, signal);
+    // Servers predating includeDimensions and the mock catalog expose only
+    // the separate dictionary. Never ask for it again on the next page.
+    if (signal.aborted) return result;
+    const dimensions = result.dimensions ?? directory.current ?? await getIndicatorDimensions(signal);
+    if (!signal.aborted) directory.current = dimensions;
+    return { ...result, dimensions };
+  });
+  const indicatorDimensionCatalog = pageData?.dimensions;
+  const indicatorLoading = loading;
+  const indicatorLoaded = pageData !== null;
+  const indicators = pageData?.items ?? [];
+  const loadIndicatorData = reload;
+  const id = indicatorRoute.id;
+  const needsDetail = ['view', 'edit'].includes(indicatorRoute.page) && id;
+  const detail = useCatalogDetail(needsDetail ? visit : null, signal => getIndicatorDetail(id || '', signal));
+  const refreshView = useCatalogViewRefresh(
+    indicatorRoute.page === 'view' ? id : null, detail.data?.id, detail.retry,
+  );
+  const indicatorDetailLoading = detail.loading;
+  const indicatorDetailError = detail.failure ? indicatorErrorMessage({ error: detail.failure.cause, fallback: "error.detail" }, t) : '';
+  useLayoutEffect(() => { setIndicatorPendingIds([]); }, [scope]);
   useLayoutEffect(() => {
-    if (active) void loadIndicatorData();
-    return () => { listSequence.current += 1; };
-  }, [active, loadIndicatorData]);
-
-  useEffect(() => {
-    setIndicatorPage(1);
-  }, [indicatorRoute.readiness, query, indicatorFilter, indicatorPageSize, indicatorSort]);
-
-  useEffect(() => {
-    if (!active || !needsDetail || !indicatorRoute.id) return;
-    let cancelled = false;
-    void getIndicatorDetail(indicatorRoute.id).then((item) => {
-      if (!cancelled && latestDetailKey.current === detailKey) {
-        setDetail({ key: detailKey, item, failure: null });
-      }
-    }).catch((error: unknown) => {
-      if (!cancelled && latestDetailKey.current === detailKey) {
-        setDetail({ key: detailKey, item: null, failure: { error, fallback: "error.detail" } });
-      }
-    });
-    return () => { cancelled = true; };
-  }, [active, needsDetail, indicatorRoute.id, detailKey]);
+    saveInFlight.current = false;
+    setIndicatorSaveBusy(false);
+    setIndicatorSaveError('');
+    setIndicatorActionError('');
+  }, [visit]);
 
   const indicatorBack = (): void => {
     setIndicatorRoute(listRoute);
@@ -231,36 +190,44 @@ export function useIndicatorModule({
   };
 
   const handleSaveIndicator = async (payload: MockIndicatorItem): Promise<void> => {
+    if (!isCurrent()) return;
     if (!canEdit) {
       setAuthError('');
       setLoginOpen(true);
       return;
     }
-    if (indicatorSaveBusy) return;
+    if (saveInFlight.current) return;
+    saveInFlight.current = true;
     setIndicatorSaveError('');
     setIndicatorActionError('');
     setIndicatorSaveBusy(true);
     try {
-      if (indicatorRoute.page === 'edit' && indicatorRoute.id) {
-        await updateIndicator(indicatorRoute.id, payload);
-      } else {
-        await createIndicator(payload);
-      }
-      await reloadRef.current();
+      const previous = detail.data?.id;
+      if (indicatorRoute.page === 'edit' && !previous) return;
+      const saved = previous ? await updateIndicator(previous, payload) : await createIndicator(payload);
+      if (!isSelected()) return;
+      refreshView(previous, saved.id);
+      refreshReadiness(value => value + 1);
+      directory.current = null;
+      await reload();
+      if (!isCurrent()) return;
       setIndicatorSaveError('');
       setIndicatorRoute(listRoute);
       scrollMainToTop();
     } catch (error: unknown) {
-      if (!isUnauthorizedError(error)) {
+      if (isCurrent() && !isUnauthorizedError(error)) {
         setIndicatorSaveError({ error, fallback: "error.save" });
       }
     } finally {
-      setIndicatorSaveBusy(false);
+      if (isCurrent()) {
+        saveInFlight.current = false;
+        setIndicatorSaveBusy(false);
+      }
     }
   };
 
   const handleDeleteIndicator = async (indicatorId?: string): Promise<void> => {
-    if (!indicatorId) return;
+    if (!isCurrent() || !indicatorId || indicatorId !== detail.data?.id) return;
     if (!canEdit) {
       setAuthError('');
       setLoginOpen(true);
@@ -269,66 +236,70 @@ export function useIndicatorModule({
     setIndicatorActionError('');
     try {
       await deleteIndicator(indicatorId);
-      await reloadRef.current();
-      if (indicatorRoute.id === indicatorId) {
-        setIndicatorRoute(listRoute);
-      }
+      if (!isSelected()) return;
+      if (!isCurrent()) refreshView(indicatorId);
+      refreshReadiness(value => value + 1);
+      directory.current = null;
+      await reload();
+      if (!isCurrent()) return;
+      setIndicatorRoute(listRoute);
       scrollMainToTop();
     } catch (error: unknown) {
-      if (!isUnauthorizedError(error)) {
-        setIndicatorActionError({ error, fallback: "error.delete" });
+      if (isCurrent() && !isUnauthorizedError(error)) {
+        setIndicatorSaveError({ error, fallback: "error.delete" });
       }
     }
   };
 
-  const handleToggleIndicatorStatus = async (indicator: MockIndicatorItem): Promise<void> => {
+  const handleToggleIndicatorStatus = async (indicator: IndicatorSummary): Promise<void> => {
     if (!canEdit) {
       setAuthError('');
       setLoginOpen(true);
       return;
     }
+    if (!isCurrent() || indicatorPendingIds.includes(indicator.id)) return;
     setIndicatorActionError('');
     const nextStatus = indicator.status === 'enabled' ? 'disabled' : 'enabled';
-    setIndicatorPendingIds((prev) => (prev.includes(indicator.id) ? prev : [...prev, indicator.id]));
-    setIndicators((prev) => prev.map((item) => (item.id === indicator.id ? { ...item, status: nextStatus } : item)));
-
+    setIndicatorPendingIds((prev) => [...prev, indicator.id]);
     try {
-      const updated = await updateIndicatorStatus(indicator.id, nextStatus);
-      setDetail((previous) => previous.item?.id === indicator.id ? { ...previous, item: updated } : previous);
-      await reloadRef.current();
+      await updateIndicatorStatus(indicator.id, nextStatus);
+      if (!isSelected()) return;
+      refreshReadiness(value => value + 1);
+      refreshView(indicator.id);
+      await reload();
     } catch (error: unknown) {
-      if (!isUnauthorizedError(error)) {
+      if (isCurrent() && !isUnauthorizedError(error)) {
         setIndicatorActionError({ error, fallback: "error.status" });
       }
-      setIndicators((prev) => prev.map((item) => (item.id === indicator.id ? indicator : item)));
     } finally {
-      setIndicatorPendingIds((prev) => prev.filter((id) => id !== indicator.id));
+      if (isActive()) setIndicatorPendingIds((prev) => prev.filter((id) => id !== indicator.id));
     }
   };
 
   const indicatorFacets = pageData?.facets || { dimension: {}, status: {} };
   const indicatorDimensions = useMemo(
-    () => buildIndicatorDimensionOptions(indicatorDimensionCatalog, indicatorFacets.dimension).map((option) =>
-      option.value || indicatorDimensionCatalog.some((entry) => !entry.code && entry.label?.trim())
+    () => buildIndicatorDimensionOptions(indicatorDimensionCatalog ?? [], indicatorFacets.dimension).map((option) =>
+      option.value || indicatorDimensionCatalog?.some((entry) => !entry.code && entry.label?.trim())
         ? option
         : { ...option, label: t("list.unassigned") }),
     [indicatorDimensionCatalog, indicatorFacets.dimension, t],
   );
   const filteredIndicators = indicators;
-  const current = detail.key === detailKey ? detail.item : null;
+  const current = detail.data;
   const currentIndicatorEdit = indicatorRoute.page === 'edit' ? current : null;
   const currentIndicatorDetail = indicatorRoute.page === 'view' ? current : null;
 
   return {
+    readinessRevision,
     indicators,
     indicatorLoading,
-    indicatorError: indicatorErrorMessage(listFailure, t),
+    indicatorError: failure ? indicatorErrorMessage({ error: failure.cause, fallback: "error.list" }, t) : "",
     indicatorLoaded,
     indicatorTotal: pageData?.total || 0,
     indicatorCount: pageData?.stats.indicatorCount || 0,
     indicatorPage, setIndicatorPage, indicatorPageSize, setIndicatorPageSize,
     indicatorSort, setIndicatorSort, indicatorDetailLoading, indicatorDetailError,
-    retryIndicatorDetail: () => setDetailVersion((version) => version + 1),
+    retryIndicatorDetail: detail.retry,
     loadIndicatorData,
     indicatorPendingIds,
     indicatorSaveBusy,
