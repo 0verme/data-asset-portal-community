@@ -296,7 +296,7 @@ export function GovernanceDetail({
   const [lastAsset, setLastAsset] = useState<CatalogId | null>(null);
   const assetId = item ? (assetLink && item.identity ? item.identity.assetId : null) : lastAsset;
   useLayoutEffect(() => { setLastAsset(assetId); }, [assetId]);
-  const fields = assetId !== null && <RegisteredFields key={assetId} assetId={assetId} visible={!!item} />;
+  const fields = assetId !== null && <RegisteredFields key={"fields-" + assetId} assetId={assetId} visible={!!item} />;
   const form = draft && canEdit && (
     <GovernanceForm
       action={draft.action}
@@ -379,8 +379,8 @@ export function GovernanceDetail({
           {versions.data && <EditionPages {...versions} />}
         </section>
       ) : null}
-      {canReadMappings && item.version > 0 && <RegisteredReferences key={item.version} table={id} canLineage={canReadLineage} />}
-      {item.version > 0 && <RegistrationHistory key={revision} id={id} />}
+      {canReadMappings && item.version > 0 && <RegisteredReferences key={"references-" + item.version} table={id} canLineage={canReadLineage} />}
+      {item.version > 0 && <RegistrationHistory key={"history-" + revision} id={id} />}
     </section>
     {form}
     </>
@@ -391,7 +391,7 @@ function RegisteredFields({ assetId, visible }: { assetId: CatalogId; visible: b
   const { t } = useTranslation("manualGovernance");
   const load = useCallback((query: ReferenceQuery, signal: AbortSignal) =>
     getAssetFieldPage(assetId, "manual", query, signal), [assetId]);
-  const fields = useReferencePage(load);
+  const fields = useReferencePage(load, undefined, !visible);
   if (!visible) return null;
   if (fields.loading) return <p role="status">{t("action.loading", { ns: "common" })}</p>;
   if (fields.error) return <ErrorState title={t("detail.loadError")}

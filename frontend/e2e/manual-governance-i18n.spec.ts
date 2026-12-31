@@ -339,10 +339,84 @@ test("Remote: revoking an uncertain write retires only its own retry ID", async 
   await expect(note).toHaveValue("");
 });
 
+for (const outcome of ["UNBOUND", "REVOKED"] as const) {
+  test(`Remote: partial reference writes recheck a terminal ${outcome} row before retry`, async ({ page }) => {
+    const { mapping } = await mockRegisteredMapping(page);
+    const base = "/api/field-mappings/fields/17/references";
+    const puts: string[] = [];
+    let status = outcome === "UNBOUND" ? "UNBOUND" : "ACTIVE";
+    let lostRead = false;
+    await page.route(url => url.pathname.startsWith(base), route => {
+      const request = route.request();
+      const { pathname, searchParams } = new URL(request.url());
+      const fail = (code = 503) => route.fulfill({ status: code, json: { error: { message: "fixture" } } });
+      if (request.method() === "PUT") {
+        puts.push(pathname.slice(base.length + 1));
+        if (puts.length === 1) return fail();
+        if (puts[1] !== puts[0] && status === "UNBOUND") return fail(409);
+        return route.fulfill({ json: {} });
+      }
+      if (request.method() === "DELETE") {
+        status = "REVOKED";
+        lostRead = true;
+        return fail();
+      }
+      if (lostRead) {
+        lostRead = false;
+        return fail();
+      }
+      const second = searchParams.get("page") === "2";
+      return route.fulfill({ json: { mapping, mappingRevision: "rev-1", hasMore: !second, items: second ? [{
+        id: puts[0], fieldPk: 17, mapping, mappingAvailable: true, assetId: 43, assetName: "wide_43",
+        sourceRole: "AUX_LOOKUP", status, processingNote: "check",
+      }] : [] } });
+    });
+    await page.goto("/field-mapping?tab=field&tablePk=31");
+    await page.getByRole("button", { name: "辅助引用" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("combobox", { name: "已登记资产" }).click();
+    await page.getByRole("option", { name: /wide_43/ }).click();
+    const note = dialog.getByLabel("加工说明");
+    const save = dialog.getByRole("button", { name: "保存辅助引用" });
+    await note.fill("check");
+    await save.click();
+    await expect(dialog.getByRole("alert")).toBeVisible();
+    await dialog.getByRole("button", { name: "下一页" }).click();
+    if (outcome === "REVOKED") {
+      await dialog.getByRole("button", { name: "撤销引用" }).click();
+      await page.getByRole("button", { name: "确认撤销" }).click();
+      const retry = dialog.getByRole("button", { name: "重新加载辅助引用" });
+      await expect(retry).toBeVisible();
+      await expect(save).toBeDisabled();
+      await retry.click();
+    }
+    await expect(dialog.getByRole("article")).toContainText(outcome === "UNBOUND" ? "登记已解绑" : "已撤销");
+    await expect(note).toHaveValue("check");
+    await save.click();
+    await expect.poll(() => puts.length).toBe(2);
+    expect(puts[1]).not.toBe(puts[0]);
+    if (outcome === "UNBOUND") await expect(dialog.getByRole("alert")).toBeVisible();
+    await expect(note).toHaveValue(outcome === "UNBOUND" ? "check" : "");
+  });
+}
+
 test("Remote: registration edits use the exact header and physical field IDs", async ({ page }) => {
+  await editRegistration(page, "WIDE");
+});
+
+test("Remote: overlapping asset and revision numbers preserve fields and cancel stale page recovery", async ({ page }) => {
+  await page.route(url => url.pathname === "/api/auth/me", route => route.fulfill({ json: { data: {
+    role: "admin", user: "admin", permissions: ["code_table:read", "code_table:write", "asset:read", "field_mapping:read"],
+  } } }));
+  await editRegistration(page, 1);
+});
+
+async function editRegistration(page: Page, assetId: 1 | "WIDE") {
   const high = "9007199254740993";
   const base = "/api/manual-code-tables/registrations";
-  const identity = { assetId: "WIDE", tableName: "dim_exact", sourceKey: "demo", schema: "shop" };
+  const identity = { assetId, tableName: "dim_exact", sourceKey: "demo", schema: "shop" };
+  let releaseFields!: () => void;
+  const pendingFields = new Promise<void>(done => { releaseFields = done; });
   const registration = {
     tableId: "WIDE", tableName: "精确编号", tableCode: "REF_TEST", status: "enabled", identity,
     bindingState: "BOUND", version: 1, governanceKind: "HIERARCHY", maintenanceSourceKind: "UPSTREAM",
@@ -392,12 +466,17 @@ test("Remote: registration edits use the exact header and physical field IDs", a
       const latest = changed.length === 2 ? unbound : { ...registration, version: 2, purpose: "更新" };
       return route.fulfill(wire({ data: changed.length ? latest : registration }));
     }
+    if (url.pathname.endsWith("/standards")) return route.fulfill(wire({ items: [] }));
     if (url.pathname.endsWith("/catalog")) {
       const number = Number(url.searchParams.get("page"));
       fields.push(url.pathname + "?" + url.searchParams.get("view") + "/" + number);
+      if (number === 2 && fields.length === 4) {
+        await pendingFields;
+        return route.fulfill(wire({ assetId, name: "dim_exact", page: 2, pageSize: 1, total: 1, items: [] }));
+      }
       return route.fulfill(wire({
-        assetId: "WIDE", name: "dim_exact", schema: "shop", page: number, pageSize: 1, total: 2,
-        items: [{ assetId: "WIDE", fieldId: number === 1 ? 1 : "WIDE", name: "exact_field_" + number, type: "int",
+        assetId, name: "dim_exact", schema: "shop", page: number, pageSize: 1, total: 2,
+        items: [{ assetId, fieldId: number === 1 ? 1 : "WIDE", name: "exact_field_" + number, type: "int",
           nullable: false, pk: true, part: false }],
       }));
     }
@@ -408,11 +487,12 @@ test("Remote: registration edits use the exact header and physical field IDs", a
   const link = page.getByRole("link", { name: "查看数仓资产详情" });
   const header = page.getByText("dim_exact · 登记 #" + high, { exact: true });
   const field = page.getByText("exact_field_2", { exact: true });
-  const expected = [1, 2].map(n => "/api/assets/" + high + "/catalog?manual/" + n);
+  const expected = [1, 2].map(n => "/api/assets/" + (assetId === 1 ? 1 : high) + "/catalog?manual/" + n);
+  const nav = page.getByRole("navigation", { name: "物理字段结构" });
   await expect(header).toBeVisible();
   await expect(link).toBeVisible();
   await expect(page.getByText("exact_field_1", { exact: true })).toBeVisible();
-  await page.getByRole("navigation", { name: "物理字段结构" }).getByRole("button", { name: "下一页" }).click();
+  await nav.getByRole("button", { name: "下一页" }).click();
   await expect(field).toBeVisible();
   await expect(page.locator("tr").filter({ has: field })).toContainText(high);
   expect(fields).toEqual(expected);
@@ -435,17 +515,26 @@ test("Remote: registration edits use the exact header and physical field IDs", a
     releaseRetry();
   }
   await expect(page.getByText("更新", { exact: true })).toBeVisible();
-  await expect.soft(field).toBeVisible({ timeout: 1500 });
+  await expect(field).toBeVisible();
   await expect(link).toBeVisible();
+  if (assetId === 1) {
+    // The second page disappears while an unbind is being confirmed.
+    await nav.getByRole("button", { name: "上一页" }).click();
+    await nav.getByRole("button", { name: "下一页" }).click();
+    expected.push(...expected);
+    await expect.poll(() => fields).toEqual(expected);
+  }
   await page.getByRole("button", { name: "解除绑定", exact: true }).click();
   await dialog.getByLabel("操作原因").fill("解除物理关联");
   await dialog.getByRole("button", { name: "确认保存" }).click();
   try {
     await expect.poll(() => reads).toBe(4);
+    releaseFields();
     await expect.soft(link).toHaveCount(0, { timeout: 1000 });
     await expect.soft(field).toHaveCount(0);
     expect.soft(entries).toBe(0);
   } finally {
+    releaseFields();
     releaseUnbind();
   }
   await expect(page.getByText(/治理关联已解除/)).toBeVisible();
@@ -454,7 +543,7 @@ test("Remote: registration edits use the exact header and physical field IDs", a
   await expect.poll(() => entries).toBe(1);
   await expect(page.locator(".code-table-page details").last()).toHaveAttribute("open", "");
   expect(fields).toEqual(expected);
-});
+}
 
 test("Remote: retrying an unavailable registration picker preserves draft and query", async ({ page }) => {
   await page.clock.install();

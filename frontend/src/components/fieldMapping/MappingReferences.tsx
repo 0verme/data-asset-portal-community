@@ -40,6 +40,10 @@ function Pages({ page, more, change, disabled = false }: {
   ) : null;
 }
 
+function ended(item: Reference) {
+  return item.status === "REVOKED" || item.status === "UNBOUND";
+}
+
 function ReferenceRow({ item, onRevoke }: { item: Reference; onRevoke?: (r: Reference) => void }) {
   const { t } = useTranslation("fieldMapping");
   const { mapping } = item;
@@ -78,7 +82,7 @@ function ReferenceRow({ item, onRevoke }: { item: Reference; onRevoke?: (r: Refe
         </p>
       )}
       <p>{t("references.processingNote", { note: item.processingNote })}</p>
-      {onRevoke && item.status !== "REVOKED" && item.status !== "UNBOUND" && (
+      {onRevoke && !ended(item) && (
         <Button onClick={() => onRevoke(item)}>{t("references.revoke")}</Button>
       )}
     </article>
@@ -203,10 +207,10 @@ function ReferenceForm({ field, revision, enabled, writing, saved, setWriting, r
   const attempt = useRef({ payload: "", id: "" });
 
   // A lost PUT response can leave a saved row and a retryable draft. After
-  // that row is revoked, its original receipt cannot register it again.
+  // revocation or unbinding, its original receipt cannot register it again.
   useLayoutEffect(() => {
     const { id } = attempt.current;
-    if (id && (id === revokedId || references.some(row => row.id === id && row.status === "REVOKED"))) {
+    if (id && (id === revokedId || references.some(row => row.id === id && ended(row)))) {
       attempt.current = { payload: "", id: "" };
       setError(null);
     }
@@ -390,7 +394,10 @@ export function MappingReferences({
   close: () => void;
 }) {
   const { t } = useTranslation(["fieldMapping", "common"]);
-  const [request, setRequest] = useState({ page: 1 });
+  const [request, setRequest] = useState<{
+    page: number;
+    failedRevoke?: { id: string; cause: Error };
+  }>({ page: 1 });
   const [result, setResult] = useState<{ request: typeof request; data: ForwardPage } | null>(null);
   const [revokeTarget, setRevokeTarget] = useState<Reference | null>(null);
   const [revokedId, setRevokedId] = useState<string | null>(null);
@@ -410,7 +417,12 @@ export function MappingReferences({
       if (signal.aborted) return;
       try {
         const next = await getReferences(field, request.page, signal);
-        if (!signal.aborted) setResult({ request, data: next });
+        if (signal.aborted) return;
+        const failure = request.failedRevoke;
+        if (failure && !next.items.some(row => row.id === failure.id && ended(row))) {
+          setError(failure.cause);
+        }
+        setResult({ request, data: next });
       } catch (err) {
         if (!signal.aborted) setError(err instanceof Error ? err : new Error());
       }
@@ -426,7 +438,10 @@ export function MappingReferences({
       setRevokedId(r.id);
       load(request.page);
     } catch (err) {
-      setError(err instanceof Error ? err : new Error());
+      // A lost DELETE response may hide a successful revocation. Recheck
+      // this page before accepting another write against the draft.
+      setError(null);
+      setRequest({ page: request.page, failedRevoke: { id: r.id, cause: err instanceof Error ? err : new Error() } });
     } finally {
       setWriting(false);
     }
@@ -436,7 +451,7 @@ export function MappingReferences({
     <FormModal open busy={writing} title={t("references.title")} onClose={close} cancelText={t("common:action.close")} showSubmit={false}>
       {!error && !data && <p role="status">{t("common:action.loading")}</p>}
       {error !== null && <p role="alert">{mappingErrorMessage(error, t) || t("references.requestError")}{" "}
-        {!data && <Button type="button" size="sm" onClick={() => load(request.page)}>{t("inspection.retryReferences")}</Button>}
+        {!data && <Button type="button" size="sm" onClick={() => { setError(null); setRequest({ ...request }); }}>{t("inspection.retryReferences")}</Button>}
       </p>}
       {data && (
         <>

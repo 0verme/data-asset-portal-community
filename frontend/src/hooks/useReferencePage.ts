@@ -1,26 +1,29 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { ReferencePage, ReferenceQuery } from "../api/referenceOptions.ts";
 
 type LoadPage<T> = (query: ReferenceQuery, signal: AbortSignal) => Promise<ReferencePage<T>>;
 
 interface Response<T> {
-  load: LoadPage<T>;
-  query: ReferenceQuery;
+  visit: { load: LoadPage<T> | null; query: ReferenceQuery };
   page?: ReferencePage<T>;
   error?: unknown;
 }
 
 /** Keep only the requested page. Selection belongs to the form, independently of this request. */
-export function useReferencePage<T>(load: LoadPage<T> | null, beforeCommit?: () => void) {
+export function useReferencePage<T>(load: LoadPage<T> | null, beforeCommit?: () => void, paused = false) {
   const [query, setQuery] = useState<ReferenceQuery>({ page: 1, pageSize: 20, keyword: "" });
   const [response, setResponse] = useState<Response<T>>();
-  const current = response?.query === query && response.load === load ? response : undefined;
+  const visit = useMemo(() => ({ load, query }), [load, query]);
+  const current = response?.visit === visit ? response : undefined;
 
   useEffect(() => {
     if (!load) {
       setResponse(undefined);
       return;
     }
+    // Pausing cancels in-flight reads (including last-page recovery), while
+    // a completed page still belongs to this exact loader and query on resume.
+    if (paused || current) return;
     const controller = new AbortController();
     const { signal } = controller;
     const timer = window.setTimeout(async () => {
@@ -34,18 +37,18 @@ export function useReferencePage<T>(load: LoadPage<T> | null, beforeCommit?: () 
           return;
         }
         beforeCommit?.();
-        setResponse({ load, query, page });
+        setResponse({ visit, page });
       } catch (error) {
         if (signal.aborted) return;
         beforeCommit?.();
-        setResponse({ load, query, error });
+        setResponse({ visit, error });
       }
     }, query.keyword && query.page === 1 ? 220 : 0);
     return () => {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [load, query, beforeCommit]);
+  }, [load, query, beforeCommit, paused, current, visit]);
 
   return {
     items: current?.page?.items ?? [],
