@@ -558,3 +558,41 @@ test("mock mode refuses remote AI and never invents table or report counts", asy
     globalThis.fetch = originalFetch;
   }
 });
+
+test("metric entry and execution require separate, consistent server grants", () => {
+  const ready = {
+    enabled: true, indicatorDevelopmentEnabled: true, indicatorDevelopmentVisible: true,
+    indicatorDevelopmentState: "ready", indicatorDevelopment: true, indicatorDevelopmentScope: "internal",
+  };
+  const accepted = parseAiAskAvailability(ready);
+  assert.equal(accepted.indicatorDevelopment, true);
+  assert.equal(accepted.indicatorDevelopmentVisible, true);
+  for (const partial of [
+    { indicatorDevelopmentEnabled: false }, { indicatorDevelopmentVisible: false },
+    { indicatorDevelopmentVisible: "true" }, { indicatorDevelopmentState: "future" },
+    { indicatorDevelopmentState: "denied" }, { indicatorDevelopmentScope: "not-an-identity" },
+    { indicatorDevelopmentVisible: undefined }, { indicatorDevelopmentEnabled: undefined },
+    { indicatorDevelopmentState: undefined },
+  ]) {
+    const closed = parseAiAskAvailability({ ...ready, ...partial });
+    assert.equal(closed.indicatorDevelopment, undefined);
+    assert.equal(closed.indicatorDevelopmentVisible, undefined);
+    assert.equal(closed.indicatorDevelopmentScope, undefined);
+  }
+  for (const enabled of [false, true]) {
+    for (const state of ["pending", "unavailable"]) {
+      const status = parseAiAskAvailability({ ...ready, enabled, indicatorDevelopmentState: state });
+      assert.equal(status.indicatorDevelopmentVisible, true);
+      assert.equal(status.indicatorDevelopmentState, state);
+      assert.equal(status.indicatorDevelopment, undefined);
+    }
+  }
+  for (const partial of [{ enabled: false }, { indicatorDevelopment: "true" }]) {
+    const status = parseAiAskAvailability({ ...ready, ...partial });
+    assert.equal(status.indicatorDevelopmentState, "unavailable");
+    assert.equal(status.indicatorDevelopment, undefined);
+  }
+  assert.equal(parseAiAskAvailability({
+    ...ready, indicatorDevelopmentState: "disabled", indicatorDevelopmentEnabled: false, indicatorDevelopmentVisible: false,
+  }).indicatorDevelopmentState, "disabled");
+});

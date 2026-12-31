@@ -22,14 +22,13 @@ import { searchTypeLabel, keywordMatchLabel, keywordDataSourceFailure, type Keyw
 import { Fragment, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "./ui.tsx";
 import { useAuth } from "./AuthControls.tsx";
+import { AI_ACCESS_LOST, refreshAiAvailability, type AiAvailability } from "../hooks/useAiAvailability.ts";
 import { Button, EmptyState, ErrorState, IconButton, Input, LoadingState, SkeletonLine, Surface } from "../ui/index.ts";
 import { ActionErrorBanner } from "./common/ActionErrorBanner.tsx";
 import { getPortalStats, type PortalStatItem } from "../api/portal.ts";
 import { getPortalRecommendations } from "../api/hotKeywords.ts";
 import {
   askTextLength,
-  getAiAskAvailability,
-  type AiAskAvailability,
   type AiAskResponse,
   type AiAskStatisticalResult,
 } from "../api/aiAsk.ts";
@@ -96,7 +95,8 @@ export interface SearchPortalPageProps {
     | undefined;
   onOpenModule?: (module: ModuleId) => void;
   onViewChange?: (view: "home" | "search" | "development") => void;
-  onDevelopmentAvailabilityChange?: (visible: boolean) => void;
+  aiAvailability: AiAvailability;
+  openAiManagement: (() => void) | undefined;
   availableModules?: readonly string[] | undefined;
   publicAccessReady?: boolean | undefined;
   resetRequest?: number | undefined;
@@ -472,7 +472,8 @@ export function SearchPortalPage({
   onNavigate,
   onOpenModule,
   onViewChange,
-  onDevelopmentAvailabilityChange,
+  aiAvailability,
+  openAiManagement,
   availableModules = [],
   publicAccessReady = true,
   resetRequest,
@@ -516,24 +517,25 @@ export function SearchPortalPage({
   const [searchedTerm, setSearchedTerm] = useState("");
   const [activeResultTab, setActiveResultTab] = useState<PortalResultTab>("search");
   const [resultScrollRequest, setResultScrollRequest] = useState(0);
-  const [aiAvailable, setAiEnabled] = useState<boolean | null>(null);
-  const [availabilityFailed, setAvailabilityFailed] = useState(false);
-  const [availabilityRetry, setAvailabilityRetry] = useState(0);
-  const [developmentAllowed, setDevelopmentAllowed] = useState(false);
+  const { status, failed: availabilityFailed } = aiAvailability;
+  // Keep restoration pending until availability is known. Treating a transient
+  // failure as disabled would submit a saved question as a keyword search.
+  const aiAvailable = status?.enabled ?? null;
+  const developmentScope = status?.indicatorDevelopmentScope;
+  const previousScope = useRef(developmentScope);
   const [developmentMode, setDevelopmentMode] = useState(false);
   const [studioLink, setStudioLink] = useState(isStudioLocation);
-  const [groupStatus, setGroupStatus] = useState<"loading" | "ready" | "failed">("loading");
-  const [groupRetry, setGroupRetry] = useState(0);
+  const [groupsReady, setGroupsReady] = useState(false);
   const [draftVersion, setDraftVersion] = useState(0);
   const [developmentDenied, setDevelopmentDenied] = useState(false);
   const developmentRun = useRef(false);
-  const [developmentScope, setDevelopmentScope] = useState<AiAskAvailability["indicatorDevelopmentScope"]>();
   const submittedQuestion = useRef("");
   const submittedTarget = useRef<AskTarget | undefined>(undefined);
   const [developmentAnswer, setDevelopmentAnswer] = useState<DevelopmentAnswer | null>(null);
   const aiEnabled = publicAccessReady && aiAvailable === true;
   const groupVisible = recommendationGroups.some(group => group.visible && group.itemType === "indicator_development");
-  const canDevelop = aiEnabled && developmentAllowed && groupStatus === "ready" && groupVisible;
+  const canDevelop = aiEnabled && status?.indicatorDevelopment === true;
+  const showDevelopmentExamples = canDevelop && groupsReady && groupVisible;
   // A disabled example group must also stay out of placeholders and empty-input hints.
   const showAskExamples = recommendationGroups.some(group => group.visible && group.itemType === "ai_example");
   const [aiQuery, setAiQuery] = useState("");
@@ -955,9 +957,11 @@ export function SearchPortalPage({
         if (seq !== aiRequestSeq.current) return;
         aiAbortController.current = null;
         setAiLoading(false);
-        if (asDevelopment && error instanceof Error && "status" in error && (error.status === 403 || error.status === 401)) {
-          discardDevelopment();
-          setDevelopmentDenied(true);
+        if (asDevelopment && error instanceof Error && "status" in error &&
+          (error.status === 403 || error.status === 401 || error.status === 503)) {
+          discardDevelopment(true);
+          refreshAiAvailability();
+          setDevelopmentDenied(error.status !== 503);
           setAiExecutionStatus("failed");
           return;
         }
@@ -982,31 +986,23 @@ export function SearchPortalPage({
     setAiExecutionStatus("cancelled");
   };
 
-  const discardDevelopment = () => {
-    setDevelopmentAllowed(false);
+  const discardDevelopment = (stayInStudio = false) => {
     if (developmentMode || developmentRun.current) {
-      clearStudioLink();
+      if (stayInStudio) setStudioLink(true);
+      else clearStudioLink();
       resetSearchState();
       setDevelopmentMode(false);
     }
   };
-  const onCapability = useEffectEvent((status?: AiAskAvailability) => {
-    setAvailabilityFailed(publicAccessReady && status === undefined);
-    // Keep history restoration pending until availability is known. False would submit the saved question as a search.
-    const enabled = status?.enabled ?? null;
-    const allowed = status?.indicatorDevelopment === true;
-    const scope = status?.indicatorDevelopmentScope;
-    setAiEnabled(enabled);
-    if (!allowed || scope !== developmentScope) discardDevelopment();
-    if (scope !== developmentScope || allowed !== developmentAllowed) {
-      // Invalidate in-flight group settings before a new grant can be rendered.
-      hotKeywordsRequest.current += 1;
-      setGroupStatus("loading");
-      if (developmentScope !== undefined) setHotKeywords([]);
-      setDevelopmentScope(scope);
+  const applyCapability = useEffectEvent(() => {
+    const changedScope = previousScope.current !== developmentScope;
+    previousScope.current = developmentScope;
+    if (!canDevelop || changedScope) {
+      // Lose stale drafts and evidence immediately. A temporary outage keeps
+      // the workspace open for a recheck without resending the question.
+      discardDevelopment(status?.indicatorDevelopmentVisible === true && !canDevelop);
     }
-    if (allowed) setDevelopmentAllowed(true);
-    if (!enabled) {
+    if (!aiEnabled) {
       setActiveResultTab("search");
       aiRequestSeq.current += 1;
       aiAbortController.current?.abort();
@@ -1019,7 +1015,15 @@ export function SearchPortalPage({
       setAiExecutionStatus(null);
     }
   });
-  const onLeave = useEffectEvent(discardDevelopment);
+  useLayoutEffect(() => {
+    applyCapability();
+  }, [aiEnabled, canDevelop, developmentScope, status?.indicatorDevelopmentVisible]);
+  useLayoutEffect(() => {
+    // Do not display the previous scope's examples while the new request is pending.
+    hotKeywordsRequest.current += 1;
+    setGroupsReady(false);
+    setHotKeywords([]);
+  }, [canDevelop, developmentScope]);
   const discardTransientAsk = useEffectEvent(() => {
     // Back/forward cache can restore the entire DOM without reading history.state.
     // A pending stream could still produce a scoped reference after that restore.
@@ -1027,7 +1031,7 @@ export function SearchPortalPage({
       flushSync(() => resetSearchState());
     }
   });
-  const { auth, revalidateSession } = useAuth();
+  const { auth } = useAuth();
   // A failed availability check can hide the Ask panel while its question is still in the URL.
   // Only submitting a keyword search hands the URL back to search.
   const hasAskEntry = () => Boolean(submittedQuestion.current || hasCompletedAskFor(askHistoryOwner));
@@ -1035,72 +1039,16 @@ export function SearchPortalPage({
     if (!auth.user || developmentRun.current) return;
     if (hasAskEntry()) resetSearchState();
   });
-  const checkAskOwner = useEffectEvent((signal: AbortSignal) => {
-    // Availability can remain true for guests after the signed-in owner loses access.
-    if (developmentRun.current || (!aiQuery && !hasAskEntry())) return;
-    return revalidateSession(signal, () => resetSearchState());
-  });
-
   useEffect(() => {
-    if (!publicAccessReady) {
-      onCapability();
-      return;
-    }
-    let controller: AbortController | undefined;
-    let timer: number | undefined;
-    function refresh() {
-      window.clearTimeout(timer);
-      controller?.abort();
-      const request = new AbortController();
-      controller = request;
-      void getAiAskAvailability(request.signal).then(async status => {
-        if (status.enabled && !request.signal.aborted) await checkAskOwner(request.signal);
-        if (request.signal.aborted) return;
-        onCapability(status);
-      }).catch((error: unknown) => {
-        if (request.signal.aborted) return;
-        const code = (error as ApiHttpError | null)?.status;
-        // Revocation is definitive. A transient check failure can be retried,
-        // but never keep a stale grant or silently submit the query again.
-        if (code === 401 || code === 403) {
-          onAskAccessLost();
-          onCapability({ enabled: false });
-          return;
-        }
-        onCapability();
-      }).finally(() => {
-        if (!request.signal.aborted) timer = window.setTimeout(refresh, 15000);
-      });
-    }
-    function leave() {
-      controller?.abort();
-      window.clearTimeout(timer);
-      onLeave();
-    }
-    function onPageHide() {
-      discardTransientAsk();
-      leave();
-    }
-    function onVisibility() {
-      if (document.hidden) leave();
-      else refresh();
-    }
-    refresh();
     window.addEventListener("app:signed-out", onAskAccessLost);
-    window.addEventListener("pageshow", refresh);
-    window.addEventListener("focus", refresh);
-    window.addEventListener("pagehide", onPageHide);
-    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener(AI_ACCESS_LOST, onAskAccessLost);
+    window.addEventListener("pagehide", discardTransientAsk);
     return () => {
-      window.clearTimeout(timer);
-      controller?.abort();
       window.removeEventListener("app:signed-out", onAskAccessLost);
-      window.removeEventListener("pageshow", refresh);
-      window.removeEventListener("focus", refresh);
-      window.removeEventListener("pagehide", onPageHide);
-      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener(AI_ACCESS_LOST, onAskAccessLost);
+      window.removeEventListener("pagehide", discardTransientAsk);
     };
-  }, [publicAccessReady, availabilityRetry]);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -1135,25 +1083,25 @@ export function SearchPortalPage({
     if (!publicAccessReady) {
       setHotKeywords([]);
       setRecommendationGroups([]);
-      setGroupStatus("loading");
+      setGroupsReady(false);
       return () => {
         cancelled = true;
       };
     }
 
     const requestId = ++hotKeywordsRequest.current;
-    setGroupStatus("loading");
-    getPortalRecommendations(developmentAllowed)
+    setGroupsReady(false);
+    getPortalRecommendations(canDevelop)
       .then(({ items, groups }) => {
         if (cancelled || requestId !== hotKeywordsRequest.current) return;
         setHotKeywords(items);
         setRecommendationGroups(groups);
-        setGroupStatus("ready");
+        setGroupsReady(true);
       })
       .catch(() => {
         // Recommendations are optional: a failed request must not block search.
         if (cancelled || requestId !== hotKeywordsRequest.current) return;
-        setGroupStatus("failed");
+        setGroupsReady(false);
         setHotKeywords([]);
         // Keep previously loaded settings so a temporary refresh failure cannot
         // turn a hidden group back on.
@@ -1162,7 +1110,7 @@ export function SearchPortalPage({
     return () => {
       cancelled = true;
     };
-  }, [publicAccessReady, developmentAllowed, developmentScope, groupRetry]);
+  }, [publicAccessReady, canDevelop, developmentScope]);
 
   useEffect(() => {
     if (!publicAccessReady || !initialSearchBootstrapPendingRef.current) return;
@@ -1231,12 +1179,7 @@ export function SearchPortalPage({
   const canAskFromEmpty = noMatches && !result.partial && aiEnabled && query === searchedTerm;
   const hasSubmittedQuery = Boolean(searchedTerm || aiQuery);
   const studio = studioLink || developmentMode;
-  const checkingStudio = !availabilityFailed && (!publicAccessReady || aiAvailable === null
-    || (developmentAllowed && groupStatus === "loading"));
-  const groupFailure = developmentAllowed && groupStatus === "failed";
-  useLayoutEffect(() => {
-    onDevelopmentAvailabilityChange?.(canDevelop);
-  }, [onDevelopmentAvailabilityChange, canDevelop]);
+  const checkingStudio = !availabilityFailed && (!publicAccessReady || aiAvailable === null);
   useEffect(() => {
     if (!studioLink || !canDevelop || developmentMode) return;
     setDevelopmentMode(true);
@@ -1329,7 +1272,7 @@ export function SearchPortalPage({
         ))}
       </RecommendationGroup>
     ) : null,
-    indicator_development: canDevelop ? (
+    indicator_development: showDevelopmentExamples ? (
       <RecommendationGroup label={t("recommendations.indicator_development")} icon="layers">
         <Button type="button" variant="tertiary" id="portal-development-toggle" className="sp-ask-pill sp-mode-toggle"
           aria-pressed={developmentMode} onClick={toggleDevelopment}>{t("recommendations.customGoal")}</Button>
@@ -1353,28 +1296,32 @@ export function SearchPortalPage({
   };
 
   const studioHeader = studio && <MetricStudioHeader onExit={exitStudio}
-    onCatalog={publicAccessReady && availableModules.includes("indicator") && onOpenModule
+    onCatalog={status?.indicatorDevelopmentVisible && availableModules.includes("indicator") && onOpenModule
       ? () => onOpenModule("indicator") : undefined} />;
   if (studio && (!canDevelop || !developmentMode)) {
+    const state = status?.indicatorDevelopmentState;
+    const pending = state === "pending";
+    const temporary = state === "unavailable";
+    const disabled = state === "disabled";
     return <div className="search-portal sp-portal ms-workspace">
       {studioHeader}
       <section className="ms-unavailable" role="status">
         {checkingStudio || (canDevelop && !developmentMode) ? t("metricStudio.waiting") : <>
-          <h2>{t("metricStudio.unavailable")}</h2>
+          <h2>{t(pending ? "metricStudio.pending" : temporary ? "metricStudio.temporary"
+            : disabled ? "metricStudio.disabled" : "metricStudio.unavailable")}</h2>
           <p>{t(VITE_API_MODE === "mock" ? "metricStudio.mock" : availabilityFailed
-            ? "portalSearch.aiStatusFailed" : groupFailure ? "metricStudio.groupError"
-              : developmentAllowed && !groupVisible ? "metricStudio.hidden" : "metricStudio.denied")}</p>
-          {groupFailure && <Button variant="secondary" type="button" onClick={() => {
-            setGroupStatus("loading");
-            setGroupRetry(current => current + 1);
-          }}>{t("metricStudio.retryGroups")}</Button>}
-          {availabilityFailed && <Button variant="secondary" type="button" onClick={() => {
-            setAvailabilityFailed(false);
-            setAvailabilityRetry(value => value + 1);
-          }}>{t("portalSearch.retryAiStatus")}</Button>}
+            ? "portalSearch.aiStatusFailed" : pending ? "metricStudio.setupHint"
+              : temporary ? "metricStudio.retryHint" : disabled ? "metricStudio.disabledHint" : "metricStudio.denied")}</p>
+          {(pending || temporary) && !openAiManagement && <p>{t("metricStudio.contact")}</p>}
+          <div className="ms-actions">
+            {(pending || temporary || availabilityFailed) && <Button variant="secondary" type="button"
+              onClick={refreshAiAvailability}>{t("portalSearch.retryAiStatus")}</Button>}
+            {(pending || temporary) && openAiManagement && <Button variant="primary" type="button"
+              onClick={openAiManagement}>{t("metricStudio.manage")}</Button>}
+          </div>
         </>}
       </section>
-      <MetricStages />
+      {status?.indicatorDevelopmentVisible && <MetricStages />}
     </div>;
   }
 
@@ -1488,10 +1435,7 @@ export function SearchPortalPage({
         {publicAccessReady && availabilityFailed ? (
           <div className="sp-ask-empty-hint" role="status">
             <span>{t("portalSearch.aiStatusFailed")}</span>
-            <Button type="button" variant="tertiary" onClick={() => {
-              setAvailabilityFailed(false);
-              setAvailabilityRetry(value => value + 1);
-            }}>{t("portalSearch.retryAiStatus")}</Button>
+            <Button type="button" variant="tertiary" onClick={refreshAiAvailability}>{t("portalSearch.retryAiStatus")}</Button>
           </div>
         ) : null}
         {aiEnabled && emptyAskPromptVisible && !hasQueryText ? (
@@ -1832,7 +1776,7 @@ export function SearchPortalPage({
             <>
               <SessionDashboard />
               <PortalShortcuts modules={availableModules} onOpen={onOpenModule}
-                onDevelop={canDevelop ? toggleDevelopment : undefined} />
+                onDevelop={showDevelopmentExamples ? toggleDevelopment : undefined} />
             </>
           )}
         </>

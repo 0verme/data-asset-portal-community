@@ -6,6 +6,7 @@ import type { PublicBrandingConfig } from '../../api/branding.ts';
 import type { LineageFocusRequest } from '../lineage/lineageAssetNavigation.ts';
 import type { LineageBootstrap, LineageNode } from '../../api/lineage.ts';
 import type { UseApiAssetModuleResult } from '../../hooks/useApiAssetModule.ts';
+import type { AiAvailability } from '../../hooks/useAiAvailability.ts';
 import type { UseAssetModuleResult } from '../../hooks/useAssetModule.ts';
 import type { UseAuthSessionResult } from '../../hooks/useAuthSession.ts';
 import type { UseIndicatorModuleResult } from '../../hooks/useIndicatorModule.ts';
@@ -89,7 +90,8 @@ export interface AppModuleContext {
   reportMappingReadiness: (value: ModuleReadinessResult | null) => void;
   portalResetRequest: number;
   onPortalViewChange: (view: PortalView) => void;
-  onDevelopmentAvailabilityChange: (visible: boolean) => void;
+  aiAvailability: AiAvailability;
+  openAiManagement: () => void;
   push: UsePushModuleResult;
   pushRoute: PushRoute;
   query: string;

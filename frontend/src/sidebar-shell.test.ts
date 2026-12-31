@@ -28,9 +28,10 @@ test("mobile module navigation entries use DAP Buttons and keep the existing cla
   assert.ok(navStart >= 0 && navEnd > navStart, "mobile module nav should exist");
   const nav = app.slice(navStart, navEnd);
 
-  assert.equal((nav.match(/<Button/g) ?? []).length, 3);
-  assert.equal((nav.match(/variant="tertiary"/g) ?? []).length, 3);
-  assert.equal((nav.match(/mobile-module-link/g) ?? []).length, 3);
+  assert.equal((nav.match(/<Button/g) ?? []).length, 4);
+  assert.equal((nav.match(/variant="tertiary"/g) ?? []).length, 4);
+  assert.equal((nav.match(/mobile-module-link/g) ?? []).length, 4);
+  assert.match(nav, /developmentVisible && \(\s*<Button className="mobile-module-link"/);
   assert.ok(nav.includes("visibleNavMenus.map((item) => ("));
   assert.ok(nav.includes("switchModuleFromMenu(item.code)"));
   assert.doesNotMatch(nav, /<button/);
