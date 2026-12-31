@@ -518,7 +518,7 @@ test -f dist/index.html
 cat dist/build-info.json
 ```
 
-三个 Viewer 依赖统一使用 npm 官方 1.5.0 发布产物，项目锁文件记录下载地址和 SHA-512。内网可通过 npm 镜像代理公共 Registry，配置默认源及 `@lineage-viewer` 的源，让无 scope 核心与两个封装均可获取。认证信息由构建环境注入。镜像须保留原 tarball 字节。
+三个 Viewer 依赖统一使用 npm 官方 1.6.0 发布产物，项目锁文件记录下载地址和 SHA-512。内网可通过 npm 镜像代理公共 Registry，配置默认源及 `@lineage-viewer` 的源，让无 scope 核心与两个封装均可获取。认证信息由构建环境注入。镜像须保留原 tarball 字节。
 
 离线交付时，在相同操作系统、CPU 架构和 Node/npm 环境运行 `npm ci --include=dev --cache /path/to/dap-cache`。随源码交付完整缓存、锁文件、frontend/release.json 和经核验的交付记录。在离线机运行 `npm ci --offline --include=dev --cache /path/to/dap-cache`，再执行 `npm run build`。构建模式默认为 Remote。[版本与离线构建约定](docs/release-versioning.md)
 
