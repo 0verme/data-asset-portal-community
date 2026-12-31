@@ -292,11 +292,6 @@ _URI_SCHEMES = (
 _URI_DRIVER = r"[A-Za-z0-9._+-]"
 _URI_START = re.compile(rf"(?:jdbc:{_URI_DRIVER}+:|{_URI_SCHEMES}://)", re.IGNORECASE)
 _CONNECTION_URI = re.compile(rf"""{_URI_START.pattern}[^\s'"<>]+""", re.IGNORECASE)
-# Treat a URI in a fragment as a new query. Consume the path even if it
-# has no query so a run of nested schemes takes a single pass.
-_URI_SEGMENT = re.compile(rf"{_URI_START.pattern}[^?]*(?:\?[^#]*(?:#\Z)?)?", re.IGNORECASE)
-_PAIR_END = re.compile(r"[&#]")
-
 _CREDENTIAL_TEXT = re.compile(
     r"(?:user(?:name)?|token|p(?:ass(?:word|phrase)|rivate[-_]?key)|"
     r"a(?:uth(?:orization|entication)|pi[-_]?key|cc(?:ount(?:name)?|ess[-_]?key))|"
@@ -431,55 +426,38 @@ def sanitize_connection_uri(uri: str) -> str:
 
 
 def _sanitize_connection_token(uri: str) -> str:
-    # The outer query can itself contain a URL. Drop credential-valued
-    # pairs first, then apply the same rules to each embedded endpoint.
-    normalized = sanitize_connection_uri(uri)
-    starts = _URI_START.finditer(normalized)
-    next(starts, None)
-    offset = skip_until = 0
-    parts = []
-    for start in starts:
-        boundary = start.start()
-        if boundary < skip_until:
-            continue
-        part = normalized[offset:boundary]
-        query = part.partition("?")[2]
-        key, sep, _ = query.rsplit("&", 1)[-1].partition("=")
-        if sep and "#" not in query and _is_credential_parameter(key):
-            # Splitting inside a credential would re-attach its value.
-            end = _PAIR_END.search(normalized, boundary)
-            if end is None:
-                break
-            skip_until = end.start()
-            continue
-        clean = sanitize_connection_uri(part)
-        # Splitting at the start of a query or pair must preserve its
-        # delimiter. The nested URL supplies the non-empty value.
-        if "?" in part and "#" not in query and (not query or part.endswith("&")):
-            clean += "&" if "?" in clean else "?"
-        parts.append(clean)
-        offset = boundary
-    if not parts:
-        return normalized
-    parts.append(sanitize_connection_uri(normalized[offset:]))
-    return "".join(parts)
+    # Separate hash routes, including a route with its own query after
+    # an embedded URI. Ordinary fragment text is retained verbatim.
+    parts = re.sub(_URI_AUTHORITY, r"\1", uri, flags=re.IGNORECASE).split("#")
+    if len(parts) > 1 and not parts[-1] and "?" in parts[-2]:
+        parts.pop()
+
+    def clean(part: str) -> str:
+        # Remove every credential pair in the outer query first. Inside
+        # the remaining values, only the first key after a nested '?'
+        # can still need removal. All subsequent '&' pairs were checked.
+        outer = _strip_credential_query(part)
+        return _NESTED_QUERY.sub(lambda m: m[1] + ("?" if m[2] else ""), outer)
+
+    return "#".join(clean(part) for part in parts)
 
 
 def sanitize_connection_text(value: str) -> str:
     """Sanitize every connection URI embedded in a free-text value."""
-    def clean(match):
-        return _URI_SEGMENT.sub(lambda part: _sanitize_connection_token(part.group(0)), match.group(0))
-
-    return _CONNECTION_URI.sub(clean, value)
+    return _CONNECTION_URI.sub(lambda match: _sanitize_connection_token(match.group(0)), value)
 
 
 _QUERY_CREDENTIAL = _CREDENTIAL_PARAMETER.pattern.removeprefix("^").removesuffix("$")
 _URI_AUTHORITY = rf"""((?:jdbc:{_URI_DRIVER}+|{_URI_SCHEMES})://)[^\s/@?#'"<>]*@"""
+_NESTED_QUERY = re.compile(
+    rf"({_URI_START.pattern}[^?]*)(?:\?(?:{_QUERY_CREDENTIAL}(?:=[^&]*)?)?(?:(&)|\Z))?",
+    re.IGNORECASE,
+)
 
 
 def catalog_uri_patterns() -> tuple[str, str, str, str, str]:
     """Only remove separators belonging to a URI query, never ordinary text."""
-    base = rf"""{_URI_START.pattern}[^\s?'"<>]*"""
+    base = rf"""{_URI_START.pattern}(?:[^\s'"<>]*#)?[^\s?#'"<>]*"""
     query = rf"""{base}\?[^\s#'"<>]*"""
     separator = rf"(?:(?<={base})\?|(?<={query})&)"
     pair = rf"""{_QUERY_CREDENTIAL}(?:=[^\s&#'"<>]*)?"""
@@ -540,18 +518,27 @@ def mysql_catalog_uri_patterns() -> tuple[str, str, str, str, str]:
     """
     scheme = _ICU_SCHEME + rf"(?:jdbc:{_URI_DRIVER}++:|{_URI_SCHEMES}://)"
     authority = _ICU_SCHEME + _URI_AUTHORITY.replace("*@", "*+@")
-    base = rf"""{scheme}[^\s?'"<>]*+"""
+    # Continue through a hash route only inside the same URI. \G can
+    # also match offset zero, so require an actual preceding character.
+    path = rf"""{scheme}[^\s?#'"<>]*+"""
+    base = rf"""(?:\G(?!\A)#|{scheme})[^\s?'"<>]*+"""
     pair = rf"""(?:{_ICU_PARAMETER}{_QUERY_CREDENTIAL}(?:=[^\s&#'"<>]*+)?)?"""
     end = r"""(?=[\s#'"<>]|\z)"""
-    # Only the path can introduce '?'. After '&', even a literal '?'
+    # Only a path can introduce '?'. After '&', even a literal '?'
     # belongs to the next parameter. Consume the final ordinary parameter
     # too, so nested endpoints cannot cause repeated scans of the suffix.
-    plain = rf"""(?!{pair}&)[^\s&#'"<>]++&?"""
-    start = rf"(\G(?<=&)|{base}\??)"
-    empty_fragment = rf"""({base})(?:(\?[^\s#'"<>]*+)(?:#(?=[\s'"<>]|\z))?)?"""
-    followed = rf"{start}((?:{plain})*+)(?:{pair}&)*+"
-    last = rf"""({base})(?:(\?(?:[^\s&#'"<>]*+&(?!{pair}{end}))*+[^\s&#'"<>]*+)(?:&{pair}{end})?)?"""
-    leading = rf"({base})(?:\?{pair}{end}|(\?)(?:{pair}&)++)?"
+    # Match a new path after '#' or continue at the next pair. Empty
+    # fragment queries can be kept together until the final trim.
+    start = rf"""(?:\G(?!\A)(?:#(?:\?&?#+)*+[^\s?'"<>]*+\??|(?<=&))|{scheme}[^\s?'"<>]*+\??)"""
+    empty_fragment = rf"""({base})(?:\?(?=#[^\s'"<>])|(\?[^\s#'"<>]*+)(?:#(?=[\s'"<>]|\z))?)?"""
+    # All credential keys have at least three characters. Consume short
+    # ordinary pairs together without trying the full set of aliases.
+    short = r"""[^\s&#'"<>]{1,2}&"""
+    followed = rf"""({start}(?:{short})*+)(?:{pair}(?:&|{end})|([^\s&#'"<>]++&?))?&*+"""
+    # A deletion can leave '?' or '&' just before a fragment or the end.
+    # Nested URLs may still contain a credential in their first parameter.
+    last = rf"""({base})(?:\?&?{end}|(\?(?:[^\s&#'"<>]++&(?!{end}))*+[^\s&#'"<>]++)&?)?"""
+    leading = rf"({path})(?:\?{pair}{end}|(\?)(?:{pair}&)++)?"
     return authority, empty_fragment, followed, last, leading
 
 

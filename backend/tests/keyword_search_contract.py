@@ -366,7 +366,8 @@ class KeywordSearchContract:
                 update(report_asset).where(report_asset.c.report_pk == self.report_ids[0]).values(
                     purpose_desc=(
                         f"https://demo.invalid/?next=https://inner.invalid/?loginName={hidden}&mode={shown} "
-                        f"https://demo.invalid/?user=demo&?&pwd={hidden}"
+                        f"https://demo.invalid/?user=demo&?&pwd={hidden} "
+                        f"https://demo.invalid/?next=https://inner.invalid/#/profile?user=demo&pwd={hidden}"
                     ),
                 ),
                 update(indicator_item).where(indicator_item.c.indicator_pk == self.indicator_ids[0]).values(
@@ -468,6 +469,9 @@ class KeywordSearchContract:
             "https://a?mail=sample@demo.invalid",
             "https://a?user=demo&?&pwd=private",
             "https://a?x=1#https://b/path",
+            "https://a?next=https://b#/profile?user=demo&pwd=private",
+            "https://a?next=https://b#view?token=private&pwd=private&mode=visible",
+            "https://a?# text https://b?x=1#",
             "https://a?x=1#next=https://b?token=test&next=https://c&pwd=private",
             "https://a/path&?x=1&auth=demo&?&loginName=private&mode=visible",
             "https://a?https://b?auth=private",
@@ -484,7 +488,7 @@ class KeywordSearchContract:
                 samples.append("https://x/p?next=" + word * (19500 // len(word)) + "&pwd=private&mode=visible")
             samples.append("https://a?x=" * 5000 + "visible")
             samples.append("https://a?x=" * 5000 + "&pwd=private")
-            for word in ("x=ok&", "pass", "https://b/p?next="):
+            for word in ("x=ok&", "pass", "https://b/p?next=", "pwd=&?&", "?pwd=x#", "?#", "#?a&"):
                 samples.append("https://x/p?next=" + word * (64000 // len(word)) + "&pwd=private&mode=visible")
         for raw in samples:
             source = select(literal(raw).label("description")).subquery()

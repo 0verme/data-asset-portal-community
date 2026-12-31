@@ -73,6 +73,13 @@ class PublicFieldPolicyUnitTests(unittest.TestCase):
              "https://a/p?next=https://b/p?mode=visible"),
             ("https://a/p?next=https://b/p?pwd=fixture#view", "https://a/p?next=https://b/p#view"),
             ("https://a?x=1#https://b/path", "https://a?x=1#https://b/path"),
+            ("https://a?next=https://b#/profile?user=demo&pwd=fixture", "https://a?next=https://b#/profile"),
+            (
+                "https://a?next=https://b#view?token=fixture&pwd=fixture&mode=visible",
+                "https://a?next=https://b#view?mode=visible",
+            ),
+            ("https://a?x=1#view&auth=visible", "https://a?x=1#view&auth=visible"),
+            ("https://a?#", "https://a"),
             (
                 "https://a?x=1#next=https://b?token=test&next=https://c&pwd=fixture",
                 "https://a?x=1#next=https://b?next=https://c",
@@ -81,6 +88,10 @@ class PublicFieldPolicyUnitTests(unittest.TestCase):
             with self.subTest(original=original):
                 self.assertEqual(redact_public_text(original, "internal"), expected)
                 self.assertEqual(redact_public_text(original, "strict"), "[已隐藏]")
+
+        adjacent = "https://a?# text https://b?x=1#"
+        self.assertEqual(redact_public_text(adjacent, "internal"), "https://a text https://b?x=1")
+        self.assertEqual(redact_public_text(adjacent, "strict"), "[已隐藏] text [已隐藏]")
 
     def test_connection_and_person_visibility_is_profile_driven(self):
         self.assertTrue(public_field_class_visible("business", "internal"))

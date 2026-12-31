@@ -112,8 +112,10 @@ Display fields and searchable fields use the same profile policy. Credentials
 key, cookie, authorization/authentication) are permanently hidden in every
 profile, and JDBC/connection strings are sanitized so credential query
 parameters never leak even in `internal`. This applies to URLs embedded
-in free text, including nested connection addresses. All nine built-in
-keyword search groups apply the same policy before counting matches,
+in free text, including nested addresses and query parameters in hash
+routes. A fragment without a query keeps its ordinary text. A literal
+question mark inside a query parameter does not start a new query.
+All nine built-in keyword search groups apply the same policy before counting matches,
 selecting synonyms and loading evidence for the current page. A match
 on visible text still counts when the same field also contains hidden text.
 
