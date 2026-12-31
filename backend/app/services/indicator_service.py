@@ -281,7 +281,8 @@ class IndicatorService(AuditActorMixin):
             raise IndicatorValidationError([{"field": "body", "message": "Request body must be a JSON object"}])
 
         details = []
-        indicator_id = str(payload.get("id") or "").strip()
+        submitted_id = str(payload.get("id") or "")
+        indicator_id = submitted_id.strip()
         name = str(payload.get("name") or "").strip()
         meaning = str(payload.get("meaning") or "").strip()
         result_table_name = str(payload.get("resultTableName") or payload.get("result_table_name") or "").strip()
@@ -349,7 +350,7 @@ class IndicatorService(AuditActorMixin):
             raise IndicatorValidationError(details)
 
         item = {
-            "id": indicator_id if defaults and indicator_id == defaults.get("id") else indicator_id.upper(),
+            "id": submitted_id if defaults and submitted_id == defaults.get("id") else indicator_id.upper(),
             "name": name,
             "meaning": meaning,
             "resultTableName": result_table_name,

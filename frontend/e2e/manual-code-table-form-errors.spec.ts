@@ -422,6 +422,7 @@ for (const target of ["filtered header", "open value", "pending value"]) {
     const write = new Promise<void>(resolve => { commit = resolve; });
     const read = new Promise<void>(resolve => { finishRead = resolve; });
     let refreshed = false;
+    let detailReads = 0;
     await page.route("**/api/manual-code-tables/**", async route => {
       const req = route.request();
       const url = new URL(req.url());
@@ -433,7 +434,8 @@ for (const target of ["filtered header", "open value", "pending value"]) {
       }
       if (url.pathname.endsWith("/items/9")) {
         const data = { ...entry };
-        if (target === "pending value") await read;
+        detailReads++;
+        if (target === "pending value" && detailReads === 1) await read;
         return route.fulfill({ json: { data } });
       }
       if (url.pathname.endsWith("/items/page")) {
@@ -471,13 +473,18 @@ for (const target of ["filtered header", "open value", "pending value"]) {
       const detail = table ? page.locator(".code-table-page details .indicator-detail-grid").first()
         : page.locator('[role="dialog"][aria-modal="true"]');
       if (target !== "pending value") await expect(detail).toContainText("启用");
-      const late = target === "pending value"
-        ? page.waitForResponse(r => new URL(r.url()).pathname.endsWith("/items/9")) : null;
       commit();
       await expect.poll(() => refreshed).toBe(true);
-      finishRead();
-      await late;
       await expect(detail).toContainText("禁用");
+      if (target === "pending value") {
+        await page.keyboard.press("Escape");
+        await expect(detail).toHaveCount(0);
+        await action(key, "查看").click();
+        await expect.poll(() => detailReads).toBe(2);
+        finishRead();
+        await expect(detail).toContainText("禁用");
+        await expect(detail).not.toContainText("启用");
+      }
     } finally {
       commit();
       finishRead();

@@ -1100,6 +1100,23 @@ class _CatalogPaginationContract(
                 self.assertEqual(remaining, service.get_report_detail(upper))
             self.assertEqual(upper, service.get_report_detail(lower)["code"])
 
+    def test_unchanged_padded_historical_codes_keep_their_database_spelling(self):
+        metric = " " + self.indicator_codes[0].lower() + " "
+        report = " " + self.report_codes[0].lower() + " "
+        with self._indicator_transaction():
+            execute_statements_core(self.profile, [
+                update(indicator_item).where(indicator_item.c.indicator_pk == self.indicator_ids[0])
+                .values(indicator_id=metric),
+            ])
+            _, saved = self.indicator._update_indicator(metric, self._indicator_body(id=metric))
+            self.assertEqual(metric, saved["id"])
+        with self._report_transaction():
+            execute_statements_core(self.profile, [
+                update(report_asset).where(report_asset.c.report_pk == self.report_ids[0]).values(report_code=report),
+            ])
+            _, saved = self.report._update_report(report, self._report_body(code=report), exact_code=True)
+            self.assertEqual(report, saved["code"])
+
     def test_indicator_edit_preserves_historical_identifier_spelling(self):
         lower = self.indicator_codes[0].lower()
         with self._indicator_transaction():
@@ -1193,7 +1210,7 @@ class SQLiteCatalogPaginationTests(_CatalogPaginationContract, unittest.TestCase
             self.assertEqual(200, client.delete(url).status_code)
 
     def test_indicator_dimension_opt_in_preserves_public_directory_projection(self):
-        with self._client() as client, patch.object(self.indicator, "_dimension_labels", return_value={"prd": "owner@example.com"}):
+        with self._client() as client, patch.object(self.indicator, "_dimension_labels", return_value={"prd": "Metric https://hidden.example/path"}):
             for profile in ("internal", "strict"):
                 with patch.dict(os.environ, {"PUBLIC_CATALOG_PROFILE": profile}):
                     directory = client.get("/api/indicators/dimensions").json()["items"]
@@ -1201,6 +1218,8 @@ class SQLiteCatalogPaginationTests(_CatalogPaginationContract, unittest.TestCase
                         "summary": True, "includeDimensions": True, "pageSize": 1, "keyword": self.prefix,
                     }).json()
                     self.assertEqual(directory, page["dimensions"])
+                    label = next(row["label"] for row in directory if row["code"] == "prd")
+                    self.assertEqual(profile == "internal", "hidden.example" in label)
                     self.assertEqual(1, len(page["items"]))
             self.assertEqual(422, client.get("/api/indicators", params={"includeDimensions": "invalid"}).status_code)
 

@@ -205,7 +205,7 @@ async function installEditableReport(page: Page) {
   };
   await installBaseRemoteApi(page, (route) => fulfillJson(route, { options: reportOptions }), undefined, () => report);
   const submissions: SavedReport[] = [];
-  await page.route("**/api/reports/RPT_CLIMATE_001", (route) => {
+  await page.route(url => url.pathname === "/api/reports/RPT_CLIMATE_001", (route) => {
     if (route.request().method() !== "PUT") return route.fallback();
     submissions.push(route.request().postDataJSON() as SavedReport);
     return fulfillJson(route, { error: { code: "SERVICE_UNAVAILABLE" } }, 503);
@@ -505,7 +505,7 @@ test("report-options-authority pages references and free text without fetching a
       requests.push("unpaged:" + u.pathname);
     }
   });
-  await page.route("**/api/reports/RPT_LINKED", async route => {
+  await page.route(url => url.pathname === "/api/reports/RPT_LINKED", async route => {
     if (route.request().method() !== "PUT") return route.fallback();
     submissions.push(route.request().postDataJSON());
     await fulfillJson(route, { data: saved });
@@ -663,8 +663,11 @@ test("report-options-authority keeps adjacent BIGINT references distinct through
   });
   await installBaseRemoteApi(page, route => fulfillJson(route, { options: reportOptions }), undefined, () => report);
   const writes: SavedReport[] = [];
-  await page.route("**/api/reports/RPT_WIDE", route => {
-    if (route.request().method() === "PUT") writes.push(route.request().postDataJSON());
+  await page.route(url => url.pathname === "/api/reports/RPT_WIDE", route => {
+    if (route.request().method() === "PUT") {
+      expect(new URL(route.request().url()).searchParams.get("exactCode")).toBe("true");
+      writes.push(route.request().postDataJSON());
+    }
     return wire(route, { data: report });
   });
   await page.route("**/api/assets/references/tables?*", route =>

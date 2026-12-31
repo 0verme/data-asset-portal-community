@@ -164,7 +164,11 @@ export function useManualCodeTableModule({
   query,
   requireLogin,
 }: UseManualCodeTableModuleProps): UseManualCodeTableModuleResult {
-  const pendingEntry = useRef<{ id: string } | null>(null);
+  const pendingEntry = useRef<{ id: string; controller: AbortController } | null>(null);
+  const cancelEntryRead = useCallback(() => {
+    pendingEntry.current?.controller.abort();
+    pendingEntry.current = null;
+  }, []);
   const scope = active ? JSON.stringify([owner, governance]) : null;
   const [readinessRevision, refreshReadiness] = useState(0);
   const { isCurrent: isActive, isSelected } = useCatalogVisit(scope);
@@ -245,13 +249,13 @@ export function useManualCodeTableModule({
     submitInFlight.current = false;
   }, [scope]);
   useLayoutEffect(() => {
-    pendingEntry.current = null;
     setCodeItemDetail(null);
     setCodeItemFormModal({ open: false, mode: 'new', initial: null, busy: false });
     setCodeItemForm(EMPTY_CODE_VALUE_FORM);
     setCodeItemFormErrors([]);
     codeItemSubmitInFlight.current = false;
-  }, [childScope]);
+    return cancelEntryRead;
+  }, [childScope, cancelEntryRead]);
   useLayoutEffect(() => {
     setDetailItem(current => current ? items.find(item => item.id === current.id) ?? current : null);
   }, [items]);
@@ -264,17 +268,19 @@ export function useManualCodeTableModule({
   };
 
   const closeDetail = (): void => {
-    pendingEntry.current = null;
+    cancelEntryRead();
     setDetailItem(null);
     setCodeItemDetail(null);
   };
 
   const openCodeItemDetail = async (item: ManualCodeValue): Promise<void> => {
     if (!detailItem) return;
-    const request = { id: item.id };
+    // An old GET started during a mutation must never be reused on reopen.
+    cancelEntryRead();
+    const request = { id: item.id, controller: new AbortController() };
     pendingEntry.current = request;
     try {
-      const result = await getManualCodeValue(detailItem.id, item.id);
+      const result = await getManualCodeValue(detailItem.id, item.id, request.controller.signal);
       if (isTable() && pendingEntry.current === request) setCodeItemDetail(result);
     } catch (nextError: unknown) {
       if (isTable() && pendingEntry.current === request) {
@@ -290,7 +296,7 @@ export function useManualCodeTableModule({
   const applyEntryWrite = (id: string, saved: ManualCodeValue | null) => {
     if (!hasTable()) return;
     if (pendingEntry.current?.id === id) {
-      pendingEntry.current = null;
+      cancelEntryRead();
       setCodeItemDetail(saved);
     } else {
       setCodeItemDetail(current => current?.id === id ? saved : current);
@@ -335,7 +341,7 @@ export function useManualCodeTableModule({
 
   const openNewCodeItem = (): void => {
     requireLogin(() => {
-      pendingEntry.current = null;
+      cancelEntryRead();
       setCodeItemFormErrors([]);
       setCodeItemForm(EMPTY_CODE_VALUE_FORM);
       setCodeItemDetail(null);
@@ -345,7 +351,7 @@ export function useManualCodeTableModule({
 
   const openEditCodeItem = (item: ManualCodeValue): void => {
     requireLogin(() => {
-      pendingEntry.current = null;
+      cancelEntryRead();
       setCodeItemFormErrors([]);
       setCodeItemDetail(null);
       setCodeItemForm({

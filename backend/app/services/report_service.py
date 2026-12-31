@@ -408,8 +408,8 @@ class ReportService(AuditActorMixin):
 
         details = []
         allowed_status = self._allowed_status_values()
-        submitted_code = str(payload.get("code") or "").strip()
-        report_code = submitted_code.upper()
+        submitted_code = str(payload.get("code") or "")
+        report_code = submitted_code.strip().upper()
         report_name = str(payload.get("name") or "").strip()
         report_type = str(payload.get("type") or "").strip()
         domain = str(payload.get("domain") or "").strip()

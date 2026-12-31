@@ -453,10 +453,11 @@ export async function getManualCodeValuePage(
   };
 }
 
-export async function getManualCodeValue(tableId: string, itemId: string): Promise<ManualCodeValue> {
+export async function getManualCodeValue(tableId: string, itemId: string, signal?: AbortSignal): Promise<ManualCodeValue> {
   if (API_MODE === 'remote') {
     const item = normalizeManualCodeValueDetail(await requestRemote(
       `/manual-code-tables/${encodeURIComponent(tableId)}/items/${encodeURIComponent(itemId)}`,
+      { signal },
     ));
     if (item.id !== itemId) throw new ManualCodeTableClientError("client.entryResponse", '码值条目接口返回格式无效');
     return item;
