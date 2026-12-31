@@ -6,12 +6,13 @@ import json
 from sqlalchemy import and_, insert, select, update
 
 from ..application import actor_aware
-from ..db.facade import database_transaction
+from ..db.facade import database_read_snapshot, database_transaction
 from ..db.manual_governance import registration, standard
 from ..db.mapping_reference import reference
 from ..db.tables import (
     asset_field, asset_table, lineage_node, manual_code_table, mapping_field, mapping_table, upstream_system,
 )
+from .catalog_page import MAX_ROWS
 from .lineage_impact_catalog import ImpactReader
 from .lineage_impact import _scope
 from .lineage_service import _database_node, _decode_json
@@ -56,7 +57,15 @@ class MappingReferenceService(ManualGovernanceService):
 
     def items(self, *conditions, page, size):
         r, f, a, m = reference.c, asset_field.c, asset_table.c, mapping_field.c
-        source = (reference.outerjoin(mapping_field, r.field_pk == m.field_pk)
+        offset = (page - 1) * size
+        if offset >= MAX_ROWS:
+            return {"items": [], "hasMore": False}
+        # Every filter belongs to the reference itself. Page its primary keys
+        # first, then read long notes and optional (possibly deleted) relations.
+        keys = (select(r.reference_id).where(*conditions).order_by(r.reference_id)
+                .limit(size + 1).offset(offset).subquery())
+        source = (keys.join(reference, r.reference_id == keys.c.reference_id)
+                  .outerjoin(mapping_field, r.field_pk == m.field_pk)
                   .outerjoin(mapping_table, mapping_table.c.table_pk == m.table_pk)
                   .outerjoin(upstream_system, upstream_system.c.system_pk == mapping_table.c.upstream_system_id)
                   .outerjoin(registration, registration.c.table_id == r.table_id)
@@ -71,7 +80,7 @@ class MappingReferenceService(ManualGovernanceService):
             a.is_deleted.label("asset_deleted"), f.is_deleted.label("field_deleted"),
             m.is_deleted.label("mapping_deleted"), mapping_table.c.is_deleted.label("table_deleted"),
             upstream_system.c.is_deleted.label("system_deleted"), standard.c.edition, standard.c.status.label("edition_status"),
-        ).select_from(source).where(*conditions).order_by(r.reference_id).limit(size + 1).offset((page - 1) * size))
+        ).select_from(source).order_by(keys.c.reference_id))
         return {"items": [self._item(row) for row in rows[:size]], "hasMore": len(rows) > size}
 
     @staticmethod
@@ -133,7 +142,7 @@ class MappingReferenceService(ManualGovernanceService):
             duplicate = self._fetch_rows(select(reference.c.reference_id).where(
                 *(reference.c[k] == v for k, v in values.items() if k not in ("join_condition", "processing_note")),
                 reference.c.status == "ACTIVE",
-            ))
+            ).limit(1))
             if duplicate:
                 raise GovernanceError(409, "REFERENCE_EXISTS", "同一字段、角色和版次已有引用，请先撤销原登记")
             with operation_log_service.audit(module_name="字段映射", operation_type=OPERATION_TYPE_CREATE,
@@ -159,11 +168,13 @@ class MappingReferenceService(ManualGovernanceService):
                     audit.operation_object = ident
 
     def lineage(self, table_id):
-        with database_transaction():
+        with database_read_snapshot():
             item = self.detail(table_id)
+            if item["bindingState"] != "BOUND":
+                return {"items": []}
             reader = ImpactReader(self._db)
             active = reader.active_snapshot()
-            if not active or item["bindingState"] != "BOUND":
+            if not active:
                 return {"items": []}
             asset = item["identity"]
             if asset["sourceKey"] != active["source_key"]:
@@ -192,6 +203,7 @@ class MappingReferenceService(ManualGovernanceService):
                                   "programId": fact["program_id"], "program": fact["program_name"], "target": target["name"]})
             return {"items": items, "hasMore": len(facts) > 100}
 
+    @database_read_snapshot()
     def forward(self, field_pk, page, size):
         snapshot = self.mapping(field_pk)
         return {**self.items(reference.c.field_pk == field_pk, page=page, size=size),

@@ -196,6 +196,8 @@
     "note": "加工说明",
     "save": "保存辅助引用",
     "revokeTitle": "撤销辅助引用",
+    "pendingRevoke": "当前页未找到引用 {{id}}，暂时无法确认撤销结果。请翻页核对或重试撤销后再保存。",
+    "retryRevoke": "重试撤销",
     "revokeDescription": "撤销后仍可查看本次登记的字段和版次。",
     "confirmRevoke": "确认撤销",
     "requestError": "读取失败，请重试。",

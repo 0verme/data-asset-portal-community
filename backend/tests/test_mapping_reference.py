@@ -93,6 +93,12 @@ class MappingReferenceTests(unittest.TestCase):
         self.assertEqual(3, len(get(paths[0])["items"]))
         self.assertEqual(2, len(get(reverse + f"?fieldId={field_id}&standardVersionId={old}")["items"]))
         self.assertTrue(get(reverse + "?pageSize=1")["hasMore"])
+        for path in (paths[0], reverse):
+            full = get(path)
+            pages = [get(path + f"?page={i}&pageSize=1") for i in range(1, len(full["items"]) + 1)]
+            self.assertEqual(full["items"], [page["items"][0] for page in pages])
+            self.assertEqual([True] * (len(pages) - 1) + [False], [page["hasMore"] for page in pages])
+            self.assertEqual({**full, "items": [], "hasMore": False}, get(path + f"?page={2**72}"))
         request("POST", table + "/standards", 200, headers={"If-Match": '"2"'}, json={**edition, "edition": "2026"})
         request("POST", f"{table}/standards/{old}/retire", 200, headers={"If-Match": '"3"'}, json={"reason": "新版"})
         self.assertTrue(all(r["edition"] == "2024" and r["editionStatus"] == "retired" for r in get(reverse)["items"]))

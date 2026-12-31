@@ -42,8 +42,11 @@ class Input(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
 
+GovernanceKind = Literal["STANDARD_REFERENCE", "BUSINESS_CODE", "HIERARCHY", "MAPPING", "OTHER_REFERENCE"]
+
+
 class Governance(Input):
-    governanceKind: Literal["STANDARD_REFERENCE", "BUSINESS_CODE", "HIERARCHY", "MAPPING", "OTHER_REFERENCE"]
+    governanceKind: GovernanceKind
     purpose: Note
     maintenanceSourceKind: Literal["WAREHOUSE_MANAGED", "EXTERNAL", "UPSTREAM", "UNKNOWN"]
     maintenanceRef: str = Field(default="", max_length=1000)

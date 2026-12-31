@@ -1,4 +1,6 @@
-import { useCatalogPage, useCatalogVisit } from './useCatalogPage.ts';
+import { useCatalogDetail, useCatalogPage, useCatalogVisit } from './useCatalogPage.ts';
+import { registration, type Registration } from '../api/manualGovernance.ts';
+import { API_MODE } from '../config/apiMode.ts';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   createManualCodeTable,
@@ -105,6 +107,10 @@ export interface UseManualCodeTableModuleResult {
   error: { cause: unknown } | null;
   load: () => Promise<void>;
   afterRegistrationWrite: () => Promise<void>;
+  registrationRevision: number;
+  registrationDetail: ReturnType<typeof useCatalogDetail<Registration>>;
+  expandCodeItems: boolean;
+  requestCodeItems: () => void;
   styleFilter: string;
   setStyleFilter: React.Dispatch<React.SetStateAction<string>>;
   statusFilter: string;
@@ -181,6 +187,8 @@ export function useManualCodeTableModule({
     busy: false,
   });
   const [detailItem, setDetailItem] = useState<MockManualCodeTable | null>(null);
+  const [entriesRequested, setEntriesRequested] = useState(false);
+  const [registrationRevision, refreshRegistration] = useState(0);
   const [codeItemQuery, setCodeItemQuery] = useState('');
   const [codeItemStatus, setCodeItemStatus] = useState('');
   const [codeItemDetail, setCodeItemDetail] = useState<ManualCodeValue | null>(null);
@@ -222,6 +230,23 @@ export function useManualCodeTableModule({
   };
   const tableId = detailItem?.id;
   const childScope = scope && tableId ? JSON.stringify([scope, tableId]) : null;
+  // A write receipt can be an old replay, and the updated row can leave the
+  // current filter. Resolve the binding once for the header, fields and history.
+  const governed = governance && API_MODE === 'remote';
+  const registrationDetail = useCatalogDetail(
+    governed && childScope ? JSON.stringify([childScope, registrationRevision]) : null,
+    async signal => {
+      const { data } = await registration(tableId!, signal);
+      if (String(data.tableId) !== tableId) throw new Error();
+      return data;
+    },
+  );
+  // An unavailable physical asset is still bound. Only open history by
+  // default for unbound rows. Keep a visited page across collapse and retry.
+  const expandCodeItems = governed
+    ? registrationDetail.data?.bindingState === 'UNBOUND'
+    : detailItem?.bindingState !== 'BOUND';
+  const readEntries = entriesRequested || expandCodeItems;
   const { isCurrent: isTable, isSelected: hasTable } = useCatalogVisit(childScope);
   const { isCurrent: isForm } = useCatalogVisit(formModal.open ? JSON.stringify([scope, formModal.initial?.id]) : null);
   const { isCurrent: isEntry } = useCatalogVisit(codeItemDetail ? JSON.stringify([childScope, codeItemDetail.id]) : null);
@@ -230,10 +255,11 @@ export function useManualCodeTableModule({
     data: entries, loading: codeItemLoading, failure: codeItemError,
     page: codeItemPage, pageSize: codeItemPageSize, setPage: setCodeItemPage, setPageSize: setCodeItemPageSize,
     reload: loadCodeItems, reloadFirst: reloadFirstEntryPage,
-  } = useCatalogPage(childScope, JSON.stringify([codeItemQuery, codeItemStatus]), (page, size, signal) =>
+  } = useCatalogPage(readEntries ? childScope : null, JSON.stringify([codeItemQuery, codeItemStatus]), (page, size, signal) =>
     getManualCodeValuePage(tableId || '', { keyword: codeItemQuery, status: codeItemStatus || undefined }, page, size, signal));
   const afterRegistrationWrite = async (): Promise<void> => {
     if (!isSelected()) return;
+    if (governance && hasTable()) refreshRegistration(value => value + 1);
     refreshReadiness(value => value + 1);
     await load();
   };
@@ -261,6 +287,7 @@ export function useManualCodeTableModule({
   }, [items]);
 
   const openDetail = (item: MockManualCodeTable): void => {
+    setEntriesRequested(false);
     setCodeItemQuery('');
     setCodeItemStatus('');
     setCodeItemDetail(null);
@@ -587,6 +614,10 @@ export function useManualCodeTableModule({
     error,
     load,
     afterRegistrationWrite,
+    registrationRevision,
+    registrationDetail,
+    expandCodeItems,
+    requestCodeItems: () => setEntriesRequested(true),
     styleFilter,
     setStyleFilter,
     statusFilter,

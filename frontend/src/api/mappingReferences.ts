@@ -1,6 +1,7 @@
 import type { CatalogId } from "../utils/catalogId.ts";
 import { requestRemote } from "./http.ts";
-import type { Registration } from "./manualGovernance.ts";
+import { isRegistrationId, type Registration } from "./manualGovernance.ts";
+import { parseReferencePage, ReferencePageError, type ReferenceQuery } from "./referenceOptions.ts";
 
 export const roles = { AUX_LOOKUP: "辅助查找", ADDITIONAL_INPUT: "其他输入", PRIMARY_INPUT: "主输入" };
 export const states = {
@@ -49,22 +50,30 @@ export interface ForwardPage extends ReferencePage {
 const registrations = "/manual-code-tables/registrations";
 const forward = (field: CatalogId) => "/field-mappings/fields/" + field + "/references";
 
-export const getReferences = (field: CatalogId, page: number) =>
-  requestRemote<ForwardPage>(forward(field), { params: { page }, exactCatalogIds: true });
-export const reverseReferences = (table: string, page: number) =>
+export const getReferences = (field: CatalogId, page: number, signal: AbortSignal) =>
+  requestRemote<ForwardPage>(forward(field), { params: { page }, exactCatalogIds: true, signal });
+export const reverseReferences = (table: string, page: number, signal: AbortSignal) =>
   requestRemote<ReferencePage>(registrations + "/" + table + "/mapping-references", {
-    params: { page }, exactCatalogIds: true,
+    params: { page }, exactCatalogIds: true, signal,
   });
-export const lineageLinks = (table: string) =>
+export const lineageLinks = (table: string, signal: AbortSignal) =>
   requestRemote<{
     items: { rootId: string; snapshotId: string; program: string; target: string; factId: string }[];
     hasMore?: boolean;
-  }>(registrations + "/" + table + "/lineage-links");
-export const registrationChoices = (q: string, page: number) =>
-  requestRemote<{ items: Registration[]; total: number }>(registrations, {
-    exactCatalogIds: true,
-    params: { q, page, pageSize: 20, bindingState: "BOUND", status: "enabled" },
+  }>(registrations + "/" + table + "/lineage-links", { signal });
+export async function registrationChoices(query: ReferenceQuery, signal: AbortSignal) {
+  const { keyword, page, pageSize } = query;
+  const result = await requestRemote<{ items: Registration[]; total: number }>(registrations, {
+    exactCatalogIds: true, signal,
+    params: { q: keyword, page, pageSize, bindingState: "BOUND", status: "enabled" },
   });
+  return parseReferencePage({ page, pageSize, ...result }, query, raw => {
+    const row = raw as Registration | null;
+    if (!row || !isRegistrationId(row.tableId) || !isRegistrationId(row.identity?.assetId) ||
+        !Number.isSafeInteger(row.version) || row.version <= 0) throw new ReferencePageError();
+    return row;
+  });
+}
 export const putReference = (field: CatalogId, id: string, body: object) =>
   requestRemote(forward(field) + "/" + id, { method: "PUT", body });
 export const revokeReference = (field: CatalogId, id: string) =>

@@ -196,6 +196,8 @@
     "note": "Processing notes",
     "save": "Save auxiliary reference",
     "revokeTitle": "Revoke auxiliary reference",
+    "pendingRevoke": "Reference {{id}} is missing from this page. Before saving, check its status on another page or retry the revocation.",
+    "retryRevoke": "Retry revocation",
     "revokeDescription": "The registered field and edition will remain available to view.",
     "confirmRevoke": "Confirm revocation",
     "requestError": "Could not complete the request. Please try again.",

@@ -2,21 +2,25 @@
 
 import hashlib
 import json
+from typing import get_args
 from uuid import uuid4
 
-from sqlalchemy import case, func, insert, or_, select, update
+from sqlalchemy import case, false, func, insert, or_, select, update
 from sqlalchemy.exc import IntegrityError
 
 from ..application import actor_aware, resolve_actor
-from ..db.facade import database_transaction
+from ..contracts.manual_governance import GovernanceKind
+from ..db.facade import database_read_snapshot, database_transaction
 from ..db.mapping_reference import reference
 from ..db.manual_governance import registration as reg, standard
 from ..db.tables import asset_table as asset, manual_code_table as header, operation_log as log
 from ..utils.like_utils import LIKE_ESCAPE_CHAR, escape_like_keyword
+from ..utils.pagination import resolve_paging
+from .catalog_page import MAX_ROWS, keyed_page, matching_count
 from .audit_scope import audit_actor_matches, audit_replay, log_actor_id
 from .manual_code_table_service import (
     ManualCodeTableAlreadyExistsError, ManualCodeTableDataSourceError,
-    ManualCodeTableService, ManualCodeTableValidationError,
+    ManualCodeTableService, ManualCodeTableValidationError, TABLE_STATUSES, _canonical_enum,
 )
 from .operation_log_service import OPERATION_TYPE_CREATE, OPERATION_TYPE_UPDATE, operation_log_service
 
@@ -39,9 +43,11 @@ GOVERNANCE = {
     "maintenanceRef": "maintenance_ref",
     "maintainer": "maintainer_principal",
 }
-JOIN = header.outerjoin(reg, header.c.table_id == reg.c.table_id).outerjoin(
-    asset, reg.c.asset_id == asset.c.asset_id
-)
+
+
+def _registered(source, *, with_asset=True):
+    source = source.outerjoin(reg, header.c.table_id == reg.c.table_id)
+    return source.outerjoin(asset, reg.c.asset_id == asset.c.asset_id) if with_asset else source
 
 
 class GovernanceError(Exception):
@@ -76,22 +82,22 @@ def _summary(row):
         "version": row["row_version"] or 0,
         "bindingState": ("UNAVAILABLE" if row["is_deleted"] != "N" else "BOUND") if bound else "UNBOUND",
         "identity": _identity({**row, "table_name": row["physical_name"]})
-        if bound and row["asset_id"]
+        if bound and row["asset_id"] is not None
         else None,
         **{key: row[column] for key, column in GOVERNANCE.items()},
     }
 
 
-def _select_summary():
+def _select_summary(source=header, *, workspace=False):
+    columns = (
+        header.c.table_style, header.c.owner_name, header.c.remark,
+        header.c.created_at, header.c.updated_at,
+    ) if workspace else ()
     return select(
         header.c.table_id,
         header.c.table_code,
         header.c.table_name,
-        header.c.table_style,
-        header.c.owner_name,
-        header.c.remark,
-        header.c.created_at,
-        header.c.updated_at,
+        *columns,
         header.c.status_code,
         reg.c.row_version,
         reg.c.asset_id.label("bound_id"),
@@ -99,7 +105,7 @@ def _select_summary():
         *(asset.c[c] for c in IDENTITY.values() if c != "table_name"),
         asset.c.table_name.label("physical_name"),
         asset.c.is_deleted,
-    ).select_from(JOIN)
+    ).select_from(_registered(source))
 
 
 class ManualGovernanceService(ManualCodeTableService):
@@ -107,6 +113,8 @@ class ManualGovernanceService(ManualCodeTableService):
     def _search(keyword):
         if not keyword:
             return []
+        if "\x00" in keyword:
+            return [false()]
         term = "%" + escape_like_keyword(keyword.strip().lower()) + "%"
         return [
             or_(
@@ -135,7 +143,7 @@ class ManualGovernanceService(ManualCodeTableService):
         return statement
 
     def _workspace_records(self, keyword, style, status):
-        return self._workspace_query(_select_summary(), keyword, style, status).order_by(
+        return self._workspace_query(_select_summary(workspace=True), keyword, style, status).order_by(
             header.c.updated_at.desc(), header.c.table_id.desc()
         )
 
@@ -155,38 +163,66 @@ class ManualGovernanceService(ManualCodeTableService):
                 item["purpose"] or row["remark"],
             )
 
-    def workspace_page(self, keyword, style, status, page, page_size):
-        # Counts exclude their own filter, as in the shared management sidebar.
-        def counts(column, kind_filter, status_filter):
-            statement = select(column.label("value"), func.count().label("n")).select_from(JOIN)
-            rows = self._fetch_rows(
-                self._workspace_query(statement, keyword, kind_filter, status_filter).group_by(column)
-            )
-            return {r["value"]: r["n"] for r in rows}
+    def _workspace_counts(self, keyword, style, status):
+        # Group physical columns, not expressions containing bound parameters.
+        # JDBC can give identical literals in SELECT and GROUP BY different slots.
+        kind, state = reg.c.governance_kind, header.c.status_code
+        # Collapse equivalent spellings across status groups using the column's
+        # collation. The window sees only groups. Known labels use sidebar keys,
+        # while historical categories need one common representative too.
+        category = _canonical_enum(kind, (*get_args(GovernanceKind), "LEGACY"))
+        query = select(
+            func.min(category).over(partition_by=kind).label("governance_kind"),
+            _canonical_enum(state, TABLE_STATUSES).label("state"),
+            func.count().label("total"), func.count(reg.c.asset_id).label("bound"),
+            func.count(reg.c.table_id).label("governed"),
+        ).select_from(_registered(header, with_asset=bool(keyword))).group_by(kind, state)
+        if keyword:
+            query = query.add_columns(matching_count(self._search(keyword)).label("matched"))
+        # MySQL may accept equivalent spellings. Apply the same column
+        # comparisons as the ordered query and CSV, not a Python key lookup.
+        if style:
+            query = query.add_columns(case((func.coalesce(kind, "LEGACY") == style, 1), else_=0).label("kind_hit"))
+        if status:
+            query = query.add_columns(case((state == status, 1), else_=0).label("state_hit"))
 
-        kinds = counts(func.coalesce(reg.c.governance_kind, "LEGACY"), "", status)
-        statuses = counts(header.c.status_code, style, "")
-        total = statuses.get(status, 0) if status else sum(statuses.values())
+        stats = dict(total=0, governed=0, bound=0, enabled=0)
+        total, kinds, statuses = 0, {}, {}
+        for row in self._fetch_rows(query):
+            for key in ("total", "bound", "governed"):
+                stats[key] += int(row[key])
+            flag = row["state"]
+            if flag == "enabled":
+                stats["enabled"] += int(row["total"])
+            hits = int(row["matched"] if keyword else row["total"])
+            if not hits:
+                continue
+            # Each sidebar excludes its own filter.
+            if not style or row["kind_hit"]:
+                statuses[flag] = statuses.get(flag, 0) + hits
+                if not status or row["state_hit"]:
+                    total += hits
+            if not status or row["state_hit"]:
+                key = row["governance_kind"] if row["governance_kind"] is not None else "LEGACY"
+                kinds[key] = kinds.get(key, 0) + hits
+        return total, stats, kinds, statuses
+
+    @database_read_snapshot()
+    def workspace_page(self, keyword, style, status, page, page_size):
+        total, stats, kinds, statuses = self._workspace_counts(keyword, style, status)
         page = min(page, max(1, (total + page_size - 1) // page_size))
         rows = self._fetch_rows(
             self._workspace_records(keyword, style, status).limit(page_size).offset((page - 1) * page_size)
-        )
+        ) if total else []
         items = []
         for row in rows:
             summary = _summary(row)
             item = self._row_to_item(row)
             item["bindingState"] = (
-                ("BOUND" if summary["assetId"] else "UNBOUND") if summary["version"] else "LEGACY"
+                ("BOUND" if summary["assetId"] is not None else "UNBOUND") if summary["version"] else "LEGACY"
             )
             items.append({**item, "governance": summary})
-        stats = self._fetch_rows(
-            select(
-                func.count().label("total"),
-                func.count(reg.c.asset_id).label("bound"),
-                func.count(reg.c.table_id).label("governed"),
-                func.count(case((header.c.status_code == "enabled", 1))).label("enabled"),
-            ).select_from(header.outerjoin(reg, header.c.table_id == reg.c.table_id))
-        )[0]
+        # Independent of header visibility and even of header existence.
         standards = self._fetch_rows(
             select(func.count(func.distinct(standard.c.table_id)).label("n")).where(
                 standard.c.status == "active"
@@ -212,9 +248,23 @@ class ManualGovernanceService(ManualCodeTableService):
             },
         }
 
+    @database_read_snapshot()
     def registrations(self, *, keyword="", kind="", state="", status="", page=1, page_size=20):
-        statement = _select_summary()
-        statement = statement.where(*self._search(keyword))
+        key = header.c.table_id
+        ordering = [key.desc()]
+        offset = (page - 1) * page_size
+        if not (keyword or kind or status or state):
+            # A plain header count can use the primary key without either join.
+            total = self._fetch_rows(select(func.count().label("n")).select_from(header))[0]["n"]
+            rows = self._fetch_rows(
+                _select_summary().order_by(*ordering).limit(page_size).offset(offset)
+            ) if offset < total else []
+            return {"items": [_summary(r) for r in rows], "total": total, "page": page, "pageSize": page_size}
+
+        source = header
+        if keyword or kind or state:
+            source = _registered(header, with_asset=bool(keyword or state in ("BOUND", "UNAVAILABLE")))
+        statement = select(key).select_from(source).where(*self._search(keyword))
         if kind:
             statement = statement.where(reg.c.governance_kind == kind)
         if status:
@@ -227,13 +277,14 @@ class ManualGovernanceService(ManualCodeTableService):
             statement = statement.where(
                 reg.c.asset_id.is_not(None), or_(asset.c.asset_id.is_(None), asset.c.is_deleted != "N")
             )
-        total = self._fetch_rows(select(func.count().label("n")).select_from(statement.subquery()))[0]["n"]
-        rows = self._fetch_rows(
-            statement.order_by(header.c.table_id.desc()).limit(page_size).offset((page - 1) * page_size)
+        rows, total = keyed_page(
+            self._fetch_rows, _select_summary, key, statement, ordering, offset, page_size,
         )
         return {"items": [_summary(r) for r in rows], "total": total, "page": page, "pageSize": page_size}
 
     def choices(self, keyword, page, size):
+        if (page - 1) * size >= MAX_ROWS or (keyword and "\x00" in keyword):
+            return {"items": [], "hasMore": False}
         statement = select(*(asset.c[c] for c in IDENTITY.values())).where(
             asset.c.is_deleted == "N", *_complete_asset()
         )
@@ -263,29 +314,69 @@ class ManualGovernanceService(ManualCodeTableService):
             raise GovernanceError(404, "REGISTRATION_NOT_FOUND", "找不到码表登记")
         return _summary(rows[0])
 
+    def _require_header(self, table_id):
+        if not self._fetch_rows(select(header.c.table_id).where(header.c.table_id == table_id)):
+            raise GovernanceError(404, "REGISTRATION_NOT_FOUND", "找不到码表登记")
+
+    @staticmethod
+    def _edition(row, *, summary=False):
+        item = {
+            "id": row["standard_version_id"],
+            "authority": row["authority"],
+            "standardCode": row["standard_code"],
+            "scheme": row["scheme"],
+            "edition": row["edition"],
+        }
+        if not summary:
+            item.update(evidenceRef=row["evidence_ref"], effectiveFrom=str(row["effective_from"] or ""))
+        item["status"] = row["status"]
+        return item
+
+    @staticmethod
+    def _standard_columns(summary=False):
+        c = standard.c
+        columns = (c.standard_version_id, c.authority, c.standard_code, c.scheme, c.edition, c.status)
+        return columns if summary else (*columns, c.evidence_ref, c.effective_from)
+
+    @database_read_snapshot()
     def standards(self, table_id):
-        self.detail(table_id)
+        """Complete list for callers of the original unpaged API."""
+        self._require_header(table_id)
         rows = self._fetch_rows(
-            select(standard)
+            select(*self._standard_columns())
             .where(standard.c.table_id == table_id)
             .order_by(standard.c.standard_version_id.desc())
         )
-        return [
-            {
-                "id": r["standard_version_id"],
-                "authority": r["authority"],
-                "standardCode": r["standard_code"],
-                "scheme": r["scheme"],
-                "edition": r["edition"],
-                "evidenceRef": r["evidence_ref"],
-                "effectiveFrom": str(r["effective_from"] or ""),
-                "status": r["status"],
-            }
-            for r in rows
-        ]
+        return [self._edition(row) for row in rows]
 
+    @database_read_snapshot()
+    def standard_page(self, table_id, page, size, *, status=None, summary=False):
+        self._require_header(table_id)
+        page, size = resolve_paging(page, size)
+        offset = (page - 1) * size
+        rows = []
+        if offset < MAX_ROWS:
+            key = standard.c.standard_version_id
+            hits = select(key).where(standard.c.table_id == table_id)
+            if status:
+                hits = hits.where(standard.c.status == status)
+            # Skip over keys, never evidence text. One probe row determines hasMore.
+            keys = hits.order_by(key.desc()).limit(size + 1).offset(offset).subquery()
+            rows = self._fetch_rows(
+                select(*self._standard_columns(summary))
+                .select_from(keys.join(standard, key == keys.c.standard_version_id))
+                .order_by(keys.c.standard_version_id.desc())
+            )
+        return {
+            "items": [self._edition(row, summary=summary) for row in rows[:size]],
+            "page": page, "pageSize": size, "hasMore": len(rows) > size,
+        }
+
+    @database_read_snapshot()
     def history(self, table_id, page, size, *, read_all=False, user=None):
-        item = self.detail(table_id)
+        self._require_header(table_id)
+        if (page - 1) * size >= MAX_ROWS:
+            return {"items": [], "hasMore": False}
         # Legacy audits used the human-editable table code. Only the stable P3
         # object ID can be attributed without guessing after code reuse.
         rows = self._fetch_rows(
@@ -298,7 +389,7 @@ class ManualGovernanceService(ManualCodeTableService):
                 log.c.user_name,
                 log.c.request_params,
             )
-            .where(log.c.module_name == MODULE, log.c.operation_object == str(item["tableId"]))
+            .where(log.c.module_name == MODULE, log.c.operation_object == str(table_id))
             .order_by(log.c.id.desc())
             .limit(size + 1)
             .offset((page - 1) * size)
@@ -329,7 +420,7 @@ class ManualGovernanceService(ManualCodeTableService):
 
     def _target(self, asset_id):
         rows = self._fetch_rows(
-            select(asset)
+            select(asset.c.table_name, asset.c.table_cn_name)
             .where(asset.c.asset_id == asset_id, asset.c.is_deleted == "N", *_complete_asset())
             .with_for_update()
         )

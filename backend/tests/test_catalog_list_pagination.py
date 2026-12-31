@@ -34,6 +34,7 @@ from backend.app.services.report_service import (
 from backend.app.services.root_service import RootService, RootValidationError
 from backend.tests.asset_drilldown_contract import AssetDrilldownContract
 from backend.tests.audit_scope_contract import AuditScopeContract
+from backend.tests.governance_page_contract import GovernancePageContract
 from backend.tests.indicator_write_contract import IndicatorWriteContract
 from backend.tests.keyword_search_contract import KeywordSearchContract
 from backend.tests.manual_write_contract import ManualWriteContract
@@ -47,7 +48,7 @@ from backend.tests.test_system_list_pagination_integration import _configured, _
 
 class _CatalogPaginationContract(
     AssetDrilldownContract, AuditScopeContract, MappingImportContract, MappingReadContract, RootWriteContract, ReportWriteContract,
-    IndicatorWriteContract, KeywordSearchContract, ManualWriteContract, ParameterWriteContract,
+    GovernancePageContract, IndicatorWriteContract, KeywordSearchContract, ManualWriteContract, ParameterWriteContract,
 ):
     provider = "sqlite"
     profile_env = ""
@@ -1194,6 +1195,45 @@ class _CatalogPaginationContract(
 
 
 class SQLiteCatalogPaginationTests(_CatalogPaginationContract, unittest.TestCase):
+    def test_workspace_counts_and_rows_share_snapshot_even_when_asset_id_is_zero(self):
+        from backend.app.db.manual_governance import registration
+        from backend.app.db.tables import manual_code_table as header
+        from backend.app.services.manual_governance import ManualGovernanceService
+
+        engine = get_engine(self.profile).execution_options(schema_translate_map={header.schema: "dwp"})
+        with engine.begin() as connection:
+            self.assertEqual(connection.exec_driver_sql("PRAGMA dwp.journal_mode=WAL").scalar(), "wal")
+            connection.execute(update(asset_table).where(asset_table.c.asset_id == self.asset_ids[0]).values(asset_id=0))
+            connection.execute(insert(header).values(table_id=0, table_code=self.prefix, table_name="原名",
+                                                    table_style="enum", status_code="enabled"))
+            connection.execute(insert(registration).values(
+                table_id=0, asset_id=0, governance_kind="MAPPING", purpose="用途",
+                maintenance_source_kind="UPSTREAM", maintainer_principal="tester", row_version=1,
+            ))
+        service = ManualGovernanceService()
+        fetch = service._fetch_rows
+        changed = False
+
+        def interleave(statement):
+            nonlocal changed
+            rows = fetch(statement)
+            if not changed:
+                with engine.begin() as writer:
+                    writer.execute(update(header).where(header.c.table_id == 0).values(status_code="disabled"))
+                changed = True
+            return rows
+
+        def read():
+            return service.workspace_page(self.prefix, "MAPPING", "enabled", 1, 20)
+
+        with patch.object(service, "_fetch_rows", side_effect=interleave):
+            data = read()
+        self.assertTrue(changed)
+        self.assertEqual((1, 1), (data["total"], len(data["items"])))
+        self.assertEqual("BOUND", data["items"][0]["bindingState"])
+        self.assertEqual(0, data["items"][0]["governance"]["identity"]["assetId"])
+        self.assertEqual(0, read()["total"])
+
     def test_keyword_search_nul_prefix_does_not_hide_nonblank_indicator_evidence(self):
         name = "\x00amt"
         label = self.prefix + "成交额"

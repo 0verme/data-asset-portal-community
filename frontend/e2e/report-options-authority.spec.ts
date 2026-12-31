@@ -366,22 +366,37 @@ test("Remote report editor explains missing options only after historical values
 
 test("Remote report history finishing first cannot overwrite authoritative candidates", async ({ page }) => {
   const completed = new Set<string>();
+  let releaseOptions!: () => void;
+  const optionsGate = new Promise<void>((resolve) => { releaseOptions = resolve; });
   await installBaseRemoteApi(
     page,
     async (route) => {
-      await delay(220);
+      await optionsGate;
       await fulfillJson(route, { options: reportOptions });
       completed.add("options");
     },
-    () => 5,
-    () => null,
+    undefined,
+    () => ({ code: "RPT_PREVIOUS", statCaliber: "legacy_caliber" }),
     () => { completed.add("history"); },
   );
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/report-assets/new");
   await expect(page.getByRole("heading", { name: "新增报表" })).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByRole("option", { name: "CLIMATE_SUMMARY", exact: true })).toHaveCount(0);
+  const historical = page.locator('#report-stat-caliber-options option[value="legacy_caliber"]');
+  const configured = page.locator('#report-stat-caliber-options option[value="source_event"]');
+  try {
+    // Wait until the editor has actually consumed history, even on a busy runner.
+    await expect(historical).toHaveCount(1);
+    await expect.poll(() => [...completed]).toEqual(["history"]);
+    await expect(page.getByText("正在加载服务端报表候选…")).toBeVisible();
+    await expect(configured).toHaveCount(0);
+    await expect(page.getByRole("option", { name: "CLIMATE_SUMMARY", exact: true })).toHaveCount(0);
+  } finally {
+    releaseOptions();
+  }
+  await expect(configured).toHaveCount(1);
+  await expect(historical).toHaveCount(1);
   await page.getByRole("combobox", { name: "报表类型" }).click();
   await expect(page.getByRole("option", { name: "CLIMATE_SUMMARY", exact: true })).toBeVisible();
   await expect.poll(() => completed.size).toBe(2);

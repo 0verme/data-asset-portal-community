@@ -200,15 +200,21 @@ function CodeTableDetailPage({ module, canEdit, canGovern, canReadMappings, canR
   if (!item) return null;
   const canEditItems = canEdit && !canGovern && (!item.bindingState || item.bindingState === "LEGACY");
   const countsReady = !module.codeItemLoading && !module.codeItemError;
+  const current = canGovern ? module.registrationDetail.data : null;
+  const subtitle = current?.identity
+    ? t("manualCodeTable.detail.registration", { name: current.identity.tableName, id: item.id })
+    : current?.tableCode ?? item.tableCode;
   return (
     <div className="asset-page code-table-page">
-      <PageHeader back={{ onClick: module.closeDetail, text: t("manualCodeTable.detail.back") }} title={item.tableName} subtitle={canGovern && item.governance?.identity ? t("manualCodeTable.detail.registration", { name: item.governance.identity.tableName, id: item.id }) : item.tableCode} icon="table" />
-      {canGovern ? <GovernanceDetail key={item.id} id={item.id} canEdit={canEdit} canReadMappings={canReadMappings} canReadLineage={canReadLineage}
+      <PageHeader back={{ onClick: module.closeDetail, text: t("manualCodeTable.detail.back") }} title={current?.tableName ?? item.tableName} subtitle={subtitle} icon="table" />
+      {canGovern ? <GovernanceDetail key={item.id} id={item.id} detail={module.registrationDetail} revision={module.registrationRevision} canEdit={canEdit} canReadMappings={canReadMappings} canReadLineage={canReadLineage}
         onChanged={() => { void module.afterRegistrationWrite(); }} /> : null}
-      <details open={item.bindingState !== "BOUND"}><summary>{t("manualCodeTable.detail.history")}</summary>
+      <details hidden={canGovern && !current} open={module.expandCodeItems} onToggle={event => {
+        if (event.currentTarget.open) module.requestCodeItems();
+      }}><summary>{t("manualCodeTable.detail.history")}</summary>
       <div className="indicator-detail-grid">
-        <div className="indicator-detail-item"><div className="indicator-detail-label">{t("manualCodeTable.detail.code")}</div><div className="indicator-detail-value mono">{item.tableCode}</div></div>
-        <div className="indicator-detail-item"><div className="indicator-detail-label">{t("manualCodeTable.detail.status")}</div><div className="indicator-detail-value"><StatusBadge status={item.status} /></div></div>
+        <div className="indicator-detail-item"><div className="indicator-detail-label">{t("manualCodeTable.detail.code")}</div><div className="indicator-detail-value mono">{current?.tableCode ?? item.tableCode}</div></div>
+        <div className="indicator-detail-item"><div className="indicator-detail-label">{t("manualCodeTable.detail.status")}</div><div className="indicator-detail-value"><StatusBadge status={current?.status ?? item.status} /></div></div>
         <div className="indicator-detail-item"><div className="indicator-detail-label">{t("manualCodeTable.detail.total")}</div><div className="indicator-detail-value">{countsReady ? module.codeItemGroupTotal : "—"}</div></div>
         <div className="indicator-detail-item"><div className="indicator-detail-label">{t("manualCodeTable.fields.style")}</div><div className="indicator-detail-value"><span className="tag tag-neutral">{styleLabel(item.style)}</span></div></div>
       </div>
