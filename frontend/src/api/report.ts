@@ -262,11 +262,14 @@ export async function getReportDetail(reportCode: string, signal?: AbortSignal):
     const suffix = reportCode === 'options' ? '/detail' : '';
     const payload = await requestRemote(`/reports/${encodeURIComponent(reportCode)}${suffix}`, { exactCatalogIds: true, signal });
     const item = normalizeDetail(payload);
-    const references = (value: unknown) => Array.isArray(value) &&
+    const references = (value: unknown, count = 0, unknown = 0) => Array.isArray(value) &&
+      (value.length > 0 || (count === 0 && unknown === 0)) &&
       value.every(row => row && typeof row === 'object' && !Array.isArray(row));
-    if (typeof item.code !== 'string' || item.code.trim().toUpperCase() !== reportCode.trim().toUpperCase() ||
-        typeof item.name !== 'string' || !references(item.relatedTables) || !references(item.relatedIndicators)) {
-      throw new Error('Invalid report detail');
+    if ((item.code !== reportCode && item.code !== reportCode.trim().toUpperCase()) || typeof item.name !== 'string' ||
+        !references(item.relatedTables, item.relatedTableCount, item.relatedTableUnknownCount) ||
+        !references(item.relatedIndicators, item.relatedIndicatorCount, item.relatedIndicatorUnknownCount) ||
+        item.relatedIndicators.some(ref => ref.sources !== undefined && !references(ref.sources))) {
+      throw new Error('Invalid report payload');
     }
     return item;
   }

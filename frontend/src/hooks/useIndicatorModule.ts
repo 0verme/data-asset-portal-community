@@ -54,6 +54,7 @@ export interface UseIndicatorModuleProps {
 }
 
 export interface UseIndicatorModuleResult {
+  readinessRevision: number;
   indicators: IndicatorSummary[];
   indicatorLoading: boolean;
   indicatorError: string;
@@ -115,9 +116,10 @@ export function useIndicatorModule({
 
   const [indicatorSort, setIndicatorSort] = useState('id:asc');
   const scope = active ? JSON.stringify([owner, canEdit]) : null;
-  const isActive = useCatalogVisit(scope);
+  const [readinessRevision, refreshReadiness] = useState(0);
+  const { isCurrent: isActive, isSelected } = useCatalogVisit(scope);
   const visit = active ? JSON.stringify([scope, indicatorRoute.page, indicatorRoute.id]) : null;
-  const isCurrent = useCatalogVisit(visit);
+  const { isCurrent } = useCatalogVisit(visit);
   const {
     data: pageData, failure, loading, page: indicatorPage, pageSize: indicatorPageSize,
     setPage: setIndicatorPage, setPageSize: setIndicatorPageSize, reload,
@@ -183,6 +185,7 @@ export function useIndicatorModule({
   };
 
   const handleSaveIndicator = async (payload: MockIndicatorItem): Promise<void> => {
+    if (!isCurrent()) return;
     if (!canEdit) {
       setAuthError('');
       setLoginOpen(true);
@@ -199,7 +202,8 @@ export function useIndicatorModule({
       } else {
         await createIndicator(payload);
       }
-      if (!isActive()) return;
+      if (!isSelected()) return;
+      refreshReadiness(value => value + 1);
       dimensions.retry();
       await reload();
       if (!isCurrent()) return;
@@ -219,7 +223,7 @@ export function useIndicatorModule({
   };
 
   const handleDeleteIndicator = async (indicatorId?: string): Promise<void> => {
-    if (!indicatorId) return;
+    if (!isCurrent() || !indicatorId || indicatorId !== detail.data?.id) return;
     if (!canEdit) {
       setAuthError('');
       setLoginOpen(true);
@@ -228,7 +232,8 @@ export function useIndicatorModule({
     setIndicatorActionError('');
     try {
       await deleteIndicator(indicatorId);
-      if (!isActive()) return;
+      if (!isSelected()) return;
+      refreshReadiness(value => value + 1);
       dimensions.retry();
       await reload();
       if (!isCurrent()) return;
@@ -238,7 +243,7 @@ export function useIndicatorModule({
       scrollMainToTop();
     } catch (error: unknown) {
       if (isCurrent() && !isUnauthorizedError(error)) {
-        setIndicatorActionError({ error, fallback: "error.delete" });
+        setIndicatorSaveError({ error, fallback: "error.delete" });
       }
     }
   };
@@ -249,13 +254,14 @@ export function useIndicatorModule({
       setLoginOpen(true);
       return;
     }
-    if (indicatorPendingIds.includes(indicator.id)) return;
+    if (!isCurrent() || indicatorPendingIds.includes(indicator.id)) return;
     setIndicatorActionError('');
     const nextStatus = indicator.status === 'enabled' ? 'disabled' : 'enabled';
     setIndicatorPendingIds((prev) => [...prev, indicator.id]);
     try {
       await updateIndicatorStatus(indicator.id, nextStatus);
-      if (!isActive()) return;
+      if (!isSelected()) return;
+      refreshReadiness(value => value + 1);
       if (currentView.current?.id === indicator.id) currentView.current.retry();
       await reload();
     } catch (error: unknown) {
@@ -281,6 +287,7 @@ export function useIndicatorModule({
   const currentIndicatorDetail = indicatorRoute.page === 'view' ? current : null;
 
   return {
+    readinessRevision,
     indicators,
     indicatorLoading,
     indicatorError: listFailure ? indicatorErrorMessage({ error: listFailure.cause, fallback: "error.list" }, t) : "",

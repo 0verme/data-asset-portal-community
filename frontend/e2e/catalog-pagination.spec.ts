@@ -151,6 +151,7 @@ async function setupRemoteFixture(page: Page, options: FixtureOptions = {}) {
   const requests: URL[] = [];
   const details: URL[] = [];
   const directories: URL[] = [];
+  const readiness: URL[] = [];
   const deletes: string[] = [];
   let indicatorListCalls = 0;
   let heldPage = false;
@@ -171,6 +172,10 @@ async function setupRemoteFixture(page: Page, options: FixtureOptions = {}) {
     if (path === '/api/public-catalog/config') {
       await route.fulfill({ json: { profile: 'internal', exportEnabled: false } });
       return;
+    }
+    if (path === '/api/portal/readiness') {
+      readiness.push(url);
+      return route.fulfill({ json: { data: { status: 'unavailable', definition: 'Synthetic metric' } } });
     }
     if (path === '/api/indicators/dimensions') {
       directories.push(url);
@@ -261,7 +266,7 @@ async function setupRemoteFixture(page: Page, options: FixtureOptions = {}) {
     await route.fulfill({ json: { items: [] } });
   });
   return {
-    requests, details, directories,
+    requests, details, directories, readiness,
     deletes,
     isHeldPage: () => heldPage,
     releaseHeldPage: () => releaseHeldPage(),
@@ -340,6 +345,7 @@ for (const module of ['indicator', 'report'] as const) {
     expect(fixture.requests.map(url => url.searchParams.get('page'))).toEqual(['1', '2', '1', '1', '1', '1', '1']);
     expect(fixture.requests.every(url => url.searchParams.get('summary') === 'true')).toBe(true);
     expect(fixture.directories).toHaveLength(module === 'indicator' ? 1 : 0);
+    expect(fixture.readiness.map(url => url.searchParams.get('module'))).toEqual([module]);
     expect(fixture.details).toHaveLength(0);
     expect(fixture.requests.every((url) => url.searchParams.has('page') && url.searchParams.has('pageSize'))).toBe(true);
   });
@@ -474,6 +480,7 @@ test('report remote pagination clamps to the new last page after deleting its la
   await expect(page.locator('table.dt tbody')).not.toContainText('PAG_RPT_21');
   expect(fixture.deletes).toEqual(['PAG_RPT_21']);
   expect(fixture.currentReportCount()).toBe(20);
+  await expect.poll(() => fixture.readiness.length).toBe(2);
   expect(fixture.requests.map(url => url.searchParams.get('page'))).toEqual(['1', '1', '2', '3', '3', '2']);
 });
 
@@ -658,6 +665,7 @@ for (const metric of [true, false]) {
     await expect(page.getByRole('dialog')).toContainText(reserved);
     expect(fixture.details.map(url => url.pathname)).toEqual([`/api/${api}/${reserved}/detail`]);
     expect(fixture.directories).toHaveLength(metric ? 1 : 0);
+    expect(fixture.readiness).toHaveLength(1);
   });
 
   test(`${api} discard prior detail during reopen and reject wrong or partial editor data`, async ({ page }) => {
@@ -673,8 +681,11 @@ for (const metric of [true, false]) {
       if (call === 2) await gate;
       const data = call === 2 ? { ...full, [metric ? 'id' : 'code']: 'WRONG' }
         : call === 3 ? { [metric ? 'id' : 'code']: code, status: 'enabled' }
-        : call === 4 ? { ...full, [metric ? 'sources' : 'relatedTables']: [null] } : full;
-      await route.fulfill({ json: { data: { ...data, name: call === 1 ? 'Prior detail' : call === 5 ? 'Fresh detail' : 'Invalid detail' } } });
+        : call === 4 ? { ...full, [metric ? 'sources' : 'relatedTables']: [null] }
+        : call === 5 ? metric ? { ...full, sources: [], sourceCount: 1 }
+          : { ...full, relatedIndicators: [{ indicatorId: 'I', sources: [null] }] }
+        : full;
+      await route.fulfill({ json: { data: { ...data, name: call === 1 ? 'Prior detail' : call === 6 ? 'Fresh detail' : 'Invalid detail' } } });
     });
     try {
       await page.goto(list + '?view=list');
@@ -691,16 +702,17 @@ for (const metric of [true, false]) {
       await expect(page.locator('body')).not.toContainText('Prior detail');
       await expect(drawer).toHaveCount(0);
       release();
-      for (const call of [2, 3, 4]) {
+      for (const call of [2, 3, 4, 5]) {
         const retry = page.getByRole('button', { name: '重新加载' });
         await expect.poll(() => calls).toBe(call);
         await expect(retry).toBeVisible();
         await expect(page.locator('body')).not.toContainText('Invalid detail');
+        await expect(page.getByText(metric ? '指标详情格式无效' : '报表详情接口返回格式无效', { exact: true })).toBeVisible();
         await expect(drawer).toHaveCount(0);
         await retry.click();
       }
       await expect(drawer).toContainText('Fresh detail');
-      expect(calls).toBe(5);
+      expect(calls).toBe(6);
       expect(fixture.requests).toHaveLength(1);
     } finally {
       release();
@@ -766,6 +778,7 @@ for (const metric of [true, false]) {
         await expect(page.getByRole('alert')).toHaveCount(0);
         await expect(save).toBeEnabled();
         expect(fixture.requests).toHaveLength(success ? 2 : 1);
+        await expect.poll(() => fixture.readiness.length).toBe(success ? 2 : 1);
         expect(writes).toHaveLength(1);
       } finally {
         release();
@@ -773,3 +786,65 @@ for (const metric of [true, false]) {
     });
   }
 }
+
+test('report canonical URL deletion recovers when two consecutive pages disappear', async ({ page }) => {
+  test.skip(!remote, 'Remote detail and page recovery contract.');
+  const fixture = await setupRemoteFixture(page, { reportCount: 41 });
+  let removed = false;
+  const pages: string[] = [];
+  await page.route('**/api/reports/pag_rpt_41', route => route.fulfill({ json: { data: report(41) } }));
+  await page.route('**/api/reports/PAG_RPT_41', route => {
+    removed = route.request().method() === 'DELETE';
+    return route.fallback();
+  });
+  await page.route('**/api/reports?*', route => {
+    if (!removed) return route.fallback();
+    const index = Number(new URL(route.request().url()).searchParams.get('page'));
+    pages.push(String(index));
+    const total = index === 3 ? 40 : 20;
+    const items = index === 1 ? Array.from({ length: 20 }, (_, i) => report(i + 1)) : [];
+    return route.fulfill({ json: { items, total, page: index, pageSize: 20, stats: { reportCount: total },
+      facets: { status: {}, type: {}, ownerDept: {} } } });
+  });
+  await page.goto('/report-assets?view=list');
+  const pager = page.getByRole('navigation', { name: '报表分页' });
+  for (const n of [2, 3]) {
+    await pager.getByRole('button', { name: '下一页' }).click();
+    await expect(pager).toContainText(n + ' / 3');
+  }
+  await expect(page.locator('table.dt tbody tr')).toHaveCount(1);
+  await page.evaluate(() => {
+    history.pushState(null, '', '/report-assets/pag_rpt_41?view=list');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  });
+  const drawer = page.getByRole('dialog', { name: '报表详情' });
+  await expect(drawer).toContainText('PAG_RPT_41');
+  await drawer.getByRole('button', { name: '删除' }).click();
+  const confirm = page.getByRole('alertdialog');
+  await confirm.getByRole('textbox').fill('PAG_RPT_41');
+  await confirm.getByRole('button', { name: '确认删除' }).click();
+  await expect(page.locator('table.dt tbody tr')).toHaveCount(20);
+  await expect(drawer).toHaveCount(0);
+  expect(new URL(page.url()).pathname).toBe('/report-assets');
+  await expect(pager).toContainText('1 / 1');
+  expect(pages).toEqual(['3', '2', '1']);
+  expect(fixture.deletes).toEqual(['PAG_RPT_41']);
+});
+
+test('indicator failed delete stays visible in its editor without refreshing the list or metrics', async ({ page }) => {
+  test.skip(!remote, 'Remote write error contract.');
+  const fixture = await setupRemoteFixture(page);
+  const id = 'PAG_IND_01';
+  await page.route('**/api/indicators/' + id, route => route.request().method() === 'DELETE'
+    ? route.fulfill({ status: 409, json: { error: { code: 'INDICATOR_IN_USE', message: 'Protected by report' } } })
+    : route.fallback());
+  await page.goto('/indicator-maintenance/' + id + '/edit');
+  await page.getByRole('button', { name: '删除指标', exact: true }).click();
+  const confirm = page.getByRole('alertdialog');
+  await confirm.getByRole('textbox').fill(id);
+  await confirm.getByRole('button', { name: '确认删除' }).click();
+  await expect(page.getByText('Protected by report', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('指标中文名', { exact: true })).toHaveValue(indicator(1).name);
+  expect(fixture.requests).toHaveLength(1);
+  expect(fixture.readiness).toHaveLength(1);
+});

@@ -408,7 +408,8 @@ class ReportService(AuditActorMixin):
 
         details = []
         allowed_status = self._allowed_status_values()
-        report_code = str(payload.get("code") or "").strip().upper()
+        submitted_code = str(payload.get("code") or "").strip()
+        report_code = submitted_code.upper()
         report_name = str(payload.get("name") or "").strip()
         report_type = str(payload.get("type") or "").strip()
         domain = str(payload.get("domain") or "").strip()
@@ -475,7 +476,8 @@ class ReportService(AuditActorMixin):
             related_tables, related_indicators, defaults,
         )
         return {
-            "code": report_code,
+            # Imported mixed-case keys must not change on unrelated edits.
+            "code": submitted_code if defaults and submitted_code == defaults.get("code") else report_code,
             "name": report_name,
             "alias": str(payload.get("alias") or "").strip(),
             "type": report_type,
@@ -727,7 +729,7 @@ class ReportService(AuditActorMixin):
             source["assetId"], source["fieldId"] = asset_id, field_id
             if field_id is not None and field_id > 0:
                 field_ids.add(field_id)
-        fields = self._field_lookup(field_ids)
+        fields = self._field_lookup(field_ids) if field_ids else {}
         for source in source_rows:
             asset_id = source["assetId"]
             field = fields.get(source["fieldId"])
@@ -943,15 +945,27 @@ class ReportService(AuditActorMixin):
             keyword, report_type, domain, status, owner_dept, readiness, profile=profile,
         ))
 
-    @database_read_snapshot()
-    def get_report_detail(self, report_code):
-        normalized_code = str(report_code or "").strip().upper()
-        rows = self._fetch_rows(self._report_statement().where(
-            report_asset.c.report_code == normalized_code, report_asset.c.is_deleted == "N"
-        ).limit(1))
+    def _report_by_code(self, report_code, *, lock=False):
+        r = report_asset.c
+        original = str(report_code or "")
+        canonical = original.strip().upper()
+        match = r.report_code == original
+        if original != canonical:
+            # Imported keys may differ only by case. A tombstone also owns
+            # its spelling, so a retried delete cannot hit the uppercase row.
+            exact = report_asset.alias("original_report")
+            occupied = select(1).select_from(exact).where(exact.c.report_code == original).exists()
+            match = or_(match, and_(r.report_code == canonical, ~occupied))
+        statement = self._report_statement().add_columns(r.report_pk).where(match, r.is_deleted == "N").limit(1)
+        rows = self._fetch_rows(self._db.for_update(statement) if lock else statement)
         if not rows:
             raise ReportNotFoundError(report_code)
-        return deepcopy(self._resolve_item_relations([self._row_to_item(rows[0])])[0])
+        return rows[0]
+
+    @database_read_snapshot()
+    def get_report_detail(self, report_code):
+        item = self._row_to_item(self._report_by_code(report_code))
+        return deepcopy(self._resolve_item_relations([item])[0])
 
     def _ensure_available(self, code, *, exclude=None):
         # The unique constraint covers deleted reports as well. Use the
@@ -982,18 +996,12 @@ class ReportService(AuditActorMixin):
             }])
 
     def _lock_report(self, report_code, *, edits=None):
-        r = report_asset.c
-        statement = self._report_statement().add_columns(r.report_pk).where(
-            r.report_code == str(report_code or "").strip().upper(), r.is_deleted == "N",
-        )
-        rows = self._fetch_rows(self._db.for_update(statement))
-        if not rows:
-            raise ReportNotFoundError(report_code)
-        item = self._row_to_item(rows[0])
+        row = self._report_by_code(report_code, lock=True)
+        item = self._row_to_item(row)
         if isinstance(edits, dict):
             self._check_snapshot_keys(item["relatedTables"], edits)
         current = self._resolve_item_relations([item])[0]
-        return self._row_int(rows, "report_pk"), current
+        return self._row_int([row], "report_pk"), current
 
     @actor_aware
     def create_report(self, payload):

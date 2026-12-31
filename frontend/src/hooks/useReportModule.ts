@@ -69,6 +69,7 @@ export interface UseReportModuleProps {
 }
 
 export interface UseReportModuleResult {
+  readinessRevision: number;
   reports: ReportSummary[];
   reportLoading: boolean;
   reportError: string;
@@ -126,9 +127,10 @@ export function useReportModule({
 
   const [reportSort, setReportSort] = useState('code:asc');
   const scope = active ? JSON.stringify([owner, canEdit]) : null;
-  const isActive = useCatalogVisit(scope);
+  const [readinessRevision, refreshReadiness] = useState(0);
+  const { isSelected } = useCatalogVisit(scope);
   const visit = active ? JSON.stringify([scope, reportRoute.page, reportRoute.code]) : null;
-  const isCurrent = useCatalogVisit(visit);
+  const { isCurrent } = useCatalogVisit(visit);
   const {
     data: pageData, failure, loading: reportLoading, page: reportPage, pageSize: reportPageSize,
     setPage: setReportPage, setPageSize: setReportPageSize, reload: loadReportData,
@@ -196,6 +198,7 @@ export function useReportModule({
   };
 
   const handleSaveReport = async (payload: MockReportItem): Promise<void> => {
+    if (!isCurrent()) return;
     if (!canEdit) {
       setAuthError('');
       setLoginOpen(true);
@@ -213,7 +216,8 @@ export function useReportModule({
       } else {
         await createReport(payload);
       }
-      if (!isActive()) return;
+      if (!isSelected()) return;
+      refreshReadiness(value => value + 1);
       await loadReportData();
       if (!isCurrent()) return;
       toast.localized('success', () => i18n.t(isEditing ? 'report:feedback.updated' : 'report:feedback.created'));
@@ -241,7 +245,7 @@ export function useReportModule({
   };
 
   const handleDeleteReport = async (reportCode?: string): Promise<void> => {
-    if (!reportCode) return;
+    if (!isCurrent() || !reportCode || reportCode !== detail.data?.code) return;
     if (!canEdit) {
       setAuthError('');
       setLoginOpen(true);
@@ -249,12 +253,11 @@ export function useReportModule({
     }
     try {
       await deleteReport(reportCode);
-      if (!isActive()) return;
+      if (!isSelected()) return;
+      refreshReadiness(value => value + 1);
       await loadReportData();
       if (!isCurrent()) return;
-      if (reportRoute.code === reportCode) {
-        setReportRoute(listRoute);
-      }
+      setReportRoute(listRoute);
       toast.localized('success', () => i18n.t('report:feedback.deleted'));
       scrollMainToTop();
     } catch (error: unknown) {
@@ -275,6 +278,7 @@ export function useReportModule({
   } : null;
 
   return {
+    readinessRevision,
     reports,
     reportLoading,
     reportError,

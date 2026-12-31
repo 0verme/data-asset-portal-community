@@ -91,6 +91,7 @@ export interface UseManualCodeTableModuleProps {
 }
 
 export interface UseManualCodeTableModuleResult {
+  readinessRevision: number;
   items: MockManualCodeTable[];
   filteredItems: MockManualCodeTable[];
   total: number;
@@ -103,6 +104,7 @@ export interface UseManualCodeTableModuleResult {
   loading: boolean;
   error: { cause: unknown } | null;
   load: () => Promise<void>;
+  afterRegistrationWrite: () => Promise<void>;
   styleFilter: string;
   setStyleFilter: React.Dispatch<React.SetStateAction<string>>;
   statusFilter: string;
@@ -164,7 +166,8 @@ export function useManualCodeTableModule({
 }: UseManualCodeTableModuleProps): UseManualCodeTableModuleResult {
   const codeItemDetailRequestSequence = useRef(0);
   const scope = active ? JSON.stringify([owner, governance]) : null;
-  const isActive = useCatalogVisit(scope);
+  const [readinessRevision, refreshReadiness] = useState(0);
+  const { isCurrent: isActive, isSelected } = useCatalogVisit(scope);
   const [styleFilter, setStyleFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [formModal, setFormModal] = useState<ManualCodeTableModalState>({
@@ -215,16 +218,21 @@ export function useManualCodeTableModule({
   };
   const tableId = detailItem?.id;
   const childScope = scope && tableId ? JSON.stringify([scope, tableId]) : null;
-  const isTable = useCatalogVisit(childScope);
-  const isForm = useCatalogVisit(formModal.open ? JSON.stringify([scope, formModal.initial?.id]) : null);
-  const isEntry = useCatalogVisit(codeItemDetail ? JSON.stringify([childScope, codeItemDetail.id]) : null);
-  const isEntryForm = useCatalogVisit(codeItemFormModal.open ? JSON.stringify([childScope, codeItemFormModal.initial?.id]) : null);
+  const { isCurrent: isTable, isSelected: hasTable } = useCatalogVisit(childScope);
+  const { isCurrent: isForm } = useCatalogVisit(formModal.open ? JSON.stringify([scope, formModal.initial?.id]) : null);
+  const { isCurrent: isEntry } = useCatalogVisit(codeItemDetail ? JSON.stringify([childScope, codeItemDetail.id]) : null);
+  const { isCurrent: isEntryForm } = useCatalogVisit(codeItemFormModal.open ? JSON.stringify([childScope, codeItemFormModal.initial?.id]) : null);
   const {
     data: entries, loading: codeItemLoading, failure: codeItemError,
     page: codeItemPage, pageSize: codeItemPageSize, setPage: setCodeItemPage, setPageSize: setCodeItemPageSize,
     reload: loadCodeItems, reloadFirst: reloadFirstEntryPage,
   } = useCatalogPage(childScope, JSON.stringify([codeItemQuery, codeItemStatus]), (page, size, signal) =>
     getManualCodeValuePage(tableId || '', { keyword: codeItemQuery, status: codeItemStatus || undefined }, page, size, signal));
+  const afterRegistrationWrite = async (): Promise<void> => {
+    if (!isSelected()) return;
+    refreshReadiness(value => value + 1);
+    await load();
+  };
   const codeItems = entries?.items ?? [];
   const codeItemTotal = entries?.total ?? 0;
   const codeItemGroupTotal = entries?.stats.total ?? 0;
@@ -335,7 +343,7 @@ export function useManualCodeTableModule({
   };
 
   const submitCodeItem = async (): Promise<void> => {
-    if (!detailItem || codeItemSubmitInFlight.current || codeItemFormModal.busy) return;
+    if (!isEntryForm() || !detailItem || codeItemSubmitInFlight.current || codeItemFormModal.busy) return;
     const payload = {
       code: codeItemForm.code.trim().toUpperCase(),
       label: codeItemForm.label.trim(),
@@ -360,10 +368,10 @@ export function useManualCodeTableModule({
     try {
       if (codeItemFormModal.mode === 'edit' && codeItemFormModal.initial) {
         await updateManualCodeValue(detailItem.id, codeItemFormModal.initial.id, payload);
-        if (isTable()) await loadCodeItems();
+        if (hasTable()) await loadCodeItems();
       } else {
         await createManualCodeValue(detailItem.id, payload);
-        if (isTable()) await reloadFirstEntryPage();
+        if (hasTable()) await (isEntryForm() ? reloadFirstEntryPage() : loadCodeItems());
       }
       if (!isEntryForm()) return;
       setCodeItemFormModal({ open: false, mode: 'new', initial: null, busy: false });
@@ -381,10 +389,12 @@ export function useManualCodeTableModule({
   const changeCodeItemStatus = (item: ManualCodeValue, status: string): void => {
     if (!detailItem) return;
     requireLogin(async () => {
+      if (!isTable()) return;
       try {
         await updateManualCodeValueStatus(detailItem.id, item.id, status);
-        if (!isTable()) return;
+        if (!hasTable()) return;
         await loadCodeItems();
+        if (!isTable()) return;
         toast.localized("success", () => t(status === "enabled" ? "manualCodeTable.feedback.enabled" : "manualCodeTable.feedback.disabled", { name: item.code }));
       } catch (nextError: unknown) {
         if (isTable()) toast.localized("error", () => manualCodeTableErrorMessage(nextError, 'entryStatus', t));
@@ -395,11 +405,13 @@ export function useManualCodeTableModule({
   const removeCodeItem = (item: ManualCodeValue): void => {
     if (!detailItem) return;
     requireLogin(async () => {
+      if (!isEntry()) return;
       try {
         await deleteManualCodeValue(detailItem.id, item.id);
-        if (!isTable()) return;
+        if (!hasTable()) return;
         if (isEntry()) setCodeItemDetail(null);
         await loadCodeItems();
+        if (!isTable()) return;
         toast.localized("success", () => t("manualCodeTable.feedback.deleted", { name: item.code }));
       } catch (nextError: unknown) {
         if (isTable()) toast.localized("error", () => manualCodeTableErrorMessage(nextError, 'deleteEntry', t));
@@ -408,7 +420,7 @@ export function useManualCodeTableModule({
   };
 
   const submit = async (): Promise<void> => {
-    if (submitInFlight.current || formModal.busy) return;
+    if (!isForm() || submitInFlight.current || formModal.busy) return;
     const payload = {
       tableCode: form.tableCode.trim().toUpperCase(),
       tableName: form.tableName.trim(),
@@ -436,10 +448,13 @@ export function useManualCodeTableModule({
     try {
       if (formModal.mode === 'edit' && formModal.initial) {
         await updateManualCodeTable(formModal.initial.id, payload);
-        if (isActive()) await load();
+        await afterRegistrationWrite();
       } else {
         await createManualCodeTable(payload);
-        if (isActive()) await reloadFirst();
+        if (isSelected()) {
+          refreshReadiness(value => value + 1);
+          await (isForm() ? reloadFirst() : load());
+        }
       }
       if (!isForm()) return;
       setFormModal({ open: false, mode: 'new', initial: null, busy: false });
@@ -456,10 +471,11 @@ export function useManualCodeTableModule({
 
   const changeStatus = (item: MockManualCodeTable, status: string): void => {
     requireLogin(async () => {
+      if (!isActive()) return;
       try {
         await updateManualCodeTableStatus(item.id, status);
+        await afterRegistrationWrite();
         if (!isActive()) return;
-        await load();
         toast.localized("success", () => t(status === "enabled" ? "manualCodeTable.feedback.enabled" : "manualCodeTable.feedback.disabled", { name: item.tableName }));
       } catch (nextError: unknown) {
         if (isActive()) toast.localized("error", () => manualCodeTableErrorMessage(nextError, 'tableStatus', t));
@@ -469,10 +485,11 @@ export function useManualCodeTableModule({
 
   const remove = (item: MockManualCodeTable): void => {
     requireLogin(async () => {
+      if (!isForm()) return;
       try {
         await deleteManualCodeTable(item.id);
+        await afterRegistrationWrite();
         if (!isActive()) return;
-        await load();
         if (isForm()) setFormModal({ open: false, mode: 'new', initial: null, busy: false });
         toast.localized("success", () => t("manualCodeTable.feedback.deleted", { name: item.tableName }));
       } catch (nextError: unknown) {
@@ -523,6 +540,7 @@ export function useManualCodeTableModule({
   };
 
   return {
+    readinessRevision,
     items,
     filteredItems,
     total,
@@ -535,6 +553,7 @@ export function useManualCodeTableModule({
     loading,
     error,
     load,
+    afterRegistrationWrite,
     styleFilter,
     setStyleFilter,
     statusFilter,

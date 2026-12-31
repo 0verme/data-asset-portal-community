@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { Activity, useState, type Dispatch, type SetStateAction } from "react";
+import { Activity, useLayoutEffect, useState, type Dispatch, type SetStateAction } from "react";
 
 import type { UseIndicatorModuleResult } from "../../hooks/useIndicatorModule.ts";
 import type { IndicatorFilter, IndicatorRoute } from "../../routing/types.ts";
@@ -40,6 +40,7 @@ export function IndicatorView({
 }: IndicatorViewProps) {
   const { t } = useTranslation("indicator");
   const [deleteId, setDeleteId] = useState<string | null>(null);
+  useLayoutEffect(() => { setDeleteId(null); }, [indicatorRoute.page, indicatorRoute.id]);
   const {
     indicators,
     indicatorLoading,

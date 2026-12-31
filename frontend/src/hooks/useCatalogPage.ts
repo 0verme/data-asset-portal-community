@@ -30,7 +30,12 @@ export function useCatalogVisit(key: string | null) {
     current.current = visit;
     return () => { current.current = null; };
   }, [visit]);
-  return useCallback(() => visit.key !== null && current.current === visit, [visit]);
+  return {
+    // Only this visit owns navigation, drafts, confirmations and feedback.
+    isCurrent: () => visit.key !== null && current.current === visit,
+    // A write also invalidates a later visit to the same scope (A → B → A).
+    isSelected: () => visit.key !== null && current.current?.key === visit.key,
+  };
 }
 
 /** An independent detail or dictionary request. Never seed an editor from a list row. */
@@ -108,6 +113,12 @@ export function useCatalogPage<T extends Page>(
         if (result.page > last) {
           result = await reader.current(last, result.pageSize, signal);
           if (signal.aborted) return;
+          // Another deletion may have removed that last page between snapshots.
+          // Bound recovery to one final read of the always valid first page.
+          if (result.page > Math.max(1, Math.ceil(result.total / result.pageSize))) {
+            result = await reader.current(1, result.pageSize, signal);
+            if (signal.aborted) return;
+          }
         }
         if (page !== result.page || pageSize !== result.pageSize) {
           received.current = { query, page: result.page, pageSize: result.pageSize };

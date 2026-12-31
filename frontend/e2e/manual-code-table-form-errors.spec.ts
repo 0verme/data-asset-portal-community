@@ -255,6 +255,11 @@ for (const method of ["PATCH", "DELETE"]) {
     });
     await mockManualCodeTableApi(page, () => null, tables);
     const writes: string[] = [];
+    const metrics: string[] = [];
+    page.on("request", request => {
+      const url = new URL(request.url());
+      if (url.pathname === "/api/portal/readiness") metrics.push(url.searchParams.get("module") || "");
+    });
     const reads: string[] = [];
     let release!: () => void;
     const defer = () => new Promise<void>(resolve => { release = resolve; });
@@ -329,6 +334,7 @@ for (const method of ["PATCH", "DELETE"]) {
       }
       await expect(row("ENTRY_2")).toBeVisible();
       expect(reads).toEqual(previous);
+      expect(metrics).toEqual(["codeTable"]);
       await back();
       wait = defer();
       await mutate("HEADER_1", 2);
@@ -353,8 +359,53 @@ for (const method of ["PATCH", "DELETE"]) {
       expect(reads.slice(prior)).toEqual([method === "DELETE" ? "page/all" : "page/disabled"]);
       const suffix = method === "DELETE" ? "" : "/status";
       expect(writes).toEqual(["1/items/11" + suffix, "1" + suffix]);
+      expect(metrics).toEqual(["codeTable", "codeTable"]);
     } finally {
       release();
     }
   });
 }
+
+test("manual value mutation refreshes a later visit to the same table without reopening its old modal", async ({ page }) => {
+  test.skip(process.env["VITE_API_MODE"] !== "remote", "Uses remote table pages.");
+  const row = { id: "5", tableCode: "TYPE_A", tableName: "Type A", owner: "Test", style: "enum", status: "enabled" };
+  const entry = { id: "9", code: "CODE_A", label: "Synthetic", status: "enabled" };
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  let reads = 0;
+  let metrics = 0;
+  await mockManualCodeTableApi(page, () => null, [row]);
+  page.on("request", request => {
+    if (new URL(request.url()).pathname === "/api/portal/readiness") metrics++;
+  });
+  await page.route("**/api/manual-code-tables/5/items/**", async route => {
+    if (route.request().method() === "PATCH") {
+      await pending;
+      entry.status = "disabled";
+      return route.fulfill({ json: { data: entry } });
+    }
+    reads++;
+    return route.fulfill({ json: { items: [entry], total: 1, page: 1, pageSize: 20, stats: { total: 1 } } });
+  });
+  const open = () => page.getByRole("row").filter({ hasText: "TYPE_A" }).getByRole("button", { name: "查看" }).click();
+  const action = (name: string) => page.getByRole("row").filter({ hasText: "CODE_A" }).getByRole("button", { name, exact: true });
+  try {
+    await openCodeTablePage(page, { width: 1366, height: 920 });
+    await open();
+    await action("禁用").click();
+    const started = page.waitForRequest(r => r.method() === "PATCH");
+    await page.getByRole("alertdialog").getByRole("button").filter({ hasText: /禁用|确认|确定/ }).last().click();
+    await started;
+    await page.getByRole("button", { name: "返回码值表列表" }).click();
+    await open();
+    await expect(action("禁用")).toBeVisible();
+    expect(reads).toBe(2);
+    release();
+    await expect(action("启用")).toBeVisible();
+    expect(reads).toBe(3);
+    expect(metrics).toBe(1);
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  } finally {
+    release();
+  }
+});

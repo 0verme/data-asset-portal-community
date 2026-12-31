@@ -1013,6 +1013,41 @@ class _CatalogPaginationContract(
         self.assertEqual((0, 1, "unknown"),
                          (item["sourceCount"], item["sourceUnknownCount"], item["sourceRelationsStatus"]))
 
+    def test_report_resolves_original_code_before_canonical_fallback_on_reads_and_writes(self):
+        service = self.report
+        lower = self.report_codes[0].lower()
+        upper = lower.upper()
+        r = report_asset.c
+        with self._report_transaction():
+            # The canonical lookup must still work for lower-case URLs.
+            self.assertEqual(upper, service.get_report_detail(lower)["code"])
+            insensitive = service._db.fetch_rows(
+                select(r.report_pk).where(r.report_code == lower, r.report_pk == self.report_ids[0])
+            )
+            if insensitive:
+                # The database's unique index may forbid the pair entirely.
+                execute_statements_core(self.profile, [
+                    update(report_asset).where(r.report_pk == self.report_ids[0]).values(report_code=lower),
+                ])
+                target = self.report_ids[0]
+            else:
+                target = self.report_ids[1]
+                execute_statements_core(self.profile, [
+                    update(report_asset).where(r.report_pk == target).values(report_code=lower),
+                ])
+            self.assertEqual(lower, service.get_report_detail(lower)["code"])
+            self.assertEqual(target, service._lock_report(lower)[0])
+            before, saved = service._update_report(lower, self._report_body(code=lower, name="edited"))
+            self.assertEqual((lower, lower, "edited"), (before["code"], saved["code"], saved["name"]))
+            self.assertEqual(lower, service._delete_report(lower)["code"])
+            for attempt in (service.get_report_detail, service._delete_report):
+                with self.assertRaises(ReportNotFoundError):
+                    attempt(lower)
+            if not insensitive:
+                original = service.get_report_detail(upper)
+                self.assertEqual(upper, original["code"])
+                self.assertNotEqual("edited", original["name"])
+
     def test_report_only_decodes_selected_rows_and_sort_is_whitelisted(self):
         execute_statements_core(self.profile, [update(report_asset).where(report_asset.c.report_pk == self.report_ids[6])
                                              .values(related_tables_json="invalid synthetic JSON")])

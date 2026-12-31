@@ -187,11 +187,12 @@ export interface IndicatorQueryParams {
 
 function filterIndicators(items: readonly MockIndicatorItem[], params: IndicatorQueryParams = {}): MockIndicatorItem[] {
   const keyword = String(params.keyword || '').trim().toLowerCase();
+  const dimension = normalizeIndicatorDimensionCode(params.dimension);
   return items.filter((item) => {
     if (params.readiness === 'incomplete' && (item.status !== 'enabled' || ready(item))) return false;
     if (params.dimensionUnassigned === true) {
       if (item.dimension !== '') return false;
-    } else if (params.dimension && item.dimension !== params.dimension) {
+    } else if (params.dimension && (!dimension || item.dimension !== dimension)) {
       return false;
     }
     if (params.status && params.status !== 'all' && item.status !== params.status) return false;
@@ -420,8 +421,9 @@ export async function getIndicatorDetail(indicatorId: string, signal?: AbortSign
       ['resultTableName', 'result_table_name', 'resultTable', 'result_table', 'sourceAssetId', 'source_asset_id']
         .some(key => Object.hasOwn(item, key)) && !item['sourceCount'] && !item['sourceUnknownCount'];
     if (!item || item['id'] !== indicatorId || typeof item['name'] !== 'string' ||
-        (!legacy && (!Array.isArray(sources) || sources.some(row => !row || typeof row !== 'object' || Array.isArray(row))))) {
-      throw new Error('Invalid indicator detail');
+        (!legacy && (!Array.isArray(sources) || sources.some(row => !row || typeof row !== 'object' || Array.isArray(row)) ||
+          (!sources.length && (Number(item['sourceCount']) > 0 || Number(item['sourceUnknownCount']) > 0))))) {
+      throw new Error('Invalid indicator payload');
     }
     return normalizeIndicator(item);
   }

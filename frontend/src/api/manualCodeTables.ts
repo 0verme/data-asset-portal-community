@@ -239,7 +239,12 @@ export async function getManualCodeTablePage(
       if (!Number.isSafeInteger(statusRecord[key]) || Number(statusRecord[key]) < 0) throw new ManualCodeTableClientError("client.facets", '码值表筛选统计返回格式无效');
     }
     return {
-      items: normalizeCollection(record['items']),
+      items: normalizeCollection(record['items']).map(item => {
+        if (!item || typeof item.id !== 'string' || !item.id.trim()) {
+          throw new ManualCodeTableClientError("client.page", '码值表分页接口返回格式无效');
+        }
+        return item;
+      }),
       total: Number(record['total']),
       page: Number(record['page']),
       pageSize: Number(record['pageSize']),
@@ -446,9 +451,11 @@ export async function getManualCodeValuePage(
 
 export async function getManualCodeValue(tableId: string, itemId: string): Promise<ManualCodeValue> {
   if (API_MODE === 'remote') {
-    return normalizeManualCodeValueDetail(await requestRemote(
+    const item = normalizeManualCodeValueDetail(await requestRemote(
       `/manual-code-tables/${encodeURIComponent(tableId)}/items/${encodeURIComponent(itemId)}`,
     ));
+    if (item.id !== itemId) throw new ManualCodeTableClientError("client.entryResponse", '码值条目接口返回格式无效');
+    return item;
   }
   const item = mockValuesForTable(tableId).find((current) => current.id === itemId);
   if (!item) throw new ManualCodeTableClientError("client.missingEntry", `码值条目不存在：${itemId}`, itemId);

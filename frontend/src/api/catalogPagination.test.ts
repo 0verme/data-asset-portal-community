@@ -147,6 +147,8 @@ test('summary pages retain comparison and global facets while full pages retain 
     assert.equal('caliberSql' in brief || 'sources' in brief, false);
     assert.equal((await getIndicatorPage({ keyword: hidden })).items[0]?.caliberSql, hidden);
     assert.equal((await getIndicatorSummaryPage({ dimension: 'all' })).total, 1);
+    assert.equal((await getIndicatorSummaryPage({ dimension: 'ALL' })).total, 1);
+    assert.equal((await getIndicatorSummaryPage({ dimension: '!' })).total, 0);
   } finally {
     await deleteIndicator(id);
   }
