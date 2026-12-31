@@ -511,7 +511,7 @@ class IndicatorService(AuditActorMixin):
             clauses.append(incomplete("indicator"))
         normalized = IndicatorDimensionCode(indicator_item.c.dimension_code)
         if dimension_unassigned:
-            # An empty CASE result may be NULL under DWS compatibility settings.
+            # Treat NULL and empty results alike when selecting the unassigned bucket.
             clauses.append(func.coalesce(func.length(normalized), 0) == 0)
         elif dimension:
             code = normalize_dimension_code(dimension)
