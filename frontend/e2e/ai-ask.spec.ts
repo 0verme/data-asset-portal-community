@@ -2621,7 +2621,7 @@ for (const purpose of ["ask", "development"] as const) {
       json: { data: { user: "qa-owner", role: "admin", permissions: ["indicator:read", "metadata:read", "asset:read"] } },
     }));
     await page.route("**/api/ai/status", route => route.fulfill({
-      json: { enabled: true, indicatorDevelopment: true, indicatorDevelopmentScope: `signed_in:${"c".repeat(64)}` },
+      json: { ...metricStatus("ready"), indicatorAskScope: "signed_in:" + "b".repeat(64) },
     }));
     const refs = new Map<string, string>();
     function ref(code: string) {
@@ -3256,3 +3256,53 @@ test("an Ask-only signed-in scope cannot be installed while the browser still ha
   await expect(page.locator(".sp-ask-btn")).toBeVisible();
   await expect(page.locator(".workspace-development")).toHaveCount(0);
 });
+
+for (const granted of [false, true]) {
+  test("an indicator answer without a scope at submission is discarded and rechecked " +
+    (granted ? "before a manual retry" : "even if the grant already disappeared"), async ({ page }) => {
+    await mockPortalApis(page, { typedAssetModules: true });
+    await page.route("**/api/auth/me", route => route.fulfill({ json: { data: {
+      user: "qa-reader", role: "custom", permissions: ["indicator:read", "metadata:read", "asset:read"],
+    } } }));
+    let requests = 0;
+    let rechecks = 0;
+    await page.route("**/api/ai/status", route => {
+      if (requests) rechecks++;
+      return route.fulfill({ json: {
+        ...metricStatus("disabled"), indicatorAskScope: requests && granted ? "signed_in:" + "a".repeat(64) : undefined,
+      } });
+    });
+    const indicator = typedAnswer("indicator");
+    const query = "请核对新授权的指标";
+    const indicatorReference = "a".repeat(64);
+    await page.route("**/api/ai/ask/stream", route => {
+      requests++;
+      return route.fulfill(sseResponse({
+        ...indicator,
+        candidates: indicator.candidates.map(item => ({ ...item, indicatorReference })),
+        citations: indicator.citations.map(item => ({ ...item, indicatorReference })),
+      }, query));
+    });
+    await page.goto("/");
+    const input = page.locator(".sp-search-field input");
+    const ask = page.locator(".sp-ask-btn");
+    const source = page.locator(".sp-ai-candidate");
+    await input.fill(query);
+    await ask.click();
+    await expect.poll(() => rechecks).toBeGreaterThan(0);
+    await expect(ask).toBeVisible();
+    await expect(input).toHaveValue("");
+    await expect(source).toHaveCount(0);
+    await expect(page.locator(".sp-ai-summary")).toHaveCount(0);
+    await expect(page.locator("body")).not.toContainText("合成指标资产");
+    expect(await page.evaluate(() => history.state?.dapCompletedAskV1)).toBeFalsy();
+    expect(new URL(page.url()).searchParams.has("q")).toBe(false);
+    expect(requests).toBe(1);
+    if (granted) {
+      await input.fill(query);
+      await ask.click();
+      await expect(source).toContainText("合成指标资产");
+      expect(requests).toBe(2);
+    }
+  });
+}

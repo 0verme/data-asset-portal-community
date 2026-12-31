@@ -940,8 +940,11 @@ export function SearchPortalPage({
         if (seq !== aiRequestSeq.current) return;
         // An in-flight turn may still produce a protected indicator answer.
         // Keep ordinary field and table streams running across grant changes.
-        if (!asDevelopment && submittedRevision !== askScopeRevision.current && isIndicatorAnswer(event)) {
+        if (!asDevelopment && isIndicatorAnswer(event) && (!askScope || submittedRevision !== askScopeRevision.current)) {
+          // A grant can appear and disappear between two polls. A protected
+          // answer requires a known scope at submission as well as delivery.
           resetSearchState();
+          refreshAiAvailability();
           return;
         }
         events.push(event);
