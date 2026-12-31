@@ -17,6 +17,7 @@ from sqlalchemy.dialects import mysql, postgresql, sqlite
 class OperationLogServiceUnitTests(unittest.TestCase):
     def setUp(self):
         self.service = OperationLogService()
+        self.service._db.provider = MagicMock(return_value="sqlite")
 
     def test_service_reads_audit_metadata_from_neutral_context(self):
         context = RequestContext(
@@ -169,19 +170,22 @@ class OperationLogServiceUnitTests(unittest.TestCase):
         ) as tx, patch.object(
             self.service,
             "_fetch_rows",
-            side_effect=[[{"total": 3}], rows_page],
+            side_effect=[[dict(rows_page[0], total=3)], [{"id": None, "total": 3}]],
         ) as fetch:
             tx.return_value.__enter__.return_value = None
             tx.return_value.__exit__.return_value = None
             result = self.service.get_logs({"page": 2, "pageSize": 1})
+            fetch.assert_called_once()
+            tx.assert_called_once()
+            self.assertEqual({"total": 3, "items": []}, self.service.get_logs({"page": 4, "pageSize": 1}))
 
         self.assertEqual([item["id"] for item in result["items"]], [2])
         self.assertEqual(result["total"], 3)
         self.assertEqual(fetch.call_count, 2)
-        tx.assert_called_once()
+        self.assertEqual(tx.call_count, 2)
 
     def test_log_queries_use_bound_core_filters_and_logical_schema(self):
-        self.service._db.fetch_rows = MagicMock(side_effect=[[{"total": 1}], [{"id": 2}]])
+        self.service._db.fetch_rows = MagicMock(return_value=[{"total": 1, "id": 2}])
 
         result = self.service.get_logs({"keyword": "root' OR 1=1", "module": "root"})
 
@@ -198,8 +202,7 @@ class OperationLogServiceUnitTests(unittest.TestCase):
     def test_scoped_user_id_binds_user_filter_for_list_and_detail_and_fails_closed(self):
         self.service._db.fetch_rows = MagicMock(
             side_effect=[
-                [{"total": 1}],
-                [{"id": 9, "user_id": "devp", "user_name": "业务维护员"}],
+                [{"total": 1, "id": 9, "user_id": "devp", "user_name": "业务维护员"}],
                 [{"id": 9, "user_id": "devp", "user_name": "业务维护员"}],
                 [],
             ]

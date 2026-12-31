@@ -483,6 +483,10 @@ operation_log = _table(
     Column("cost_time_ms", Integer, nullable=False),
     Column("remark", String(512)),
     Column("created_at", DateTime),
+    Index("idx_p_operation_log_time", "created_at", "id"),
+    Index("idx_p_operation_log_user_time", "user_id", "created_at", "id"),
+    Index("idx_p_operation_log_object", "operation_object"),
+    Index("idx_p_operation_log_remark", "remark"),
 )
 
 # The physical master ID and API references are BIGINT. PostgreSQL binds

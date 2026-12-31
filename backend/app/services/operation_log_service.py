@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 from contextlib import contextmanager
 from datetime import datetime
 from typing import Any
@@ -33,6 +34,7 @@ from ..db.facade import (
     database_transaction,
     resolve_db_profile_name,
 )
+from ..db.operation_log_page import log_page_statement
 from ..db.service import CoreAccess
 from ..db.tables import operation_log
 from ..utils.catalog_id import decimal_catalog_id
@@ -63,6 +65,11 @@ COLUMN_MAP = {
     "error_message": "errorMessage", "ip_address": "ipAddress", "user_agent": "userAgent",
     "cost_time_ms": "costTimeMs", "remark": "remark", "created_at": "createdAt",
 }
+SUMMARY_COLUMNS = (
+    "id", "user_name", "dept_name", "module_name", "operation_type", "operation_object",
+    "operation_desc", "result_status", "ip_address", "cost_time_ms", "created_at",
+)
+_LOG_TIME = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}(?:[ T][0-9]{2}:[0-9]{2}(?::[0-9]{2}(?:\.[0-9]{1,6})?)?)?")
 SENSITIVE_FIELD_NAMES = {
     "password", "passwordhash", "token", "secret", "cookie", "authorization", "jdbcurl", "connectionstring",
     "currentpassword", "newpassword", "confirmpassword", "credential", "apikey", "ciphertext",
@@ -104,6 +111,21 @@ class AuditLogError(RuntimeError):
         super().__init__(message)
 
 
+def _time_bound(text: str, provider: str, *, end: bool):
+    try:
+        if not _LOG_TIME.fullmatch(text):
+            raise ValueError
+        value = datetime.fromisoformat(text)
+    except ValueError as exc:
+        raise OperationLogValidationError("操作日志时间格式或日期无效") from exc
+    if provider != "sqlite":
+        return value
+    # SQLite CURRENT_TIMESTAMP omits fractions. Make both the short form
+    # and values padded to six digits inclusive, without wrapping the key.
+    bound = value.isoformat(" ", timespec="microseconds")
+    return bound if end else bound.rstrip("0").rstrip(".")
+
+
 class OperationLogService:
     def __init__(self):
         self._db_profile = os.getenv("ASSET_DB_PROFILE", "").strip()
@@ -125,10 +147,11 @@ class OperationLogService:
         except (TypeError, ValueError):
             return default
 
-    def _row_to_log(self, row: dict) -> dict:
+    def _row_to_log(self, row: dict, *, summary: bool = False) -> dict:
         normalized = {column.lower(): value for column, value in row.items()}
         log = {}
-        for column, field in COLUMN_MAP.items():
+        for column in (SUMMARY_COLUMNS if summary else COLUMN_MAP):
+            field = COLUMN_MAP[column]
             value = normalized.get(column)
             if isinstance(value, datetime):
                 value = value.strftime("%Y-%m-%d %H:%M:%S")
@@ -137,7 +160,9 @@ class OperationLogService:
             log[field] = value if value is not None else ("" if field != "id" else value)
         return log
 
-    def _build_where(self, filters: dict, *, scoped_user_id: str | None = None):
+    def _build_where(
+        self, filters: dict, *, scoped_user_id: str | None = None, provider: str | None = None,
+    ):
         clauses = []
         if scoped_user_id is not None:
             clauses.append(audit_actor_matches(operation_log.c.user_id, scoped_user_id))
@@ -172,10 +197,12 @@ class OperationLogService:
             clauses.append(operation_log.c.operation_type == operation_type)
         if result in RESULT_STATUSES:
             clauses.append(operation_log.c.result_status == result)
-        if start_time:
-            clauses.append(operation_log.c.created_at >= start_time)
-        if end_time:
-            clauses.append(operation_log.c.created_at <= end_time)
+        if start_time or end_time:
+            provider = provider or self._db.provider()
+            if start_time:
+                clauses.append(operation_log.c.created_at >= _time_bound(start_time, provider, end=False))
+            if end_time:
+                clauses.append(operation_log.c.created_at <= _time_bound(end_time, provider, end=True))
         return clauses
 
     def _resolve_paging(self, filters: dict):
@@ -191,8 +218,8 @@ class OperationLogService:
         return max(1, page), max(1, min(max_page_size, page_size))
 
     @staticmethod
-    def _columns():
-        return tuple(operation_log.c[column] for column in COLUMN_MAP)
+    def _columns(*, summary: bool = False):
+        return tuple(operation_log.c[column] for column in (SUMMARY_COLUMNS if summary else COLUMN_MAP))
 
     def get_logs(
         self,
@@ -206,27 +233,21 @@ class OperationLogService:
             normalized_scoped_user_id = str(scoped_user_id).strip()
             if not normalized_scoped_user_id:
                 return {"items": [], "total": 0}
-        where = self._build_where(filters, scoped_user_id=normalized_scoped_user_id)
+        provider = self._db.provider()
+        where = self._build_where(filters, scoped_user_id=normalized_scoped_user_id, provider=provider)
         page, page_size = self._resolve_paging(filters)
-        count_statement = select(func.count().label("total")).select_from(operation_log).where(*where)
-        offset = (page - 1) * page_size
+        summary = filters.get("summary") is True
+        statement = log_page_statement(
+            provider, where, self._columns(summary=summary),
+            keyword=bool(str(filters.get("keyword") or "").strip()),
+            offset=(page - 1) * page_size, page_size=page_size,
+        )
         with database_transaction():
-            count_rows = self._fetch_rows(count_statement)
-            total = self._coerce_int(count_rows[0]["total"]) if count_rows else 0
-            if offset >= total:
-                return {"items": [], "total": total}
-            # Keep request bodies and diagnostics out of the pagination sort.
-            order = (operation_log.c.created_at.desc(), operation_log.c.id.desc())
-            keys = (
-                select(operation_log.c.id).where(*where).order_by(*order)
-                .limit(page_size).offset(offset).subquery()
-            )
-            rows = self._fetch_rows(
-                select(*self._columns())
-                .join(keys, operation_log.c.id == keys.c.id)
-                .order_by(*order)
-            )
-        return {"items": [self._row_to_log(row) for row in rows], "total": total}
+            rows = self._fetch_rows(statement)
+        return {
+            "items": [self._row_to_log(row, summary=summary) for row in rows if row.get("id") is not None],
+            "total": self._coerce_int(rows[0]["total"]) if rows else 0,
+        }
 
     def get_log_detail(
         self,

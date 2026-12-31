@@ -43,7 +43,7 @@ function Row({ label, children, mono = false, full = false }: RowProps) {
 }
 
 export interface OperationLogDetailProps {
-  open: boolean;
+  recordId: OperationLogItem["id"] | null;
   log: OperationLogItem | null;
   loading: boolean;
   error: string;
@@ -55,7 +55,7 @@ export interface OperationLogDetailProps {
  * 操作日志详情弹窗。复用系统管理模块的 modal 样式。
  */
 export function OperationLogDetail({
-  open,
+  recordId,
   log,
   loading,
   error,
@@ -63,11 +63,11 @@ export function OperationLogDetail({
   onRetry,
 }: OperationLogDetailProps) {
   const { t } = useTranslation("common");
-  if (!open) return null;
+  if (recordId === null) return null;
 
   return (
     <Dialog open title={t("operationLogUi.detailTitle")} size="lg" className="system-modal-card admin-log-detail"
-      description={log ? t("operationLogUi.recordId", { id: log.id }) : undefined}
+      description={t("operationLogUi.recordId", { id: recordId })}
       titleAdornment={<Icon name="eye" size={17} />}
       onOpenChange={nextOpen => { if (!nextOpen) onClose(); }}
       titleAction={(

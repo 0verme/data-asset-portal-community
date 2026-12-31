@@ -2329,6 +2329,53 @@ class PortalExamples(SearchHotKeywords):
         return super().inspect(ctx)
 
 
+class OperationLogLookups(DwsRevisionAdapter):
+    revision = "0035_log_filters"
+    table = "p_operation_log"
+    indexes = {
+        "idx_p_operation_log_time": ("created_at", "id"),
+        "idx_p_operation_log_user_time": ("user_id", "created_at", "id"),
+        "idx_p_operation_log_object": ("operation_object",),
+        "idx_p_operation_log_remark": ("remark",),
+    }
+
+    def _missing(self, ctx: DwsRevisionContext) -> list[str]:
+        table = ctx.table(self.table)
+        if table is None:
+            raise DwsMigrationError(
+                self.revision, observed=f"{self.table} is absent", reason="missing lookup table"
+            )
+        missing = []
+        for name, columns in self.indexes.items():
+            actual, conflict = resolve_index(ctx.model, table, IndexSpec(name, columns))
+            if conflict:
+                raise DwsMigrationError(
+                    self.revision, observed=f"{name}: {actual!r}", reason=conflict
+                )
+            if actual is None:
+                missing.append(name)
+        return missing
+
+    def inspect(self, ctx: DwsRevisionContext) -> RevisionInspection:
+        try:
+            missing = self._missing(ctx)
+        except DwsMigrationError as exc:
+            return RevisionInspection(self.revision, RevisionState.CONFLICT, exc.observed, (exc.reason,))
+        if missing:
+            return RevisionInspection(
+                self.revision, RevisionState.NOT_APPLIED, "missing operation log indexes", tuple(missing)
+            )
+        return RevisionInspection(self.revision, RevisionState.APPLIED, "operation log lookups are present")
+
+    def apply(self, ctx: DwsRevisionContext) -> None:
+        # Preflight every name, including conflicts after a partially completed run.
+        for name in self._missing(ctx):
+            ctx.execute(
+                f"CREATE INDEX {name} ON {ctx.qualified(self.table)} "
+                f"({', '.join(self.indexes[name])})"
+            )
+
+
 # Registry
 # ---------------------------------------------------------------------------
 
@@ -2366,6 +2413,7 @@ ADAPTERS: tuple[DwsRevisionAdapter, ...] = (
     AccountActivity(),
     AiCredentials(),
     UpstreamInterval(),
+    OperationLogLookups(),
 )
 
 _ADAPTERS_BY_REVISION: dict[str, DwsRevisionAdapter] = {

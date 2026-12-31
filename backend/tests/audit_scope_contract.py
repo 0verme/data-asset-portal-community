@@ -10,6 +10,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 from sqlalchemy import delete, select
 from sqlalchemy.sql import visitors
+from sqlalchemy.sql.elements import Case
 from sqlalchemy.sql.selectable import Subquery
 
 from backend.app.application import Identity, RequestContext, request_context_scope
@@ -47,7 +48,7 @@ class AuditScopeContract:
         with patch.object(core, "fetch_rows", side_effect=observe):
             yield results
         self.assertEqual(sizes, [size for _, size in results])
-        sql = [s for s, _, _ in self.executed_sql if s.lstrip().lower().startswith("select")]
+        sql = [s for s, _, _ in self.executed_sql if s.lstrip().lower().startswith(("select", "with"))]
         self.assertEqual(len(sizes), len(sql), sql)
         if self.provider == "sqlite":
             for statement, _ in results:
@@ -65,7 +66,13 @@ class AuditScopeContract:
         self.assertEqual(1, len(pages))
         page = pages.pop()
         self.assertEqual(columns, list(page.selected_columns.keys()))
-        self.assertEqual(2, page._limit_clause.value)
+        limit = page._limit_clause
+        if isinstance(limit, Case):
+            self.assertEqual("sqlite", self.provider)
+            self.assertEqual(0, limit.else_.value)
+            self.assertEqual(1, len(limit.whens))
+            limit = limit.whens[0][1]
+        self.assertEqual(2, limit.value)
         self.assertEqual(2, page._offset_clause.value)
 
     def _log_fixture(self):
@@ -86,7 +93,7 @@ class AuditScopeContract:
         service, owner = self._log_fixture()
         for total in (5, 85):
             self._insert_logs(service, [owner] * (5 if total == 5 else 80))
-            with self._audit_reads(service._db, [1, 2]) as reads:
+            with self._audit_reads(service._db, [2]) as reads:
                 result = service.get_logs(dict(module=self.prefix, page=2, pageSize=2), scoped_user_id=owner)
             self.assertEqual(total, result["total"])
             self.assertEqual(["x" * 1024] * 2, [row["requestParams"] for row in result["items"]])

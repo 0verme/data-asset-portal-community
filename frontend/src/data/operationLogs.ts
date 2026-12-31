@@ -29,7 +29,7 @@ export interface OperationResultOption {
 
 export const OPERATION_RESULTS: readonly OperationResultOption[] = [
   { value: "success", name: "成功" },
-  { value: "failed", name: "失败" },
+  { value: "failure", name: "失败" },
 ] as const;
 
 export interface OperationLogItem {
@@ -52,6 +52,13 @@ export interface OperationLogItem {
   remark: string;
   createdAt: string;
 }
+
+export const OPERATION_LOG_SUMMARY_KEYS = [
+  "id", "userName", "deptName", "moduleName", "operationType", "operationObject",
+  "operationDesc", "resultStatus", "ipAddress", "costTimeMs", "createdAt",
+] as const satisfies readonly (keyof OperationLogItem)[];
+
+export type OperationLogSummary = Pick<OperationLogItem, typeof OPERATION_LOG_SUMMARY_KEYS[number]>;
 
 export type MockOperationLogItem = OperationLogItem & { id: number };
 
@@ -109,7 +116,7 @@ export const OPERATION_LOGS: MockOperationLogItem[] = Array.from(
       requestMethod: operationType === "查询" ? "GET" : "POST",
       requestUrl: `/api/demo/audit/${index + 1}`,
       requestParams: JSON.stringify({ demo: true, object: operationObject }),
-      resultStatus: index === 19 ? "failed" : "success",
+      resultStatus: index === 19 ? "failure" : "success",
       errorMessage: index === 19 ? "演示校验未通过：缺少指标说明" : "",
       ipAddress: "demo-client",
       userAgent: "Demo Browser",

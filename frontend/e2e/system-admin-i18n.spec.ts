@@ -248,7 +248,7 @@ test.describe("Remote system administration", () => {
     await end.fill("2026-01-01T10:11");
     await expect(log).toBeVisible();
     expect(reads()).toHaveLength(count + 1);
-    expect(reads().at(-1)?.searchParams.get("endTime")).toBe("2026-01-01 10:11:59");
+    expect(reads().at(-1)?.searchParams.get("endTime")).toBe("2026-01-01 10:11:59.999999");
     await page.route("**/api/operation-logs/873", route => route.fulfill({ status: 503, json: {} }), { times: 1 });
     await log.getByRole("button", { name: "详情" }).click();
     const details = page.getByRole("dialog");

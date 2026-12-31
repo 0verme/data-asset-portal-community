@@ -89,8 +89,13 @@ class IndexSpec:
     # covering columns can legitimately have different collations.
     lookup_keys: tuple[bool, ...] = field(default=(), compare=False)
 
+    # SQLite rowid and InnoDB secondary keys can already order tied timestamps.
+    # Keep columns verbatim for exact checks of a reserved index name.
+    implicit_id: bool = field(default=False, compare=False)
+
     def supports_lookup(self, columns: tuple[str, ...]) -> bool:
-        return self.columns[:len(columns)] == columns and all(self.lookup_keys[:len(columns)])
+        keys = self.columns + ("id",) if self.implicit_id else self.columns
+        return keys[:len(columns)] == columns and all(self.lookup_keys[:len(columns)])
 
 
 @dataclass
@@ -1085,6 +1090,35 @@ def _add_actual_constraint(table: TableSpec, constraint_type: str, name: str, co
         table.foreign_keys.add(ForeignKeySpec(columns, ref_table or "", ref_columns, on_delete))
 
 
+def _reflected_index(
+    table: str,
+    name: str,
+    columns: tuple[str, ...],
+    unique: bool,
+    usable: tuple[bool, ...],
+    options: tuple[int | None, ...],
+    *,
+    descending: int,
+    implicit_id: int | None = None,
+) -> IndexSpec:
+    """Validate the sort keys only for ordered operation-log lookups."""
+    index = IndexSpec(name, columns, unique, usable)
+    if table != "p_operation_log":
+        return index
+    # user_id is an equality key. Only the order of the two following
+    # columns matters, and both may be reversed by a backward scan.
+    start = int(columns[:1] == ("user_id",))
+    if columns[start:start + 1] != ("created_at",):
+        return index
+    keys = options[start:start + 2]
+    if len(columns) == start + 1 and implicit_id is not None:
+        index.implicit_id = True
+        keys += (implicit_id,)
+    if keys not in ((0, 0), (descending, descending)):
+        index.lookup_keys = usable[:start] + (False,) + usable[start + 1:]
+    return index
+
+
 def _reflect_sqlite(connection, expected: SchemaModel) -> SchemaModel:
     model = SchemaModel()
     cursor = connection.cursor()
@@ -1103,8 +1137,11 @@ def _reflect_sqlite(connection, expected: SchemaModel) -> SchemaModel:
             table = TableSpec(name)
             cursor.execute(f"PRAGMA dwp.table_info({_sqlite_identifier(name)})")
             primary_key_columns = []
+            integer_id = False
             for row in cursor.fetchall():
                 column_name = _identifier(row[1])
+                if column_name == "id":
+                    integer_id = str(row[2]).strip().upper() == "INTEGER"
                 type_name = _type_name(str(row[2] or ""))
                 table.columns[column_name] = ColumnSpec(
                     column_name,
@@ -1118,6 +1155,10 @@ def _reflect_sqlite(connection, expected: SchemaModel) -> SchemaModel:
             table.primary_key = tuple(column for _, column in sorted(primary_key_columns))
             cursor.execute(f"PRAGMA dwp.index_list({_sqlite_identifier(name)})")
             indexes = cursor.fetchall()
+            rowid_is_id = (
+                integer_id and table.primary_key == ("id",)
+                and not any(len(item) < 4 or item[3] == "pk" for item in indexes)
+            )
             for row in indexes:
                 index_name = row[1].lower()
                 unique = bool(row[2])
@@ -1128,11 +1169,16 @@ def _reflect_sqlite(connection, expected: SchemaModel) -> SchemaModel:
                     table.unique_constraints.add(columns)
                 elif origin == "c":
                     cursor.execute(f"PRAGMA dwp.index_xinfo({_sqlite_identifier(index_name)})")
-                    keys = [item for item in cursor.fetchall() if item[5]]
+                    parts = cursor.fetchall()
+                    keys = [item for item in parts if item[5]]
                     columns = tuple(item[2].lower() for item in keys if item[2] is not None)
                     ordinary = not row[4] and len(columns) == len(keys)
                     usable = tuple(ordinary and str(item[4]).upper() == "BINARY" for item in keys)
-                    table.indexes[index_name] = IndexSpec(index_name, columns, unique, usable)
+                    rowid = rowid_is_id and any(not item[5] and item[1] == -1 for item in parts)
+                    table.indexes[index_name] = _reflected_index(
+                        name, index_name, columns, unique, usable, tuple(item[3] for item in keys),
+                        descending=1, implicit_id=0 if rowid else None,
+                    )
             cursor.execute(f"PRAGMA dwp.foreign_key_list({_sqlite_identifier(name)})")
             foreign_keys: dict[int, list[Any]] = {}
             for row in cursor.fetchall():
@@ -1269,12 +1315,16 @@ def _reflection_metadata_queries(config: dict) -> tuple[ReflectionQuery, ...]:
         )
         indexes = ReflectionQuery(
             "indexes reflection",
-            "SELECT CASE WHEN @@lower_case_table_names=0 THEN table_name ELSE LOWER(table_name) END, "
-            "index_name, non_unique, seq_in_index, column_name, "
-            "CASE WHEN index_type='BTREE' AND is_visible='YES' AND sub_part IS NULL "
-            "AND column_name IS NOT NULL THEN 1 ELSE 0 END "
-            "FROM information_schema.statistics WHERE table_schema=DATABASE() "
-            "ORDER BY table_name,index_name,seq_in_index",
+            "SELECT CASE WHEN @@lower_case_table_names=0 THEN s.table_name ELSE LOWER(s.table_name) END, "
+            "s.index_name, s.non_unique, s.seq_in_index, s.column_name, "
+            "CASE WHEN s.index_type='BTREE' AND s.is_visible='YES' AND s.sub_part IS NULL "
+            "AND s.column_name IS NOT NULL THEN 1 ELSE 0 END, "
+            "CASE s.collation WHEN 'A' THEN 0 WHEN 'D' THEN 1 END, "
+            "CASE WHEN t.engine='InnoDB' THEN 1 ELSE 0 END "
+            "FROM information_schema.statistics s LEFT JOIN information_schema.tables t "
+            "ON t.table_schema=s.table_schema AND t.table_name=s.table_name "
+            "AND CAST(t.table_name AS BINARY)=CAST(s.table_name AS BINARY) "
+            "WHERE s.table_schema=DATABASE() ORDER BY s.table_name,s.index_name,s.seq_in_index",
         )
     else:
         referential_constraints = ReflectionQuery(
@@ -1289,7 +1339,8 @@ def _reflection_metadata_queries(config: dict) -> tuple[ReflectionQuery, ...]:
                 "SELECT t.relname, i.relname, ix.indisunique, k.ord, a.attname, "
                 "CASE WHEN ix.indisvalid AND ix.indisready AND ix.indpred IS NULL "
                 "AND ix.indexprs IS NULL AND am.amname='btree' "
-                "AND ix.indcollation[k.ord::int - 1] = a.attcollation THEN 1 ELSE 0 END "
+                "AND ix.indcollation[k.ord::int - 1] = a.attcollation THEN 1 ELSE 0 END, "
+                "ix.indoption[k.ord::int - 1] "
                 "FROM pg_class t JOIN pg_namespace n ON n.oid=t.relnamespace "
                 "JOIN pg_index ix ON t.oid=ix.indrelid JOIN pg_class i ON i.oid=ix.indexrelid "
                 "JOIN pg_am am ON am.oid=i.relam "
@@ -1304,7 +1355,7 @@ def _reflection_metadata_queries(config: dict) -> tuple[ReflectionQuery, ...]:
                 "indexes reflection",
                 "SELECT t.relname, i.relname, ix.indisunique, ix.indkey, ix.indrelid, "
                 "CASE WHEN ix.indisvalid AND ix.indisready AND ix.indpred IS NULL "
-                "AND ix.indexprs IS NULL AND am.amname='btree' THEN 1 ELSE 0 END "
+                "AND ix.indexprs IS NULL AND am.amname='btree' THEN 1 ELSE 0 END, ix.indoption "
                 "FROM pg_class t JOIN pg_namespace n ON n.oid=t.relnamespace "
                 "JOIN pg_index ix ON t.oid=ix.indrelid JOIN pg_class i ON i.oid=ix.indexrelid "
                 "JOIN pg_am am ON am.oid=i.relam "
@@ -1563,9 +1614,8 @@ def _gaussdb_index_rows(
 ) -> list[tuple[Any, ...]]:
     """Expand raw DWS index vectors, preserving each attnum's ordinal position."""
     result: list[tuple[Any, ...]] = []
-    for table_name, index_name, is_unique, vector, relation_id, usable in _execute_reflection_query(
-        cursor, query
-    ):
+    for row in _execute_reflection_query(cursor, query):
+        table_name, index_name, is_unique, vector, relation_id, usable = row[:6]
         try:
             attnums = _normalize_gaussdb_catalog_vector(vector)
         except ValueError as exc:
@@ -1574,12 +1624,18 @@ def _gaussdb_index_rows(
             ) from exc
         if not attnums:
             raise RuntimeError(f"GaussDB catalog index {index_name} has an empty indkey")
+        # The driver can supply a native vector, text, or a JDBC object.
+        # A missing order vector cannot prove a time index is usable.
+        options = ()
+        if table_name == "p_operation_log" and len(row) > 6 and row[6] is not None:
+            options = _normalize_gaussdb_catalog_vector(row[6])
         for ordinal, attnum in enumerate(attnums, start=1):
             # Keep expression-only indexes visible for same-name conflicts.
             column_name = (
                 _gaussdb_attribute_name(attribute_names, relation_id, attnum) if attnum else None
             )
-            result.append((table_name, index_name, is_unique, ordinal, column_name, usable))
+            option = options[ordinal - 1] if len(options) == len(attnums) else None
+            result.append((table_name, index_name, is_unique, ordinal, column_name, usable, option))
     return result
 
 
@@ -1709,6 +1765,17 @@ def _reflect_information_schema(connection, config: dict, expected: SchemaModel)
                 model.index_owners[index_name] = table_name
             if table_name in model.tables:
                 indexes.setdefault((table_name, index_name), []).append(row)
+        # InnoDB appends the clustered key in its actual direction. A hidden
+        # internal row identifier or a composite primary key is not equivalent.
+        log = model.tables.get("p_operation_log")
+        primary = indexes.get(("p_operation_log", "primary"), [])
+        log_id_order = None
+        if (
+            db_type == "mysql" and log and log.primary_key == ("id",) and len(primary) == 1
+            and len(primary[0]) >= 8 and str(primary[0][4]).lower() == "id"
+            and primary[0][5] == 1 and primary[0][7] == 1
+        ):
+            log_id_order = primary[0][6]
         for (table_name, index_name), rows in indexes.items():
             ordered = sorted(rows, key=lambda item: int(item[3]))
             columns = tuple(str(item[4]) for item in ordered if item[4] is not None)
@@ -1723,11 +1790,15 @@ def _reflect_information_schema(connection, config: dict, expected: SchemaModel)
                 or index_name in model.tables[table_name].indexes
                 or columns not in model.tables[table_name].unique_constraints
             ):
-                model.tables[table_name].indexes[index_name] = IndexSpec(
-                    index_name,
-                    columns,
+                # PostgreSQL-family B-tree options include the NULLS FIRST bit.
+                # Even for NOT NULL keys a non-default pairing may force a sort.
+                model.tables[table_name].indexes[index_name] = _reflected_index(
+                    table_name, index_name, columns,
                     bool(not rows[0][2]) if db_type == "mysql" else bool(rows[0][2]),
                     tuple(int(row[5]) == 1 and len(columns) == len(ordered) for row in ordered),
+                    tuple(row[6] if len(row) > 6 else None for row in ordered),
+                    descending=1 if db_type == "mysql" else 3,
+                    implicit_id=log_id_order,
                 )
     finally:
         cursor.close()
@@ -1748,6 +1819,10 @@ def reflect_schema(connection, config: dict, expected: SchemaModel | None = None
 LOOKUP_INDEXES = {
     ("p_asset_field", "idx_p_asset_field_active"),
     ("p_indicator_source", "idx_p_indicator_source_field"),
+    ("p_operation_log", "idx_p_operation_log_time"),
+    ("p_operation_log", "idx_p_operation_log_user_time"),
+    ("p_operation_log", "idx_p_operation_log_object"),
+    ("p_operation_log", "idx_p_operation_log_remark"),
 }
 
 
