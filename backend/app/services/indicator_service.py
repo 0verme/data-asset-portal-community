@@ -511,7 +511,8 @@ class IndicatorService(AuditActorMixin):
             clauses.append(incomplete("indicator"))
         normalized = IndicatorDimensionCode(indicator_item.c.dimension_code)
         if dimension_unassigned:
-            clauses.append(normalized == "")
+            # An empty CASE result may be NULL under DWS compatibility settings.
+            clauses.append(func.coalesce(func.length(normalized), 0) == 0)
         elif dimension:
             code = normalize_dimension_code(dimension)
             clauses.append(normalized == code if code else false())
@@ -578,7 +579,9 @@ class IndicatorService(AuditActorMixin):
             source_asset_id, result_field_id, source_asset_name,
             resolved_field_name if resolved_field_asset_id == source_asset_id else None,
         )
-        if source_asset_id is not None and source_asset_name:
+        # A corrupt field ID invalidates the pair, but the owner-checked
+        # join may still have a live table label used by keyword search.
+        if source_asset_name and (source_asset_id is not None or row.get("resolved_source_asset_id") is not None):
             result_table_name = source_asset_name
         if result_field_id is not None and resolved_field_name and (
             resolved_field_asset_id is None or resolved_field_asset_id == source_asset_id

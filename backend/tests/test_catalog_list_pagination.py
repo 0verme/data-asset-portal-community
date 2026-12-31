@@ -977,6 +977,33 @@ class SQLiteCatalogPaginationTests(_CatalogPaginationContract, unittest.TestCase
             report_service_instance=self.report, authorization_service_instance=AuthorizationService(),
         ))
 
+    def test_malformed_header_field_keeps_only_the_visible_live_table_label(self):
+        key = self.indicator_ids[0]
+        code = self.indicator_codes[0]
+        execute_statements_core(self.profile, [
+            update(indicator_source).where(indicator_source.c.indicator_pk == key).values(is_deleted="Y"),
+        ])
+        with self._client() as client, patch.dict(os.environ, {"PUBLIC_CATALOG_PROFILE": "strict"}):
+            for damaged in ("bad-id", 3.5, "１２"):
+                with self.subTest(field=damaged):
+                    execute_statements_core(self.profile, [
+                        update(indicator_item).where(indicator_item.c.indicator_pk == key)
+                        .values(result_field_id=damaged),
+                    ])
+                    page = client.get("/api/indicators", params={"keyword": self.live_name, "page": 1}).json()
+                    row = next(item for item in page["items"] if item["id"] == code)
+                    self.assertEqual(self.live_name, row["resultTableName"])
+                    source, = row["sources"]
+                    self.assertEqual(self.live_name, source["tableName"])
+                    self.assertEqual(("unknown", None, None),
+                                     (source["availability"], source.get("assetId"), source.get("fieldId")))
+                    self.assertEqual((0, 1), (row["sourceCount"], row["sourceUnknownCount"]))
+        execute_statements_core(self.profile, [
+            update(asset_table).where(asset_table.c.asset_id == self.asset_ids[0]).values(is_deleted="Y"),
+        ])
+        self.assertEqual(self.stale_name, self.indicator.get_indicator_detail(code)["resultTableName"])
+        self.assertEqual(0, self.indicator.get_indicator_page(keyword=self.live_name)["total"])
+
     def test_strict_indicator_search_cannot_infer_a_hidden_schema(self):
         execute_statements_core(self.profile, [
             update(indicator_source).where(indicator_source.c.indicator_pk == self.indicator_ids[0])

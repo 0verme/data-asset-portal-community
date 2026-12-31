@@ -155,10 +155,12 @@ def _release_snapshot(connection, *, jdbc):
 @contextmanager
 def _open_snapshot(profile, config):
     provider = get_provider(config["type"])
-    if provider.name == "sqlite":
+    # Plug-ins can use a different registered name for the same dialect.
+    dialect = provider.migration_dialect
+    if dialect == "sqlite":
         # sqlite3 legacy transaction control does not BEGIN for a SELECT.
         begin = "BEGIN"
-    elif provider.name in ("postgres", "mysql", "gaussdb"):
+    elif dialect in ("postgresql", "mysql", "dws"):
         # Transaction scope only. Never change the next pool user's defaults.
         begin = "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"
     else:

@@ -47,6 +47,32 @@ class ReadSnapshotTests(unittest.TestCase):
             with engine.connect() as check:
                 self.assertFalse(check.connection.in_transaction)
 
+    def test_sqlite_provider_with_a_distinct_registered_name_keeps_the_same_snapshot(self):
+        from backend.app.db import registry
+        from backend.app.db.providers import SQLiteProvider
+
+        config = {"type": "customsqlite", "database": ":memory:"}
+        with (
+            patch.dict(registry._PROVIDERS),
+            patch.object(facade, "_ENGINE_CACHE", {}),
+            patch.object(core, "get_db_profile", return_value=config),
+            patch.object(facade, "get_db_profile", return_value=config),
+        ):
+            registry.register_provider(SQLiteProvider(name=config["type"], aliases=("customlite",)))
+            for name in ("customsqlite", "customlite"):
+                with self.subTest(name=name):
+                    config["type"] = name
+                    engine = facade.get_engine("custom")
+                    try:
+                        with facade.database_read_snapshot():
+                            rows = core.fetch_all_core("custom", select(literal(1).label("n")))
+                            self.assertEqual((["n"], [(1,)]), rows)
+                            self.assertTrue(facade.active_transaction_connection("custom").in_transaction)
+                        with engine.connect() as check:
+                            self.assertFalse(check.connection.in_transaction)
+                    finally:
+                        engine.dispose()
+
     def test_read_after_write_does_not_change_or_end_the_outer_transaction(self):
         conn = MagicMock()
         conn.jconn.getAutoCommit.return_value = False

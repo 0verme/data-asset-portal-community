@@ -39,6 +39,12 @@ TABLE_STATUSES = {"enabled", "disabled"}
 CODE_VALUE_STATUSES = {"enabled", "disabled"}
 
 
+def _canonical_enum(column, allowed):
+    # Use the same column collation as the CHECK constraint and list filters.
+    # MySQL can accept e.g. "ÉNUM" for "enum" on historical imports.
+    return case({key: key for key in sorted(allowed)}, value=column, else_=column)
+
+
 class ManualCodeTableNotFoundError(Exception):
     def __init__(self, table_id):
         self.table_id = str(table_id)
@@ -407,9 +413,9 @@ class ManualCodeTableService(AuditActorMixin):
             .correlate(manual_code_table).scalar_subquery().label("binding_state"),
             manual_code_table.c.table_code,
             manual_code_table.c.table_name,
-            manual_code_table.c.table_style,
+            _canonical_enum(manual_code_table.c.table_style, TABLE_STYLES).label("table_style"),
             manual_code_table.c.owner_name,
-            manual_code_table.c.status_code,
+            _canonical_enum(manual_code_table.c.status_code, TABLE_STATUSES).label("status_code"),
             manual_code_table.c.remark,
             manual_code_table.c.created_by,
             manual_code_table.c.created_at,
@@ -422,9 +428,9 @@ class ManualCodeTableService(AuditActorMixin):
         clauses = []
         c = manual_code_table.c
         if style:
-            clauses.append(ExactCode(c.table_style) == style)
+            clauses.append(c.table_style == style)
         if status:
-            clauses.append(ExactCode(c.status_code) == status)
+            clauses.append(c.status_code == status)
         if keyword:
             searchable = [c.table_code, c.table_name, c.remark]
             if public_field_class_visible(FIELD_CLASS_PERSON, profile):
@@ -466,9 +472,10 @@ class ManualCodeTableService(AuditActorMixin):
         # Only enum pairs cross the DB boundary. Each facet ignores itself.
         c = manual_code_table.c
         query = select(
-            func.min(c.table_style).label("style"), func.min(c.status_code).label("status"),
+            _canonical_enum(c.table_style, TABLE_STYLES).label("style"),
+            _canonical_enum(c.status_code, TABLE_STATUSES).label("status"),
             func.count().label("total"),
-        ).group_by(ExactCode(c.table_style), ExactCode(c.status_code))
+        ).group_by(c.table_style, c.status_code)
         if keyword:
             matches = matching_count(self._build_filters(keyword, profile=profile))
             query = query.add_columns(matches.label("matched"))

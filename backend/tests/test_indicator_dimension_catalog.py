@@ -340,6 +340,27 @@ class IndicatorDimensionCatalogSqliteTests(unittest.TestCase):
             self.assertEqual(count, len(service.get_indicators(**filters)))
         self.assertEqual(0, service.get_indicator_page(dimension="bad code")["total"])
 
+    def test_unassigned_dimension_remains_selectable_when_empty_strings_are_null(self):
+        from sqlalchemy import func, select
+
+        from backend.app.db.catalog_labels import IndicatorDimensionCode
+        from backend.app.db.core import _compile_for_jdbc
+
+        service = self.build_service([indicator_row(1, "bad code"), indicator_row(2, "PRD")])
+        # Model the result of the CASE expression on an empty-is-NULL provider.
+        with patch("backend.app.services.indicator_service.IndicatorDimensionCode",
+                   side_effect=lambda column: func.nullif(IndicatorDimensionCode(column), "")):
+            page = service.get_indicator_page(dimension_unassigned=True)
+            self.assertEqual((1, 1), (page["total"], len(page["items"])))
+            self.assertEqual(1, page["facets"]["dimension"][""])
+            self.assertEqual(page["items"], service.get_indicators(dimension_unassigned=True))
+
+        filters = service._build_indicator_filters(dimension_unassigned=True)
+        statement = select(indicator_item.c.indicator_id).where(*filters)
+        sql, values, _ = _compile_for_jdbc("test", statement, config={"type": "dws", "schema": "catalog_test"})
+        self.assertIn("coalesce(length(", sql.lower())
+        self.assertEqual(sql.count("?"), len(values))
+
     def test_dimension_aggregate_is_portable_across_supported_dialects(self):
         service = self.build_service(self.mixed_rows())
         service._fetch_rows = MagicMock(return_value=[])

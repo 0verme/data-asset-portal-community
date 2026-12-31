@@ -64,6 +64,33 @@ class MySQLCatalogPaginationTests(_CatalogPaginationContract, unittest.TestCase)
     profile_env = MYSQL_PROFILE
     config_env = MYSQL_CONFIG
 
+    def test_legacy_manual_enums_use_the_column_collation_for_counts_and_filters(self):
+        from backend.app.db.core import next_pk
+        from backend.app.db.tables import manual_code_table as header
+
+        with self._manual_transaction() as service:
+            before = service.get_tables_page()["stats"]
+            start = next_pk(self.profile, header, header.c.table_id)
+            service._db.insert_rows(header, [
+                dict(table_id=start + i, table_code=self.prefix + str(i), table_name="历史",
+                     table_style=style, status_code=status)
+                for i, (style, status) in enumerate((
+                    ("enum", "enabled"), ("ENUM", "ENABLED"), ("énum", "énabled"), ("DIM", "DISABLED"),
+                ))
+            ])
+            filters = dict(keyword=self.prefix, style="enum", status="enabled")
+            page = service.get_tables_page(**filters)
+            self.assertEqual(3, page["total"])
+            self.assertEqual(before["enabled"] + 3, page["stats"]["enabled"])
+            self.assertEqual(before["disabled"] + 1, page["stats"]["disabled"])
+            self.assertEqual({"enabled": 3, "disabled": 0}, page["facets"]["statuses"])
+            self.assertEqual({"enum": 3}, page["facets"]["styles"])
+            self.assertEqual(page["items"], service.get_tables(**filters))
+            self.assertEqual({str(start + i) for i in range(3)}, {item["id"] for item in page["items"]})
+            for item in page["items"]:
+                self.assertEqual(("enum", "enabled"), (item["style"], item["status"]))
+                self.assertEqual(item, service.get_table(item["id"]))
+
     def test_asset_drilldown_expansion_with_distinct_connection_collations(self):
         # Use dedicated sessions so no test can change a pooled connection.
         for collation in ("utf8mb4_unicode_ci", "utf8mb4_0900_ai_ci", "utf8mb4_bin"):
