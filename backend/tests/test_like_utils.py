@@ -117,6 +117,10 @@ class LikeUtilsTests(unittest.TestCase):
                 self.assertEqual(len(set(rules)), len(rules))
                 self.assertIn("%needle%", compiled.params.values())
                 self.assertNotIn("needle", str(compiled))
+                self.assertNotIn("translate(", str(compiled).lower())
+                sqlite_sql = str(statement.compile(dialect=sqlite.dialect())).lower()
+                self.assertNotIn("dap_field_lower(", sqlite_sql)
+                self.assertIn("instr(", sqlite_sql)
 
     def test_all_affected_service_filters_compile_portably_with_bound_patterns(self):
         dialects = (

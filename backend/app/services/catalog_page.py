@@ -19,8 +19,7 @@ def visible_keyword(columns, keyword, profile):
         return false()
     pattern = "%" + escape_like_keyword(term) + "%"
     return or_(*(
-        CatalogSearchText(func.coalesce(public_catalog_label(column, profile), ""), term)
-        .like(pattern, escape=LIKE_ESCAPE_CHAR)
+        CatalogSearchText.folded(column, profile, term).like(pattern, escape=LIKE_ESCAPE_CHAR)
         for column in columns
     ))
 

@@ -853,14 +853,16 @@ class _CatalogPaginationContract(
                     self.assertIn("LIMIT", reads[-1])
 
     def test_indicator_and_report_keywords_match_literal_unicode_labels(self):
-        label = self.prefix + "Éco~%_"
+        label = self.prefix + "Éco~%_ Keep İ"
         execute_statements_core(self.profile, [
             update(indicator_item).where(indicator_item.c.indicator_pk == self.indicator_ids[0])
             .values(indicator_name=label),
             update(report_asset).where(report_asset.c.report_pk == self.report_ids[0]).values(report_name=label),
         ])
         for request in (self.indicator.get_indicator_page, self.report.get_report_page):
-            for keyword, count in ((label.lower(), 1), ("\x00missing", 0), (self.prefix + "\x00missing", 0)):
+            for keyword, count in (
+                (label.lower(), 1), ("~%_ keep i", 1), ("\x00missing", 0), (self.prefix + "\x00missing", 0),
+            ):
                 with self.subTest(request=request.__name__, keyword=keyword):
                     page = request(keyword=keyword)
                     self.assertEqual(count, page["total"])
