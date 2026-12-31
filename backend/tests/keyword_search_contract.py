@@ -444,6 +444,9 @@ class KeywordSearchContract:
             "jdbc:postgresql://demo.invalid/db?auth=private&mode=visible",
             "poſtgreſ://demo:private@demo.invalid/db",
             "https://a/p?next=https://b/p?token=https://inner.invalid/private&mode=visible",
+            "https://a/p?next=https://b/p&pwd=private&mode=visible",
+            "https://a/p?next=https://b/p?x=1&pwd=private&mode=visible",
+            "https://a/p?next=https://b/p?next=https://c/p&auth=private&mode=visible",
             "Notes? 100%_! A & B # C? https://a/p?mode=visible#section&auth=visible",
         ]
         if self.provider == "mysql":

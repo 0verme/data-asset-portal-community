@@ -532,12 +532,15 @@ def mysql_catalog_uri_patterns() -> tuple[str, str, str, str]:
     authority = guard + _URI_AUTHORITY.replace("*@", "*+@")
     base = rf"""{scheme}[^\s?'"<>]*+"""
     pair = rf"""(?:{_QUERY_CREDENTIAL}(?:=[^\s&#'"<>]*+)?)?"""
-    plain = rf"""(?!{pair}&)(?![^\s&#'"<>]*{scheme})[^\s&#'"<>]++&"""
+    # A nested endpoint without its own query is just a value. Continue
+    # removing outer credentials that follow it in the same query.
+    nested_query = rf"""(?>[^\s&#'"<>]*?{scheme})[^\s?&#'"<>]*+\?"""
+    plain = rf"""(?!{pair}&)(?!{nested_query})[^\s&#'"<>]++&"""
     # Consume the path once even when a pass has nothing to remove.
     # Otherwise many scheme prefixes in one token can make ICU retry
     # the entire remaining path from each prefix.
     start = rf"({base}|\G(?<=&))"
-    empty_fragment = rf"""({base})(?:(\?[^\s#'"<>]*+)#(?=[\s'"<>]|\z))?"""
+    empty_fragment = rf"""({base})(?:(\?[^\s#'"<>]*+)(?:#(?=[\s'"<>]|\z))?)?"""
     followed = rf"{start}(?:((?:\?|(?<=&))(?:{plain})*+)(?:{pair}&)++)?"
     last = rf"""({base})(?:(?:\?|(\?[^\s#'"<>]+)&){pair}(?=[\s#'"<>]|\z))?"""
     return authority, empty_fragment, followed, last
