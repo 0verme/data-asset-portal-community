@@ -8,7 +8,7 @@
 
 ## External 普通问答的指标检索（#771、#776 P4）
 
-原生入口通过[受信指标检索](configuration.md#受信指标检索)取得 `ask` 用途。明确点名的公式或口径问题（如“销售额怎么算？”、“有效订单数口径是什么？”）按该用途核验。External 缺配置、用途未获批或主体不符时返回拒绝原因，不将原问改发其他服务。以下工厂说明适用于自行组装应用的兼容入口。
+原生入口通过[受信指标检索](configuration.md#受信指标检索)取得 `ask` 用途。明确点名的公式或口径问题（如“销售额怎么算？”、“有效订单数口径是什么？”）按该用途核验。External 缺配置、用途未获批或主体不符时返回拒绝原因，不将原问改发其他服务。[标准授权](catalog-snapshot.md#指标标准授权协议)需独立安全批准。业务账号只获准 `development` 时，不能用于普通指标问答。SSE 交付前和[点击引用](api-contract.md#指标标准授权与引用)时再次复核当前账号、用途、来源和代次。以下工厂说明适用于自行组装应用的兼容入口。
 
 此路径仅供已独立审批的后端应用装配。向 `create_fastapi_app` 传入 `ask_typed_indicator_search_factory`，在每次适用的请求内创建一个 [TypedIndicatorSearch](../backend/app/services/typed_indicator_search.py)。隔离 Worker 需要可由 spawn 加载的顶层工厂。应用负责在执行进程读取当前审批和认证并管理客户端生命周期。不要向子进程传递连接或明文凭据。撤下参数并重启即可回到原路径。研发入口的 [单独工厂](ai-indicator-development.md) 不会开启普通问答。两者均不引入浏览器参数或持久化开关。
 

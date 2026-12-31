@@ -409,10 +409,13 @@ Base Path: `/api/search`
 | `POST /api/ai/ask` | 单轮问答 | 兼容 |
 | `POST /api/ai/ask/progress` | 带执行进度的单轮问答 | 兼容 |
 | `GET /api/ai/business-evidence/{kind}/{locator}` | 已授权的业务资产问答引用 | UI · 登录 |
+| `GET /api/ai/indicator-evidence/{purpose}/{locator}` | 指标引用跳转前的权限与来源复核 | UI · 登录 |
+| `GET /api/system/indicator-authorization` | 查看标准授权范围及发布状态 | AI 管理 |
+| `PUT /api/system/indicator-authorization` | 确认、收窄或撤销当前标准授权 | AI 管理 |
 
 ### 单轮 AI 问答
 
-`GET /api/ai/status` 返回当前问答的 `enabled`。满足研发授权时增加[研发能力和作用域字段](#指标研发能力与流式请求)。配置未就绪时停用问答，状态检查本身无需调用外部服务。启用条件见[配置指南](configuration.md#optional-single-turn-ai-asset-qa)。
+`GET /api/ai/status` 返回当前问答的 `enabled`。满足研发授权时增加[研发能力和作用域字段](#指标研发能力与流式请求)。配置未就绪时停用问答，状态检查不调用大模型。启用指标标准授权后，可对已获准的用途发起不含检索文本的在线核验。启用条件见[配置指南](configuration.md#optional-single-turn-ai-asset-qa)。
 
 普通问答请求使用 [AiAskRequest](../backend/app/contracts/ai_ask.py)。`query` 最多 500 字符且去除首尾空白后不能为空，`scope` 为 `all`，`topK` 默认 10、范围 1–10。研发分支仅由执行流接收显式 intent。三个入口沿用当前请求的公开目录或登录授权。
 
@@ -472,13 +475,39 @@ In **System Administration → Homepage Recommendations**, select a group to fil
 
 `indicatorDevelopmentEnabled` 表示当前会话可确认功能已开启。权限无法确认时也返回 false，客户端根据状态展示通用提示。仅可见的入口带有 `indicatorDevelopmentScope`。缺少模型配置时，即使普通问答 `enabled` 为 false，获准的用户仍能看到待配置提示。只有同时满足 `ready`、两个开关、可见性和 `indicatorDevelopment: true` 才能提交。工作空间不使用首页分组判断权限。外部执行预检失败在分配工作进程前返回 403（授权）或 503（尚未就绪），不会转交普通问答。
 
-原生入口的已登录 External 会话可在 `GET /api/ai/status` 收到可选 `indicatorRetrieval`。键 `ask` 和 `development` 分别表示普通问答和研发，未开放的研发用途可省略。值 `configured` 表示本地配置和主体预检通过，尚未探测远端。其他值为 `not_configured`、`unauthorized`、`unsupported`、`unavailable`、`stale` 或 `partial`。不返回审批路径、回执、工作负载名或认证信息。仅研发用途获准时普通问答不能借用该审批。原生 External 不向访客开放指标研发。
+扩展响应中，受管普通问答的有效授权单独返回可选 `indicatorAskScope`，即使研发关闭也独立核验。该会话标记仅用于清除旧答案和引用。切换账号、变更授权或更换发布代次时标记变化；撤销或无法核验时省略。不能把标记提交给检索服务当作准入凭据。
+
+原生入口的已登录 External 会话可在 `GET /api/ai/status` 收到可选 `indicatorRetrieval`。键 `ask` 和 `development` 分别表示普通问答和研发，未开放的研发用途可省略。值 `configured` 表示本次用途预检通过。标准授权还要求当前发布与服务的在线探针通过，旧配置仅核验本地准入。其他值为 `not_configured`、`unauthorized`、`unsupported`、`unavailable`、`stale` 或 `partial`。不返回审批路径、回执、工作负载名或认证信息。仅研发用途获准时普通问答不能借用该审批。原生 External 不向访客开放指标研发。
 
 指标检索阶段沿用 `indicator-evidence` 的 `data.status`。除上述失败状态外，实际检索区分 `available`、`empty`（健康零候选）、`insufficient_evidence`（未核实唯一登记）与 `partial`，普通登记核验还可报告 `degraded`。健康空结果与证据不足均不能证明不存在。全角色检索均失败时返回 `retrieval_unavailable` 和失败终态。部分故障保留独立角色的未核实状态。配置和处置见[受信指标检索](configuration.md#受信指标检索)。
 
 - `GET /api/ai/status` 沿用 Ask AI 的公开目录门禁，响应禁止缓存。Ask AI 就绪、研发子开关开启、当前主体具有 `indicator:read` 且所选路径通过准入时，附带 `indicatorDevelopment: true` 和 `indicatorDevelopmentScope`（登录态使用 `signed_in:<服务器生成的不可逆会话标记>`，游客使用 `strict` 或 `internal`）。未请求扩展状态时，其余响应省略这两个字段。投影变化时首页撤回上一范围的研发内容。
 - `POST /api/ai/ask/stream` 接受 `{"intent":"indicator_development","query":"…"}`。关闭公开目录时游客返回 HTTP 401。已到研发准入但任一开关关闭、Ask AI 不可用或目录授权失败时返回 HTTP 403。省略研发意图时沿用普通问答。
 - 允许访客使用研发的目录路径按当前公开投影读取。Worker 和答案发送端对照准入时的身份与投影复核。运行中失效时流返回失败终态和安全错误。结果、引用与字段规则见[指标研发契约](./ai-indicator-development.md#api-调用与-sse)。
+
+### 指标标准授权与引用
+
+仅适用于已获独立安全批准、完成[标准授权部署](../DEPLOYMENT.md#启用受信指标候选)的 External 指标服务。门户管理路由使用会话权限，快照导出、发布回执和逐阶段回查仅在[专用监听](catalog-snapshot.md#指标标准授权协议)开放。
+
+**查看范围**　`GET /api/system/indicator-authorization` 要求 `system:param:read`、`indicator:read`、`metadata:read` 和 `asset:read`。成功返回 200，响应位于 `data`，禁止共享缓存。基础字段为 `status`、`users`、`purposes`、`metrics`、`tables`。可核实时还返回 `preview`、`serviceUrl` 和 `catalogId`。指标仅列 `code`、`name` 与允许使用的 `attributes` 名称。依赖只列获准的表名及 `fields` 字段名。
+
+| `status` | 含义与可用操作 |
+| --- | --- |
+| `unconfigured` / `review_required` | 未配置目录或缺少已审扩展。由运维核对部署条件。 |
+| `pending` | 已有可核实范围，等待管理员确认账号和用途。 |
+| `authorized` | 已授权，须完成发布才能检索。 |
+| `published` | 已有接收回执。另含 `indexGeneration` 及 `availability.ask`、`availability.development`。两个布尔值针对查看者的当前能力，不推断其他用户的权限。 |
+| `unavailable` | 范围或目标暂时无法核验。若仍返回已有授权与 `preview`，可撤销全部授权，不能用该预览新增授权。 |
+
+**变更范围**　`PUT /api/system/indicator-authorization` 还要求 `system:param:write`。JSON 对象只接受以下三个字段，成功返回与读取相同的结构。
+
+- `preview` 原样回传本次查看获得的 64 位小写十六进制标记。服务端核对授权序列与当前范围，浏览器无权指定目标地址、凭据、模型、指标值、依赖或发布代次。
+- `users` 为去重后的完整登录账号数组，最多 32 个。每项非空、首尾无空白，最长 128 个字符，均须满足[主体及完整投影检查](rbac/README.md#dap-typed-指标候选核验)。
+- `purposes` 为 `ask`、`development` 中一个或两个不同的值，适用于列表中的所有账号。一次提交替换整个授权范围。收窄时只提交仍允许的账号和用途，全部撤销时两个数组同时传空。
+
+需要登录时返回 401，管理权限或目录读取权限不足返回 403。预览过期或绑定冲突返回 409，刷新后重新确认。账号、用途或请求体不合格返回 422。无法核实状态时可返回 503。若提交中断，先重新查看已保存的决定和当前发布。禁止依据旧预览自动重放。
+
+**指标引用**　标准授权下，SSE 最终 `answer` 内通过复核的目录指标引用可含 `indicatorReference`。使用本次意图对应的 `ask` 或 `development` 作为 `purpose`，原样将该标记作为 `locator` 请求 `GET /api/ai/indicator-evidence/{purpose}/{locator}`。登录后再次核对开关、账号、会话、用途、权限、完整投影、授权版本和代次。通过后返回 303 跳转至指标维护详情。未登录返回 401，已登录但标记错误、过期、撤权或无法复核时统一返回 404。引用响应禁止缓存和转发来源页。不得将旧标记带到其他会话，或在核验失败后用指标编码拼接链接。
 
 ### 可选 RAG 相关资产推荐
 

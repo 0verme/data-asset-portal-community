@@ -811,6 +811,79 @@
     }
   },
   "aiManagement": {
+    "authorization": {
+      "title": "指标授权与索引",
+      "status": {
+        "loading": "正在核验",
+        "unconfigured": "未配置",
+        "review_required": "待安全批准",
+        "pending": "待授权",
+        "authorized": "已授权，待发布",
+        "published": "已授权并发布",
+        "unavailable": "暂不可用",
+        "denied": "无法访问"
+      },
+      "hint": {
+        "unconfigured": "尚未配置受信任的指标目录。请联系运维人员完成服务和目录配置。",
+        "review_required": "尚无有效的独立安全批准。请先核实查询准入和身份连续性。",
+        "pending": "核对目标、来源和依赖，再指定账号和用途。授权后由运维人员按需构建指标索引。",
+        "authorized": "当前范围已获授权。请由运维人员按需构建并发布指标索引。",
+        "published": "已核验当前指标索引的发布回执。范围内重建无需重新授权。",
+        "unavailable": "无法核验当前授权。请检查服务地址、来源目录和身份登记，再刷新状态。"
+      },
+      "service": "目标检索服务",
+      "catalog": "来源目录",
+      "metrics": "{{total}} 个指标及允许的属性",
+      "dependencies": "已批准的依赖（{{tables}} 张表，{{fields}} 个字段）",
+      "attribute": {
+        "code": "编码",
+        "name": "名称",
+        "meaning": "定义",
+        "formula": "登记公式",
+        "caliber": "业务口径"
+      },
+      "separator": "、",
+      "tableOnly": "仅表级依赖",
+      "scopeRule": "只允许已核验的指标和依赖。新增指标不自动纳入，依赖不授予额外的数据访问权限。",
+      "index": "指标索引",
+      "generation": "索引代次",
+      "verified": "已发布并核验",
+      "unpublished": "未发布",
+      "thisAccount": "当前账号",
+      "purpose": {
+        "ask": "普通指标问答",
+        "development": "指标研发"
+      },
+      "usage": {
+        "ask": "允许查询已登记的指标及业务口径。",
+        "development": "允许拆解研发目标、匹配指标和复用登记公式。"
+      },
+      "outside": "未授权",
+      "inactive": "不可用",
+      "ready": "可用",
+      "unchecked": "未核验",
+      "recheckHint": "用途不可用时，请核对当前账号的授权范围、AI 开关和检索服务状态。",
+      "users": "适用账号",
+      "userHint": "每行填写一个完整账号，最多 32 个。每个账号都须有权读取完整的授权范围。",
+      "userInvalid": "请移除重复账号，核对账号长度和数量。",
+      "confirm": "确认授权",
+      "confirmHint": "将向所列账号开放选定用途。变更授权范围后，需重新核验并发布索引。",
+      "revokeOnly": "原授权已暂停使用。重新核验来源前，只能撤销已有授权。",
+      "revokeTitle": "撤销全部指标授权？",
+      "revoke": "撤销授权",
+      "revokeHint": "所列账号将无法再通过此授权使用指标检索。",
+      "saved": "授权已保存。",
+      "revoked": "已撤销授权。",
+      "refresh": "刷新授权状态",
+      "refreshHint": "缺少完整的授权预览，请刷新后重新核对。",
+      "error": {
+        "denied": "当前账号无权查看或修改指标授权。",
+        "unavailable": "暂时无法读取指标授权，请检查服务版本和连接后重试。",
+        "stale": "授权范围或来源已变化，请刷新后重新核对。",
+        "invalid": "请核对账号、用途和每个账号的完整读取权限。",
+        "unknown": "无法确认保存结果。请先刷新状态，核对当前授权。"
+      }
+    },
     "connection": {
       "refresh": "刷新诊断",
       "title": "大模型服务配置",

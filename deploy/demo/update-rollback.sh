@@ -3,8 +3,14 @@
 # This file and the Python helpers must live outside the mutable checkout.
 
 _demo_checkpoint() {
-    "${DEMO_SYSTEM_PYTHON:-/usr/bin/python3}" "$DEMO_HELPERS/update-sqlite.py" "$1" \
+    local interpreter=${DEMO_SYSTEM_PYTHON:-/usr/bin/python3}
+    if _demo_registered; then interpreter=$PY; fi
+    "$interpreter" "$DEMO_HELPERS/update-sqlite.py" "$1" \
         --lock "$LOCK_FILE" --database "$DB_FILE" --state "$DEMO_STATE"
+}
+
+_demo_registered() {
+    grep -q '^registered-v1=' "$DEMO_STATE/config.sha256"
 }
 
 _demo_target() {
@@ -39,6 +45,10 @@ _demo_preflight() {
     DEMO_OLD_REVISION=$(_demo_delivery "$OLD_SHA" --checkout --dist "$WEB_RELEASES/$OLD_SHA-remote") || return $?
     STAGE=candidate
     DEMO_NEW_REVISION=$(_demo_delivery "$NEW_SHA" --wheels "$OPS_DIR/wheels/$NEW_SHA") || return $?
+    if _demo_registered && [[ "$DEMO_NEW_REVISION" != "$DEMO_OLD_REVISION" ]]; then
+        log 'Registered Demo requires a reviewed in-place schema transition'
+        return 1
+    fi
     mkdir -- "$src" || return $?
     (set -o pipefail; git archive "$NEW_SHA" | tar -xf - -C "$src") || return $?
     [[ -f "$src/backend/app/fastapi/demo_deployment.py" ]] || return 1
@@ -142,6 +152,14 @@ demo_update_guard() {
         log 'ABORT: invalid Demo profile or unfinished deployment; recovery required'
         return 2
     fi
+    if [[ "$OLD_SHA" == "$NEW_SHA" ]]; then
+        local DEMO_STATE="$DEMO_CHECKPOINT_DIR" current
+        current=$(_demo_target) || return $?
+        if grep -q '^registered-v1=' <<< "$current"; then
+            _demo_identity "$OLD_SHA" || return $?
+            log 'NO_UPDATE: registered catalog and deployed version verified'
+        fi
+    fi
 }
 
 _demo_verify_schema() {
@@ -196,7 +214,12 @@ _demo_deploy() {
     STAGE=db-migration
     # Even a failed/partially committed migration can alter the DB.
     DEMO_MIGRATION_ATTEMPTED=1
-    ASSET_DB_PROFILE=public_demo ASSET_DB_CONFIG_PATH="$DEMO_PROFILE_PATH" run_migration || return $?
+    if _demo_registered; then
+        [[ "$DEMO_NEW_REVISION" == "$DEMO_OLD_REVISION" ]] || return 1
+        log 'Registered Demo: same schema, preserving current SQLite file'
+    else
+        ASSET_DB_PROFILE=public_demo ASSET_DB_CONFIG_PATH="$DEMO_PROFILE_PATH" run_migration || return $?
+    fi
     _demo_verify_schema "$DEMO_NEW_REVISION" || return $?
     _demo_checkpoint candidate-state || return $?
 

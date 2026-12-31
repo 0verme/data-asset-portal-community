@@ -14,8 +14,9 @@ import sys
 from contextlib import ExitStack, closing
 from pathlib import Path
 
+from registered_sqlite import RegisteredDemo
 from sqlite_maintenance import (
-    IDENTITY_ERROR, Refused, canonical, check_replaceable, database_identity, file_identity, fsync_directory,
+    Refused, canonical, check_replaceable, database_identity, file_identity, fsync_directory,
     restore_sqlite, sidecars, sqlite_backup, temporary_file, verify_copy,
 )
 
@@ -25,8 +26,8 @@ def digest(path):
         return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
-def verified_ledger(path):
-    verify_copy(path)
+def verified_ledger(path, registered=None):
+    verify_copy(path, registered=registered)
     with closing(sqlite3.connect(path.as_uri() + '?mode=ro', uri=True)) as db:
         if db.execute('PRAGMA foreign_key_check').fetchone():
             raise Refused('SQLite foreign key check failed')
@@ -46,9 +47,9 @@ def stopped_database_state(path):
             if entry != shm and not (entry == wal and entry.stat().st_size == 0)}
 
 
-def validate_target(target):
+def validate_target(target, *, report=False):
     # This action runs under the existing deployment interpreter from the
-    # current checkout; recovery itself needs only the system Python.
+    # current checkout. Unregistered recovery needs only the system Python.
     sys.path.insert(0, str(Path.cwd()))
     from backend.app.settings import load_runtime_env
     load_runtime_env()
@@ -58,14 +59,18 @@ def validate_target(target):
     config = get_db_profile('public_demo')
     if config['type'] != 'sqlite' or Path(config['database']) != target:
         raise Refused('effective database is not the authorized Demo SQLite file')
-    if config.get('metric_identity_dir'):
-        raise Refused(IDENTITY_ERROR)
-    check_replaceable(target)
+    registered = RegisteredDemo.from_config(config)
+    if not registered:
+        check_replaceable(target)
     profile_path = Path(os.environ.get('ASSET_DB_CONFIG_PATH') or DEFAULT_CONFIG_PATH).resolve(strict=True)
     if '\n' in str(profile_path):
         raise Refused('unsupported database profile path')
-    print(profile_path)
-    print('profile-config sha256=' + digest(profile_path))
+    if report:
+        print(profile_path)
+        print('profile-config sha256=' + digest(profile_path))
+        if registered:
+            print('registered-v1=' + registered.proof)
+    return registered
 
 
 def checkpoint(action, target, state):
@@ -75,8 +80,16 @@ def checkpoint(action, target, state):
     info = target.lstat()
     identity = file_identity(info)
     if action == 'target':
-        validate_target(target)
+        validate_target(target, report=True)
         return
+    # Supplied by the private, locked preflight. Without this proof all
+    # existing unregistered checks (including partial enrollment) still apply.
+    config = state / 'config.sha256'
+    pins = [line for line in config.read_text().splitlines()
+            if line.startswith('registered-v1=')] if config.is_file() else []
+    registered = validate_target(target) if pins else None
+    if pins and (not registered or pins != ['registered-v1=' + registered.proof]):
+        raise Refused('registered catalog changed after preflight')
     if action == 'capture':
         if metadata.exists() or snapshot.exists() or os.path.lexists(marker):
             raise Refused('an update checkpoint or write gate already exists')
@@ -86,13 +99,15 @@ def checkpoint(action, target, state):
             raise Refused('unsupported persistent journal mode')
         with ExitStack() as stack:
             copy, fd = temporary_file(stack, state, '.update-backup-')
-            sqlite_backup(target, copy)
-            ledger = verified_ledger(copy)
+            sqlite_backup(target, copy, registered=registered)
+            ledger = verified_ledger(copy, registered)
             if identity != database_identity(target):
                 raise Refused('authorized database was replaced during backup')
             proof = dict(target=str(target), ledger=ledger, target_identity=identity,
                          mode=stat.S_IMODE(info.st_mode), owner=(info.st_uid, info.st_gid),
                          journal_mode=journal_mode, snapshot_identity=database_identity(copy), sha256=digest(copy))
+            if registered:
+                proof.update(registration=registered.proof, baseline=stopped_database_state(target))
             os.fsync(fd)
             copy.replace(snapshot)
             with metadata.open('x') as out:
@@ -106,6 +121,17 @@ def checkpoint(action, target, state):
     proof = json.loads(metadata.read_text())
     if proof['target'] != str(target):
         raise Refused('checkpoint does not belong to the authorized database')
+    if proof.get('registration') != (registered.proof if registered else None):
+        raise Refused('registration proof does not match the checkpoint')
+    if registered:
+        # The same-head lane never migrates or replays this database. Guard
+        # every phase, including success after startup and the failure path.
+        if (identity != tuple(proof['target_identity'])
+                or (info.st_uid, info.st_gid) != tuple(proof['owner'])
+                or stat.S_IMODE(info.st_mode) != proof['mode']
+                or stopped_database_state(target) != proof['baseline']
+                or verified_ledger(target, registered) != proof['ledger']):
+            raise Refused('registered database changed; keep the gate and reconcile')
     restored = state / 'restored-identity.json'
     if action == 'clear':
         expected = json.loads(restored.read_text()) if restored.exists() else proof['target_identity']
@@ -140,7 +166,8 @@ def checkpoint(action, target, state):
         return
     candidate_state = state / 'candidate-files.json'
     if action == 'candidate-state':
-        check_replaceable(target)
+        if not registered:
+            check_replaceable(target)
         data = stopped_database_state(target)
         with ExitStack() as stack:
             temp, fd = temporary_file(stack, state, '.candidate-files-')
@@ -153,15 +180,18 @@ def checkpoint(action, target, state):
             and stopped_database_state(target) != json.loads(candidate_state.read_text())):
         raise Refused('database changed after candidate startup; preserve both states for reconciliation')
     if action == 'verify-old':
-        if verified_ledger(target) != proof['ledger']:
+        if verified_ledger(target, registered) != proof['ledger']:
             raise Refused('active database ledger differs from the old revision')
         return
     if (database_identity(canonical(snapshot)) != tuple(proof['snapshot_identity'])
             or sidecars(snapshot) or digest(snapshot) != proof['sha256']
-            or verified_ledger(snapshot) != proof['ledger']):
+            or verified_ledger(snapshot, registered) != proof['ledger']):
         raise Refused('rollback snapshot failed identity, digest or ledger verification')
     if not marker.is_file() or marker.is_symlink() or marker.read_text() != state.name:
         raise Refused('cannot restore without the owned write gate')
+    if registered:
+        print('ROLLBACK_STEP: registered SQLite unchanged; code rollback only')
+        return
     # Keep both sides for private reconciliation even when the service recovers.
     failed = state / 'failed.sqlite'
     if os.path.lexists(failed):

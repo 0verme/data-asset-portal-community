@@ -204,7 +204,7 @@ class TypedIndicatorSearch:
         """
         receipt = self._publication
         if (not candidates or profile != self._profile or identity is None
-                or identity.user != self._workload_id or receipt is None
+                or not self.enrolled_for(identity) or receipt is None
                 or not self._capacity.acquire(blocking=False)):
             return False
         try:
@@ -247,7 +247,7 @@ class TypedIndicatorSearch:
         # This producer signs one exact DB subject, not a role equivalence class.
         # Anonymous callers and other users (even with the same role) cannot use
         # its enrollment. Do not fence the receipt for their denied attempts.
-        if profile != self._profile or identity is None or identity.user != self._workload_id:
+        if profile != self._profile or not self.enrolled_for(identity):
             return IndicatorDiscovery("unavailable", "forbidden")
         receipt = self._publication
         if receipt is None:

@@ -7,6 +7,7 @@ const offset = z.int().nonnegative();
 const coverage = z.enum(["complete", "catalog_incomplete", "candidates_truncated", "retrieval_failed",
   "verification_incomplete", "insufficient_evidence"]);
 const citation = z.strictObject({
+  indicatorReference: z.string().regex(/^[0-9a-f]{64}$/).optional(),
   assetType: z.literal("indicator"), source: z.literal("dap_catalog"), fieldId: z.null(),
   assetId: text.min(1).max(128).refine(value => !!value.trim() && !containsControlCharacters(value)),
 });
@@ -90,7 +91,8 @@ const branch = z.strictObject({
   const quote = zero.registeredEvidence;
   if (registered) {
     if (!quote || !target.candidates.some(({ registration: fact }) =>
-      fact.citation.assetId === zero.parent?.assetId && fact[quote.field].includes(quote.quote))) return false;
+      fact.citation.assetId === zero.parent?.assetId && fact.citation.indicatorReference === zero.parent?.indicatorReference
+      && fact[quote.field].includes(quote.quote))) return false;
   } else if (quote || zero.parent) return false;
   if (zero.status === "user_specified") return !!zero.userRequirement;
   return registered || zero.userRequirement === null;

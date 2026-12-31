@@ -15,9 +15,17 @@ export function clearCompletedAsk(): void {
   window.history.replaceState(state, "");
 }
 
+function answerFor(frame: AiAskExecutionEvent) {
+  return frame.event === "answer" ? frame.data?.["response"] as AiAskResponse | undefined : undefined;
+}
+
+export function isIndicatorAnswer(frame: AiAskExecutionEvent): boolean {
+  return !!answerFor(frame)?.candidates?.some(candidate => candidate.indicatorReference);
+}
+
 export function hasBusinessAnswer(events: AiAskExecutionEvent[]): boolean {
-  return events.some(frame => frame.data?.choices || (frame.event === "answer"
-    && (frame.data?.["response"] as AiAskResponse | undefined)?.citations?.some(businessEvidenceLink)));
+  return events.some(frame => frame.data?.choices || isIndicatorAnswer(frame)
+    || answerFor(frame)?.citations?.some(businessEvidenceLink));
 }
 
 export function saveCompletedAsk(owner: string, query: string, scope: string, events: AiAskExecutionEvent[]): void {

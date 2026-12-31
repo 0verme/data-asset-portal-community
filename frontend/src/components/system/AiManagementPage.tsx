@@ -1,6 +1,8 @@
 import { useTranslation } from "react-i18next";
 import { ShieldCheck } from "@phosphor-icons/react";
 
+import { API_MODE } from "../../config/apiMode.ts";
+import { IndicatorAuthorizationPanel } from "./IndicatorAuthorizationPanel.tsx";
 import { AiLlmDailyQuotaPanel } from "./AiLlmDailyQuotaPanel.tsx";
 import { RagSearchConfigPanel } from "./RagSearchConfigPanel.tsx";
 import "./aiManagement.css";
@@ -24,6 +26,7 @@ export function AiManagementPage({ canEdit }: { canEdit: boolean }) {
       <div className="ai-settings-grid">
         <RagSearchConfigPanel canEdit={canEdit} />
         <AiLlmDailyQuotaPanel canEdit={canEdit} />
+        {API_MODE === "remote" && <IndicatorAuthorizationPanel canEdit={canEdit} />}
       </div>
     </div>
   );

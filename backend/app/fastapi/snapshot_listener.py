@@ -28,6 +28,9 @@ from ..services.typed_indicator_projection import TypedIndicatorProjection
 from ..services.typed_indicator_snapshot_service import TypedIndicatorSnapshotService
 from ..contracts.typed_business import KINDS
 from .business_listener import register_business
+from . import indicator_listener
+from ..services import indicator_admission
+from ..settings import get_indicator_search_dir
 from .routers.catalog_snapshots import (
     _register_catalog_snapshot_routes, snapshot_error_response, typed_representation,
 )
@@ -52,7 +55,8 @@ class SnapshotTLSProtocol(H11Protocol):
 
 
 class WorkloadChannel:
-    def __init__(self, app, *, fingerprint, workload_id):
+    def __init__(self, app, *, fingerprint, workload_id, query_pin=None):
+        self.query_pin = query_pin
         self.app = app
         self.fingerprint = fingerprint
         self.workload_id = workload_id
@@ -63,7 +67,11 @@ class WorkloadChannel:
             return await self.app(scope, receive, send)
         request = Request(scope)
         peer = scope.get("state", {}).get(_PEER)
-        if (scope.get("scheme") != "https" or not peer or peer[0] != self.fingerprint
+        query_peer = (peer and self.query_pin is not None and peer[0] == self.query_pin
+                      and scope["method"] == "POST" and scope["path"] in (
+                          indicator_listener.CHALLENGE, indicator_listener.VERIFY,
+                      ))
+        if (scope.get("scheme") != "https" or not peer or (peer[0] != self.fingerprint and not query_peer)
                 or time.time() >= peer[1]):
             response = snapshot_error_response("SNAPSHOT_AUTH_REQUIRED", 401)
             return await response(scope, receive, send)
@@ -136,7 +144,11 @@ def create_snapshot_app(*, catalog_id, workload_id, fingerprint, projection, pag
     issuer = Identity(role="", user=workload_id)
     subject = issuer if projection == "workload" else None
     app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None, redirect_slashes=False)
-    app.add_middleware(WorkloadChannel, workload_id=workload_id, fingerprint=fingerprint)
+    pin = None
+    if typed_service and get_indicator_search_dir() and indicator_admission.managed(indicator_admission.directory()):
+        pin = indicator_listener.install(app, typed_service, typed_policy, fingerprint)
+        typed_service.managed = True
+    app.add_middleware(WorkloadChannel, workload_id=workload_id, fingerprint=fingerprint, query_pin=pin)
     _register_catalog_snapshot_routes(app, service, typed_service=typed_service)
 
     @app.post("/api/assets/snapshots/grants")
@@ -146,18 +158,28 @@ def create_snapshot_app(*, catalog_id, workload_id, fingerprint, projection, pag
             return snapshot_error_response("SNAPSHOT_INPUT_INVALID", 422)
         try:
             typed = typed_representation(request)
+            protocol = request.headers.getlist("x-dap-indicator-protocol")
+            if protocol != ([indicator_admission.PROTOCOL] if typed and pin else []):
+                raise SnapshotError("SNAPSHOT_UNSUPPORTED_VERSION")
             if typed and typed_service is None:
                 raise SnapshotError("SNAPSHOT_UNSUPPORTED_VERSION")
             exporter = typed_service if typed else service
+            if typed and pin:
+                revision = indicator_admission.current(published=False)[2]
             lease = exporter.issue(issuer=issuer, identity=issuer if typed else subject, workload_id=workload_id,
                                    page_size=min(page_size, MAX_PAGE_SIZE) if typed else page_size,
                                    ttl_seconds=ttl_seconds)
             if typed:
+                if pin:
+                    indicator_admission.bind_export(lease, revision)
                 payload = Grant(binding=lease.binding, expiresAt=lease.expires_at, proof=lease.proof)
                 return JSONResponse(payload.wire(), status_code=201, media_type=MEDIA_TYPE,
-                                    headers={"Vary": "Accept"})
+                                    headers={"Vary": "Accept, X-DAP-Indicator-Protocol",
+                                             **({"X-DAP-Indicator-Protocol": indicator_admission.PROTOCOL} if pin else {})})
             payload = SnapshotGrant(binding=lease.binding, expiresAt=lease.expires_at, proof=lease.proof)
             return JSONResponse(payload.wire(), status_code=201)
+        except indicator_admission.Denied:
+            return snapshot_error_response("SNAPSHOT_FORBIDDEN", 403)
         except SnapshotError as error:
             return snapshot_error_response(error.code, error.status)
         except Exception:

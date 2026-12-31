@@ -15,7 +15,7 @@ from ...application import RequestContext
 from ...contracts import SystemResponse, validate_contract
 from ...contracts.rag_search import RagSearchConfig, resolve_retrieval_mode
 from ...services.retrieval_provider import external_index_decision
-from ...services import ai_connection_test, ai_credentials
+from ...services import ai_connection_test, ai_credentials, indicator_admission
 from ...services.operation_log_service import operation_log_service
 from ...services.system_management_service import (
     MenuAlreadyExistsError,
@@ -839,6 +839,54 @@ def _register_system_management_routes(
         _context: RequestContext = Depends(require_permission("system:param:write")),
     ):
         return probe("rag", payload)
+
+    def indicator_status(data, context, authorization):
+        if data["status"] == "published":
+            from ...services.indicator_retrieval import IndicatorChannel
+            from ...services.ai_llm_settings import get_effective_ai_llm_config
+            profile, subject = catalog_access_for_request(context, authorization)
+            config = get_effective_ai_llm_config()
+            data["availability"] = {
+                purpose: bool(config and config.enabled and config.configured
+                              and (purpose == "ask" or config.indicator_development_enabled)
+                              and IndicatorChannel(purpose).capability(profile, subject) == "configured")
+                for purpose in ("ask", "development")
+            }
+        return JSONResponse({"data": data}, headers={"Cache-Control": "private, no-store"})
+
+    @router.get("/indicator-authorization", response_model=None)
+    def get_indicator_authorization(
+        context: RequestContext = Depends(require_permission("system:param:read")),
+        authorization: Any = Depends(get_authorization_service),
+    ):
+        headers = {"Cache-Control": "private, no-store"}
+        if not all(authorization.authorize(context.identity, permission).allowed
+                   for permission in ("indicator:read", "metadata:read", "asset:read")):
+            return JSONResponse({"message": "无权查看指标授权范围。"}, status_code=403, headers=headers)
+        try:
+            return indicator_status(indicator_admission.preview(), context, authorization)
+        except Exception:
+            return JSONResponse({"message": "指标授权暂时无法核验。"}, status_code=503, headers=headers)
+
+    @router.put("/indicator-authorization", response_model=None)
+    def update_indicator_authorization(
+        payload: Any = Body(default=None),
+        context: RequestContext = Depends(require_permission("system:param:write")),
+        authorization: Any = Depends(get_authorization_service),
+    ):
+        headers = {"Cache-Control": "private, no-store"}
+        if not all(authorization.authorize(context.identity, permission).allowed
+                   for permission in ("system:param:read", "indicator:read", "metadata:read", "asset:read")):
+            return JSONResponse({"message": "无权修改指标授权范围。"}, status_code=403, headers=headers)
+        try:
+            result = indicator_admission.decide(payload, actor=context.identity.user)
+            return indicator_status(result, context, authorization)
+        except (ValueError, indicator_admission.Denied):
+            return JSONResponse({"message": "请核对账号、用途及完整目录读取权限。"}, status_code=422, headers=headers)
+        except indicator_admission.Stale:
+            return JSONResponse({"message": "授权范围已变更，请刷新后重新核对。"}, status_code=409, headers=headers)
+        except Exception:
+            return JSONResponse({"message": "指标授权暂时无法核验。"}, status_code=503, headers=headers)
 
     @router.get("/ai-llm-daily-quota", response_model=None)
     def get_ai_llm_daily_quota(

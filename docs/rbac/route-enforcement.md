@@ -68,6 +68,8 @@ logs, system users/roles/parameters, and all mutations remain protected.
 | system role | `system:role:read/write` |
 | system menu | `system:menu:write` on mutations; public navigation read is filtered |
 | system param | `system:param:read/write`, including `GET/PUT /api/system/ai-llm-daily-quota` |
+| 指标授权 | `GET /api/system/indicator-authorization` 要求 `system:param:read`、`indicator:read`、`metadata:read` 和 `asset:read`。PUT 还须具备 `system:param:write`。 |
+| 指标引用 | `GET /api/ai/indicator-evidence/{purpose}/{locator}` 校验实际登录会话、开关、用途、当前权限和已核实的发布记录。详见[授权契约](../api-contract.md#指标标准授权与引用)。 |
 
 The public read contract is the explicit `PUBLIC_PERMISSION_CODES` registry
 set, not a blanket `*:read` rule. It covers the ordinary catalog projections

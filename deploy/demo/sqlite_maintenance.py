@@ -72,16 +72,20 @@ def sidecars(path):
     return found
 
 
-def verify_copy(path):
+def verify_copy(path, *, registered=None):
     with closing(sqlite3.connect(path.as_uri() + '?mode=ro', uri=True)) as reader:
-        reject_metric_identity(reader)
+        reader.execute("BEGIN")
+        if registered is None:
+            reject_metric_identity(reader)
+        else:
+            registered.verify(reader)
         if reader.execute('PRAGMA integrity_check').fetchall() != [('ok',)]:
             raise Refused('SQLite integrity check failed')
         if not reader.execute("SELECT 1 FROM sqlite_schema WHERE type='table' LIMIT 1").fetchone():
             raise Refused('SQLite backup has no tables')
 
 
-def sqlite_backup(source, destination):
+def sqlite_backup(source, destination, *, registered=None):
     deadline = time.monotonic() + 60
 
     def progress(*_):
@@ -93,7 +97,7 @@ def sqlite_backup(source, destination):
             original.backup(backup, pages=256, progress=progress)
             if backup.execute('PRAGMA journal_mode=DELETE').fetchone() != ('delete',):
                 raise Refused('could not make the backup self-contained')
-    verify_copy(destination)
+    verify_copy(destination, registered=registered)
 
 
 def temporary_file(stack, directory, prefix):
