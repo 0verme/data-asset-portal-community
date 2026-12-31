@@ -353,6 +353,8 @@ test("Remote: inspection preserves exact mapping and reference IDs, retries read
   let editions = 0;
   const editionQueries: string[] = [];
   const attempts: string[] = [];
+  let finishSave!: () => void;
+  const saving = new Promise<void>(resolve => { finishSave = resolve; });
   let body: unknown;
   await page.route(url => url.pathname.startsWith("/api/"), route => {
     const request = route.request();
@@ -391,7 +393,7 @@ test("Remote: inspection preserves exact mapping and reference IDs, retries read
       attempts.push(path + " " + request.postData());
       if (attempts.length === 1) return fail();
       body = request.postDataJSON();
-      return send({});
+      return saving.then(() => send({}));
     }
     if (path === "/api/manual-code-tables/registrations") return choices++ ? send({
       items: [{ ...boundRegistration(8, 42), tableId: registration, identity: {
@@ -400,10 +402,13 @@ test("Remote: inspection preserves exact mapping and reference IDs, retries read
     }) : fail();
     if (path.endsWith("/" + registration + "/standards")) {
       editionQueries.push(["page", "pageSize", "status", "summary"].map(k => params.get(k)).join("/"));
-      return editions++ ? send({ page: number, pageSize: 1, hasMore: number < 2, items: [
+      editions++;
+      if (editions === 1) return fail();
+      if (editions === 2) return send({ page: 1, pageSize: null, hasMore: false, items: [] });
+      return send({ page: number, pageSize: 1, hasMore: number < 2, items: [
         { id: number === 1 ? 2 : edition, status: "active", edition: number === 1 ? "2026B" : "2026A",
           authority: "demo", scheme: "sku", standardCode: "D1" },
-      ] }) : fail();
+      ] });
     }
     if (path === "/api/assets/" + asset + "/catalog") return send({
       assetId: asset, name: "dim_sku", total: 1, page: 1, pageSize: 20,
@@ -430,7 +435,12 @@ test("Remote: inspection preserves exact mapping and reference IDs, retries read
   await page.getByRole("option", { name: /dim_sku/ }).click();
   await dialog.getByLabel("加工说明").fill("test");
   await expect(dialog.getByRole("button", { name: "保存辅助引用" })).toBeDisabled();
-  await dialog.getByRole("button", { name: "重新加载标准版次" }).click();
+  const retryEditions = dialog.getByRole("button", { name: "重新加载标准版次" });
+  await retryEditions.click();
+  await expect.poll(() => editions).toBe(2);
+  await expect(retryEditions).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "保存辅助引用" })).toBeDisabled();
+  await retryEditions.click();
   await dialog.getByRole("combobox", { name: "辅助字段" }).click();
   await page.getByRole("option", { name: /code #/ }).click();
   const editionsNav = dialog.getByRole("navigation", { name: /标准/ });
@@ -452,9 +462,18 @@ test("Remote: inspection preserves exact mapping and reference IDs, retries read
   await expect(dialog.getByRole("combobox", { name: /版次/ })).toContainText("2026A");
   await expect(dialog.getByRole("button", { name: "保存辅助引用" })).toBeEnabled();
   expect(choices).toBe(2);
-  expect(editionQueries).toEqual(["1/20/active/true", "1/20/active/true", "2/1/active/true", "1/1/active/true"]);
+  expect(editionQueries).toEqual([
+    "1/20/active/true", "1/20/active/true", "1/20/active/true", "2/1/active/true", "1/1/active/true",
+  ]);
   await dialog.getByRole("button", { name: "保存辅助引用" }).click();
-  await expect.poll(() => attempts).toEqual([attempts[0], attempts[0]]);
+  try {
+    await expect.poll(() => attempts).toEqual([attempts[0], attempts[0]]);
+    await expect(dialog.getByLabel("加工说明")).toBeDisabled();
+    await expect(dialog.getByRole("combobox", { name: "已登记资产" })).toBeDisabled();
+    await expect(dialog.getByRole("button", { name: "保存辅助引用" })).toBeDisabled();
+  } finally {
+    finishSave();
+  }
   await expect.poll(() => body).toMatchObject({ tableId: registration, assetId: asset, fieldId: column,
     standardVersionId: edition, mappingRevision: "rev-1", processingNote: "test" });
   await expect.poll(() => choices).toBe(3);

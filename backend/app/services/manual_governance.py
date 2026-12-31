@@ -2,12 +2,14 @@
 
 import hashlib
 import json
+from typing import get_args
 from uuid import uuid4
 
 from sqlalchemy import case, false, func, insert, or_, select, update
 from sqlalchemy.exc import IntegrityError
 
 from ..application import actor_aware, resolve_actor
+from ..contracts.manual_governance import GovernanceKind
 from ..db.facade import database_read_snapshot, database_transaction
 from ..db.mapping_reference import reference
 from ..db.manual_governance import registration as reg, standard
@@ -165,8 +167,13 @@ class ManualGovernanceService(ManualCodeTableService):
         # Group physical columns, not expressions containing bound parameters.
         # JDBC can give identical literals in SELECT and GROUP BY different slots.
         kind, state = reg.c.governance_kind, header.c.status_code
+        # Collapse equivalent spellings across status groups using the column's
+        # collation. The window sees only groups. Known labels use sidebar keys,
+        # while historical categories need one common representative too.
+        category = _canonical_enum(kind, (*get_args(GovernanceKind), "LEGACY"))
         query = select(
-            kind, _canonical_enum(state, TABLE_STATUSES).label("state"),
+            func.min(category).over(partition_by=kind).label("governance_kind"),
+            _canonical_enum(state, TABLE_STATUSES).label("state"),
             func.count().label("total"), func.count(reg.c.asset_id).label("bound"),
             func.count(reg.c.table_id).label("governed"),
         ).select_from(_registered(header, with_asset=bool(keyword))).group_by(kind, state)

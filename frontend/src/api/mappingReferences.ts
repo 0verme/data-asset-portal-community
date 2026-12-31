@@ -1,7 +1,7 @@
 import type { CatalogId } from "../utils/catalogId.ts";
 import { requestRemote } from "./http.ts";
-import type { Registration } from "./manualGovernance.ts";
-import { parseReferencePage, type ReferenceQuery } from "./referenceOptions.ts";
+import { isRegistrationId, type Registration } from "./manualGovernance.ts";
+import { parseReferencePage, ReferencePageError, type ReferenceQuery } from "./referenceOptions.ts";
 
 export const roles = { AUX_LOOKUP: "辅助查找", ADDITIONAL_INPUT: "其他输入", PRIMARY_INPUT: "主输入" };
 export const states = {
@@ -67,7 +67,12 @@ export async function registrationChoices(query: ReferenceQuery, signal: AbortSi
     exactCatalogIds: true, signal,
     params: { q: keyword, page, pageSize, bindingState: "BOUND", status: "enabled" },
   });
-  return parseReferencePage<Registration>({ page, pageSize, ...result }, query, row => row as Registration);
+  return parseReferencePage({ page, pageSize, ...result }, query, raw => {
+    const row = raw as Registration | null;
+    if (!row || !isRegistrationId(row.tableId) || !isRegistrationId(row.identity?.assetId) ||
+        !Number.isSafeInteger(row.version) || row.version <= 0) throw new ReferencePageError();
+    return row;
+  });
 }
 export const putReference = (field: CatalogId, id: string, body: object) =>
   requestRemote(forward(field) + "/" + id, { method: "PUT", body });

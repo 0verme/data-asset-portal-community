@@ -179,10 +179,11 @@ function AuxiliaryFields({ assetId, value, change, setReady }: {
   </>;
 }
 
-function ReferenceForm({ field, revision, enabled, saved, setWriting }: {
+function ReferenceForm({ field, revision, enabled, writing, saved, setWriting }: {
   field: CatalogId;
   revision: string;
   enabled: boolean;
+  writing: boolean;
   saved: () => void;
   setWriting: (value: boolean) => void;
 }) {
@@ -209,7 +210,7 @@ function ReferenceForm({ field, revision, enabled, saved, setWriting }: {
 
   const items = versions.data?.items ?? [];
   const options = edition && !items.some(item => item.id === edition.id) ? [edition, ...items] : items;
-  const ready = enabled && fieldsReady && !!versions.data && !!selected?.identity
+  const ready = enabled && !writing && fieldsReady && !!versions.data && !!selected?.identity
     && positiveCatalogId(selected.tableId) !== null && positiveCatalogId(selected.identity.assetId) !== null
     && (!edition || positiveCatalogId(edition.id) !== null)
     && (!column || (column.assetId === selected.identity.assetId && positiveCatalogId(column.fieldId) !== null));
@@ -256,7 +257,7 @@ function ReferenceForm({ field, revision, enabled, saved, setWriting }: {
   }
   return (
     <FormSection title={t("references.new")}>
-      <div className="form-grid">
+      <fieldset className="form-grid mapping-reference-inputs" disabled={writing}>
         <label>
           {t("references.search")}
           <Input
@@ -346,7 +347,7 @@ function ReferenceForm({ field, revision, enabled, saved, setWriting }: {
             onChange={(e) => setNote(e.target.value)}
           />
         </label>
-      </div>
+      </fieldset>
       {selected?.identity && <dl className="std-reference-identity">
         <div><dt>{t("inspection.registration")}</dt><dd>{String(selected.tableId)}</dd></div>
         {column && <div><dt>{t("inspection.column")}</dt><dd>{String(column.fieldId)}</dd></div>}
@@ -418,7 +419,7 @@ export function MappingReferences({
   }
   return (
     <>
-    <FormModal open title={t("references.title")} onClose={close} cancelText={t("common:action.close")} showSubmit={false}>
+    <FormModal open busy={writing} title={t("references.title")} onClose={close} cancelText={t("common:action.close")} showSubmit={false}>
       {!error && !data && <p role="status">{t("common:action.loading")}</p>}
       {error !== null && <p role="alert">{mappingErrorMessage(error, t) || t("references.requestError")}{" "}
         {!data && <Button type="button" size="sm" onClick={() => load(request.page)}>{t("inspection.retryReferences")}</Button>}
@@ -441,7 +442,8 @@ export function MappingReferences({
           key={result.data.mappingRevision}
           field={field}
           revision={result.data.mappingRevision}
-          enabled={!!data && !writing}
+          enabled={!!data}
+          writing={writing}
           setWriting={setWriting}
           saved={() => {
             setResult(null);

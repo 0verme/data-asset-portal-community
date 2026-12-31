@@ -1,4 +1,4 @@
-import type { CatalogId } from "../utils/catalogId.ts";
+import { type CatalogId, isWideId } from "../utils/catalogId.ts";
 import { requestRemote } from "./http.ts";
 import { ReferencePageError } from "./referenceOptions.ts";
 
@@ -63,6 +63,15 @@ export interface HistoryEntry {
 export const registration = (id: string, signal: AbortSignal) =>
   requestRemote<{ data: Registration }>(base + "/" + id, { exactCatalogIds: true, signal });
 
+// The API returns signed JSON integers, including historical zero IDs.
+// Only integers outside JS safe precision arrive as decimal tokens.
+export function isRegistrationId(value: unknown): value is CatalogId {
+  if (Number.isSafeInteger(value)) return true;
+  if (!isWideId(value) || value.length > 20) return false;
+  const key = BigInt(value);
+  return key >= -9223372036854775808n && key <= 9223372036854775807n;
+}
+
 export async function editionPage(
   id: string, page: number, pageSize: number, choices: boolean, signal: AbortSignal,
 ) {
@@ -77,11 +86,22 @@ export async function editionPage(
   // Older servers ignore the parameters and return only the complete items array.
   // Never request subsequent pages from that response.
   const legacy = result?.page === undefined && result?.pageSize === undefined && result?.hasMore === undefined;
-  const size = result?.pageSize ?? pageSize;
-  if (!Array.isArray(result?.items) || (!legacy && (result.page !== page || result.pageSize === undefined ||
-      !Number.isSafeInteger(size) || size < 1 || size > pageSize || typeof result.hasMore !== "boolean" ||
-      result.items.length > size || (result.hasMore && result.items.length !== size)))) {
+  const size = legacy ? pageSize : result?.pageSize;
+  if (!Array.isArray(result?.items) || typeof size !== "number" ||
+      (!legacy && (result.page !== page || !Number.isSafeInteger(size) || size < 1 ||
+        size > pageSize || typeof result.hasMore !== "boolean" || result.items.length > size ||
+        (result.hasMore && result.items.length !== size)))) {
     throw new ReferencePageError();
+  }
+  const seen = new Set<CatalogId>();
+  for (const item of result.items) {
+    if (!isRegistrationId(item?.id) || seen.has(item.id) || typeof item.status !== "string" ||
+        typeof item.edition !== "string" ||
+        [item.authority, item.scheme, item.standardCode, item.evidenceRef, item.effectiveFrom]
+          .some(value => value != null && typeof value !== "string")) {
+      throw new ReferencePageError();
+    }
+    seen.add(item.id);
   }
   const items = choices ? result.items.filter(row => row.status === "active") : result.items;
   return { items, pageSize: size, hasMore: result.hasMore ?? false };

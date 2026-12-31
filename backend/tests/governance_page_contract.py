@@ -88,6 +88,40 @@ class GovernancePageContract:
                         empty = service.registrations(keyword=self.prefix, kind="MAPPING", page=page, page_size=2)
                     self.assertEqual((page, high // 2, []), (empty["page"], empty["total"], empty["items"]))
 
+    def test_registration_category_across_statuses_uses_the_database_collation(self):
+        with self._registrations() as (service, start):
+            categories = ("MAPPING", "mápping", "LEGACY", "legacy", None, "Other", "OTHER")
+            service._db.insert_rows(header, [
+                dict(table_id=start + i, table_code=self.prefix + str(i), table_name="历史",
+                     table_style="enum", status_code="disabled" if i % 2 else "enabled")
+                for i in range(len(categories))
+            ])
+            service._db.insert_rows(registration, [
+                dict(table_id=start + i, governance_kind=kind, purpose="历史类别",
+                     maintenance_source_kind="UNKNOWN", maintainer_principal="tester", row_version=1)
+                for i, kind in enumerate(categories) if kind is not None
+            ])
+            with self._governance_reads(service, 3, 20):
+                page = service.workspace_page(self.prefix, "", "", 1, 20)
+            styles = page["facets"]["styles"]
+            self.assertEqual(7, page["total"])
+            self.assertEqual(7, page["facets"]["styleTotal"])
+            # The default MySQL CI collation ignores case and accents. Both
+            # known and imported categories must match the filter's scope.
+            if self.provider == "mysql":
+                self.assertEqual(3, page["stats"]["styleCount"], styles)
+                self.assertEqual((2, 3), (styles["MAPPING"], styles["LEGACY"]))
+            else:
+                self.assertEqual(6, page["stats"]["styleCount"], styles)
+                self.assertEqual((1, 2), (styles["MAPPING"], styles["LEGACY"]))
+            for category, expected in styles.items():
+                selected = service.workspace_page(self.prefix, category, "", 1, 20)
+                self.assertEqual(expected, selected["total"])
+                self.assertEqual(expected, len(list(service.export_rows(self.prefix, category, ""))))
+            # Only the sidebar has normalized labels. Preserve the actual
+            # governance values on detail rows, including unknown kinds.
+            self.assertCountEqual(categories, (item["governance"]["governanceKind"] for item in page["items"]))
+
     def test_standard_and_mapping_pages_bound_payload_before_joins(self):
         with self._registrations() as (service, pk):
             service._db.insert_rows(header, [dict(table_id=pk, table_code=self.prefix + "X",
