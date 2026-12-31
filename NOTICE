@@ -2,7 +2,7 @@ Data Asset Portal
 Copyright 2025 Jearhe (overme.cn)
 
 The DAP frontend distributes lineage-viewer, @lineage-viewer/react and
-@lineage-viewer/domain-adapter version 1.5.0 from the public npm registry.
+@lineage-viewer/domain-adapter version 1.6.0 from the public npm registry.
 Copyright 2026 0verme. Licensed under the Apache License, Version 2.0.
 Upstream project: https://github.com/0verme/lineage-viewer
 The frontend distribution includes the Apache license and upstream NOTICE
