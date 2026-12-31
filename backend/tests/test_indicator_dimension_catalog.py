@@ -10,6 +10,7 @@ from sqlalchemy.dialects import mysql, postgresql, sqlite
 from sqlalchemy.pool import StaticPool
 
 from backend.app.core.capabilities import resolve_capabilities
+from backend.app.db.sqlite_adapter import register_catalog_functions
 from backend.app.db.tables import (
     asset_field,
     asset_table,
@@ -122,6 +123,8 @@ class IndicatorDimensionCatalogSqliteTests(unittest.TestCase):
             poolclass=StaticPool,
         ).execution_options(schema_translate_map={"__app__": None})
         self.addCleanup(engine.dispose)
+        with engine.connect() as connection:
+            register_catalog_functions(connection.connection)
         for table in (indicator_item, indicator_path_config, asset_table, asset_field, indicator_source):
             table.create(engine)
         with engine.begin() as connection:
@@ -319,6 +322,24 @@ class IndicatorDimensionCatalogSqliteTests(unittest.TestCase):
         self.assertEqual([], service.get_indicators(dimension="--"))
         self.assertEqual(1, len(service.get_indicators(dimension="cus")))
 
+    def test_directory_facets_and_filters_share_the_normalized_groups(self):
+        service = self.build_service([
+            indicator_row(n, code) for n, code in enumerate(
+                (" PrD ", "prd", "PRD", "bad code", "", "\t", "é", "bad-code"), 1
+            )
+        ])
+        directory = service.get_dimension_catalog()
+        expected = {"": 5, "prd": 3}
+        self.assertEqual(2, len(directory))
+        self.assertEqual(expected, {item["code"]: item["count"] for item in directory})
+        for key, count in expected.items():
+            filters = {"dimension": key} if key else {"dimension_unassigned": True}
+            page = service.get_indicator_page(page_size=2, **filters)
+            self.assertEqual(expected, page["facets"]["dimension"])
+            self.assertEqual(count, page["total"])
+            self.assertEqual(count, len(service.get_indicators(**filters)))
+        self.assertEqual(0, service.get_indicator_page(dimension="bad code")["total"])
+
     def test_dimension_aggregate_is_portable_across_supported_dialects(self):
         service = self.build_service(self.mixed_rows())
         service._fetch_rows = MagicMock(return_value=[])
@@ -328,8 +349,8 @@ class IndicatorDimensionCatalogSqliteTests(unittest.TestCase):
         for dialect in (sqlite.dialect(), postgresql.dialect(), mysql.dialect()):
             with self.subTest(dialect=dialect.name):
                 compiled = str(statement.compile(dialect=dialect))
-                self.assertIn("lower(", compiled)
-                self.assertIn("GROUP BY lower(", compiled)
+                self.assertIn("dap_indicator_dimension(" if dialect.name == "sqlite" else "lower(", compiled)
+                self.assertRegex(compiled, r"GROUP BY \w+\.dimension_code")
                 self.assertIn("count(*)", compiled)
                 self.assertIn("p_indicator_item.is_deleted = ", compiled)
 

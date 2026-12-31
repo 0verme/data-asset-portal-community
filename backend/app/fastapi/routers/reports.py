@@ -86,11 +86,12 @@ def _register_report_routes(app: FastAPI, service: Any) -> None:
             else:
                 payload = {"items": current_service.get_reports(
                     keyword=keyword, report_type=report_type, domain=domain, status=status, owner_dept=owner_dept,
-                    **readiness,
+                    profile=profile, **readiness,
                 )}
         except ReportDataSourceError as error:
             return error_response(error, 500)
-        payload = redact_public_report(payload, profile=profile)
+        # Facet keys are already projected values, not record field names.
+        payload["items"] = redact_public_report(payload["items"], profile=profile)
         return JSONResponse(content=validate_contract(payload, ReportListResponse))
 
     @router.get("/options", response_model=None)

@@ -23,6 +23,7 @@ from sqlalchemy import and_, case, func, insert, or_, select, update
 
 from ..application import AuditActorMixin, actor_aware
 from .catalog_keys import bigint_keys, rows_by_key
+from .catalog_page import catalog_page, visible_keyword, visible_value
 from .readiness import incomplete
 from .reference_options import report_values
 from .write_conflicts import key_write, resolve_write_conflicts
@@ -32,7 +33,7 @@ from .write_conflicts import key_write, resolve_write_conflicts
 from ..db.catalog_labels import ExactCatalogLabel, TrimCatalogLabel
 from ..db.service import CoreAccess
 from ..db.tables import asset_domain, asset_field, asset_table, indicator_item, indicator_source, report_asset
-from ..db.facade import database_transaction
+from ..db.facade import database_read_snapshot, database_transaction
 from ..security.public_field_policy import FIELD_CLASS_PERSON, is_visible_editor_option, public_field_class_visible
 from ..utils.like_utils import LIKE_ESCAPE_CHAR, escape_like_keyword
 from ..utils.catalog_id import stored_catalog_id, stored_source_ids
@@ -598,22 +599,19 @@ class ReportService(AuditActorMixin):
         return normalized_tables, normalized_indicators
 
     def _build_report_filters(self, keyword=None, report_type=None, domain=None, status=None, owner_dept=None,
-                              *, paged=False, profile=None, readiness=None):
+                              *, profile="internal", readiness=None):
         clauses = [report_asset.c.is_deleted == "N"]
         if readiness == "incomplete":
             clauses.append(incomplete("report"))
         if report_type:
-            clauses.append(report_asset.c.report_type == report_type)
+            clauses.append(visible_value(report_asset.c.report_type, report_type, profile))
         if domain:
-            clauses.append(report_asset.c.domain_name == domain)
+            clauses.append(visible_value(report_asset.c.domain_name, domain, profile))
         if status:
-            clauses.append(report_asset.c.status_code == status)
+            clauses.append(visible_value(report_asset.c.status_code, status, profile))
         if owner_dept:
-            clauses.append(report_asset.c.owner_dept_name == owner_dept)
+            clauses.append(visible_value(report_asset.c.owner_dept_name, owner_dept, profile))
         if keyword:
-            query = str(keyword).strip().lower()
-            escaped_query = escape_like_keyword(query)
-            pattern = f"%{escaped_query}%"
             searchable = [
                 report_asset.c.report_code,
                 report_asset.c.report_name,
@@ -622,14 +620,9 @@ class ReportService(AuditActorMixin):
                 report_asset.c.domain_name,
                 report_asset.c.purpose_desc,
             ]
-            if not paged or public_field_class_visible(FIELD_CLASS_PERSON, profile):
+            if public_field_class_visible(FIELD_CLASS_PERSON, profile):
                 searchable.append(report_asset.c.owner_name)
-            clauses.append(or_(*(
-                func.lower(func.coalesce(column, "")).like(
-                    pattern, escape=LIKE_ESCAPE_CHAR
-                )
-                for column in searchable
-            )))
+            clauses.append(visible_keyword(searchable, keyword, profile))
         return clauses
 
     def _count_report_rows(self, filters):
@@ -780,7 +773,19 @@ class ReportService(AuditActorMixin):
                     metrics.append({**snapshot, **current, "availability": "available"})
                     active_metrics += 1
                 else:
-                    metrics.append({**snapshot, "indicatorId": indicator_id, "availability": "unknown"})
+                    missing = {**snapshot, "indicatorId": indicator_id, "availability": "unknown"}
+                    # Preserve historical labels, but never advertise a live
+                    # route from a removed indicator's embedded source list.
+                    if isinstance(snapshot.get("sources"), list):
+                        sources = [
+                            {**source, "availability": "unknown"}
+                            for source in snapshot["sources"] if isinstance(source, dict)
+                        ]
+                        missing.update(
+                            sources=sources, sourceCount=0, sourceUnknownCount=len(sources),
+                            sourceRelationsStatus="unknown" if sources else "unconfigured",
+                        )
+                    metrics.append(missing)
                     unknown_metrics += 1
                 source_items = []
                 source_unknown = 0
@@ -796,7 +801,7 @@ class ReportService(AuditActorMixin):
                     field_available = field_id is None or (
                         field is not None
                         and str(field.get("is_deleted") or "N").upper() == "N"
-                        and field_matches_asset
+                        and field_matches_asset and bool(table)
                     )
                     available = bool(table) and field_available
                     if not available:
@@ -865,17 +870,18 @@ class ReportService(AuditActorMixin):
         )
         return select(*columns)
 
-    def _db_reports(self, keyword=None, report_type=None, domain=None, status=None, owner_dept=None, readiness=None):
+    def _db_reports(self, keyword=None, report_type=None, domain=None, status=None, owner_dept=None, readiness=None, *, profile="internal"):
         statement = self._report_statement().where(
-            *self._build_report_filters(keyword, report_type, domain, status, owner_dept, readiness=readiness)
+            *self._build_report_filters(keyword, report_type, domain, status, owner_dept, readiness=readiness, profile=profile)
         ).order_by(report_asset.c.report_code)
         return [self._row_to_item(row) for row in self._fetch_rows(statement)]
 
+    @database_read_snapshot()
     def get_report_page(self, keyword=None, report_type=None, domain=None, status=None, owner_dept=None,
                         page=None, page_size=None, sort_key=None, sort_direction=None, profile=None, readiness=None):
         page, page_size = resolve_paging(page, page_size)
         filters = self._build_report_filters(keyword, report_type, domain, status, owner_dept,
-                                             paged=True, profile=profile, readiness=readiness)
+                                             profile=profile, readiness=readiness)
         columns = {
             "code": report_asset.c.report_code, "name": report_asset.c.report_name,
             "type": report_asset.c.report_type, "status": report_asset.c.status_code,
@@ -883,38 +889,24 @@ class ReportService(AuditActorMixin):
         }
         column = columns.get(sort_key, report_asset.c.report_code)
         order = column.desc() if str(sort_direction).lower() == "desc" else column.asc()
-        with database_transaction():
-            filtered_total = self._count_report_rows(filters)
-            rows = self._fetch_rows(self._report_statement().where(*filters)
-                                    .order_by(order, report_asset.c.report_code.asc())
-                                    .limit(page_size).offset((page - 1) * page_size))
-            buckets = self._fetch_rows(select(
-                report_asset.c.report_type, report_asset.c.status_code, report_asset.c.owner_dept_name,
-                func.count().label("total")
-            ).where(report_asset.c.is_deleted == "N").group_by(
-                report_asset.c.report_type, report_asset.c.status_code, report_asset.c.owner_dept_name))
-            facets = {"type": {}, "status": {}, "ownerDept": {}}
-            all_report_count = 0
-            for row in buckets:
-                size = int(row["total"])
-                all_report_count += size
-                for key, column_name in (("type", "report_type"), ("status", "status_code"),
-                                         ("ownerDept", "owner_dept_name")):
-                    value = row[column_name]
-                    if value:
-                        facets[key][value] = facets[key].get(value, 0) + size
-            # Only selected reports are decoded; their full reference arrays/counts
-            # remain compatible with details, editors and legacy export consumers.
-            items = self._resolve_item_relations([self._row_to_item(row) for row in rows])
-            return {"items": items, "total": filtered_total,
-                    "page": page, "pageSize": page_size, "facets": facets,
-                    "stats": {"reportCount": all_report_count}}
-
-    def get_reports(self, keyword=None, report_type=None, domain=None, status=None, owner_dept=None, readiness=None):
-        return self._resolve_item_relations(
-            self._db_reports(keyword=keyword, report_type=report_type, domain=domain, status=status, owner_dept=owner_dept, readiness=readiness)
+        r = report_asset.c
+        rows, matched, total, facets = catalog_page(
+            self._fetch_rows, self._report_statement(), r.report_pk,
+            {"type": r.report_type, "status": r.status_code, "ownerDept": r.owner_dept_name},
+            filters, [order, r.report_code.asc()], page, page_size, keyword=keyword, profile=profile,
         )
+        items = self._resolve_item_relations([self._row_to_item(row) for row in rows])
+        return {"items": items, "total": matched, "page": page, "pageSize": page_size,
+                "facets": facets, "stats": {"reportCount": total}}
 
+    @database_read_snapshot()
+    def get_reports(self, keyword=None, report_type=None, domain=None, status=None, owner_dept=None,
+                    readiness=None, *, profile="internal"):
+        return self._resolve_item_relations(self._db_reports(
+            keyword, report_type, domain, status, owner_dept, readiness, profile=profile,
+        ))
+
+    @database_read_snapshot()
     def get_report_detail(self, report_code):
         normalized_code = str(report_code or "").strip().upper()
         rows = self._fetch_rows(self._report_statement().where(

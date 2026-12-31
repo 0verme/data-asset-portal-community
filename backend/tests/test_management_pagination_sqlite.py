@@ -9,6 +9,7 @@ from sqlalchemy import create_engine, insert
 
 from backend.app.db.manual_governance import registration
 from backend.app.db.metadata import LOGICAL_SCHEMA
+from backend.app.db.sqlite_adapter import register_catalog_functions
 from backend.app.db.tables import (
     api_asset,
     api_param,
@@ -39,6 +40,7 @@ class ManagementPaginationSqliteTests(unittest.TestCase):
         self.connection = self.engine.connect().execution_options(
             schema_translate_map={LOGICAL_SCHEMA: None}
         )
+        register_catalog_functions(self.connection.connection)
         for table in (
             api_asset,
             api_param,
@@ -147,6 +149,52 @@ class ManagementPaginationSqliteTests(unittest.TestCase):
         self.assertEqual("PAID", self.manual.get_code_value("1", "1")["code"])
         with self.assertRaises(ManualCodeValueNotFoundError):
             self.manual.get_code_value("2", "1")
+
+    def test_manual_keyword_counts_read_only_enum_pairs_and_the_selected_page(self):
+        reads = []
+        query = self.core.fetch_rows
+
+        def record(statement):
+            rows = query(statement)
+            reads.append(len(rows))
+            return rows
+
+        self.core.fetch_rows = record
+        for growth in (0, 100):
+            if growth:
+                self.connection.execute(insert(manual_code_table), [
+                    dict(table_id=i, table_code=f"TABLE_{i}", table_name=f"表 {i}", table_style="enum",
+                         status_code="enabled", created_by="test", updated_by="test")
+                    for i in range(10, 10 + growth)
+                ])
+            reads.clear()
+            result = self.manual.get_tables_page(keyword="表", page_size=2, status="enabled")
+            self.assertEqual(2 + growth, result["total"])
+            self.assertEqual(3 + growth, result["facets"]["statusTotal"])
+            self.assertEqual(2 + growth, result["facets"]["styleTotal"])
+            self.assertEqual([3 if growth else 2, 2], reads)
+            reads.clear()
+            result = self.manual.get_tables_page(keyword="no match", page=10**30)
+            self.assertEqual((0, 1, []), (result["total"], result["page"], result["items"]))
+            self.assertEqual([3 if growth else 2], reads)
+
+    def test_manual_search_visibility_and_noncanonical_activation(self):
+        self.connection.execute(manual_code_table.update().where(manual_code_table.c.table_id == 1)
+                                .values(owner_name="HiddenPerson", remark="safe password=PrivateMarker"))
+        for keyword in ("HiddenPerson", "PrivateMarker"):
+            self.assertEqual([], self.manual.get_tables(keyword=keyword, profile="strict"))
+            self.assertEqual(0, self.manual.get_tables_page(keyword=keyword, profile="strict")["total"])
+        self.assertEqual(1, self.manual.get_tables_page(keyword="HiddenPerson", profile="internal")["total"])
+        self.connection.execute(code_item.update().where(code_item.c.item_id == 1).values(is_active="y"))
+        self.connection.execute(code_item.update().where(code_item.c.item_id == 2).values(is_active="x"))
+        with patch.object(self.core, "fetch_rows", wraps=self.core.fetch_rows) as reads:
+            for status, ids in (("enabled", ["1"]), ("disabled", ["2", "3"])):
+                reads.reset_mock()
+                result = self.manual.get_code_values_page("1", status=status, page=10**30)
+                self.assertEqual(ids, [item["id"] for item in result["items"]])
+                self.assertTrue(all(item["status"] == status for item in result["items"]))
+                self.assertEqual(3, result["stats"]["total"])
+                self.assertEqual(3, reads.call_count)
 
     def test_root_page_is_database_backed_and_keeps_full_category_and_candidate_sets(self):
         result = self.root.get_roots_page(cat="业务对象", page=2, page_size=1)
