@@ -16,8 +16,14 @@ function aggregationLabel(value: string | null, t: TFunction): string {
   return aggregation ? t(`indicatorAggregation.${aggregation}`) : "—";
 }
 
+function indicatorHref(citation: IndicatorRegistration["citation"]) {
+  return citation.indicatorReference
+    ? `/api/ai/indicator-evidence/development/${citation.indicatorReference}`
+    : catalogDetailPath("indicator", citation.assetId);
+}
+
 function AssetLink({ fact }: { fact: IndicatorRegistration }) {
-  return <a href={catalogDetailPath("indicator", fact.citation.assetId)} aria-describedby="sp-dev-leave-notice">
+  return <a href={indicatorHref(fact.citation)} aria-describedby="sp-dev-leave-notice">
     {fact.name} <code>{fact.citation.assetId}</code>
   </a>;
 }
@@ -159,7 +165,8 @@ export function IndicatorDevelopmentResult({ answer, events }: { answer: Develop
           <strong>{t("development.branch", { n: i + 1 })} · {t("development.zeroTitle")}</strong>
           <p>{policy}</p>
           {zero.userRequirement && <p>{t("development.requirement")} · {zero.userRequirement}</p>}
-          {zero.registeredEvidence && <p>{t("development.evidence")} · {zero.parent?.assetId} · {zero.registeredEvidence.quote}</p>}
+          {zero.registeredEvidence && zero.parent && <p>{t("development.evidence")} · <a
+            href={indicatorHref(zero.parent)} aria-describedby="sp-dev-leave-notice">{zero.parent.assetId}</a> · {zero.registeredEvidence.quote}</p>}
         </div>;
       })}
       {!result.pending.length && branches.every(b => b.zeroDenominator.status === "not_applicable")

@@ -106,6 +106,9 @@ class AiAskAvailability(_AiAskContract):
         "disabled", "denied", "pending", "unavailable", "ready",
     ] | None = Field(default=None, alias="indicatorDevelopmentState")
     indicator_development: Literal[True] | None = Field(default=None, alias="indicatorDevelopment")
+    indicator_ask_scope: str | None = Field(
+        default=None, alias="indicatorAskScope", pattern=r"^signed_in:[0-9a-f]{64}$",
+    )
     indicator_development_scope: str | None = Field(
         default=None, alias="indicatorDevelopmentScope",
         pattern=r"^(strict|internal|signed_in:[0-9a-f]{64})$",

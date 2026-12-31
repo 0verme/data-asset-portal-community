@@ -20,6 +20,7 @@ from ..settings import get_indicator_search_dir
 from .ai_credentials import matches_rag_token
 from .rag_search_http_client import RagHttpClientError, RagSearchHttpClient
 from .typed_indicator_search import TypedIndicatorSearch
+from . import indicator_admission as control
 
 Purpose = Literal["ask", "development"]
 _MESSAGES = {
@@ -211,6 +212,8 @@ class IndicatorChannel:
         private_dir(directory)
         if not os.access(directory, os.W_OK):
             raise IndicatorUnavailable("unavailable")
+        if control.managed(directory):
+            return _admitted(directory, identity, self.purpose)
         approval, fence = _ReceiptFence.read(directory)
         receipt = approval.publication
         binding = receipt.binding
@@ -267,3 +270,63 @@ def indicator_authority(factory, profile, subject):
     if result is None:
         raise IndicatorUnavailable("not_configured")
     return result
+
+
+def _admitted(directory, identity, purpose):
+    try:
+        part, revision, receipt = control.authorized(identity, purpose)
+    except control.Denied:
+        raise IndicatorUnavailable("unauthorized") from None
+    except control.Stale:
+        raise IndicatorUnavailable("stale") from None
+    token = _token(directory)
+    if not token:
+        raise IndicatorUnavailable("not_configured")
+
+    def config():
+        value = _config()
+        if not value.typed_external_enabled or value.service_url.rstrip("/") != part.url:
+            raise RagHttpClientError("stale")
+        return value
+
+    with closing(RagSearchHttpClient()) as client:
+        client.probe_indicators(config(), token=token, generation=receipt.indexGeneration)
+
+    class AdmittedHTTP:
+        @staticmethod
+        def search_indicators(*args, **kwargs):
+            def issue(body):
+                return control.ticket(identity, purpose, receipt.indexGeneration, body)
+            return _RequestHTTP.search_indicators(*args, admission=issue, **kwargs)
+
+    class AdmittedSearch(TypedIndicatorSearch):
+        def enrolled_for(self, caller):
+            return caller is not None and caller.user == identity.user and caller.role == identity.role
+
+        def check_enrollment(self, caller):
+            from .typed_indicator_search import IndicatorDiscovery
+            try:
+                self._observe(caller, receipt, None)
+            except Exception:
+                return IndicatorDiscovery("unavailable", "forbidden")
+            return None
+
+        def _observe(self, caller, publication, cancel_event):
+            self._check_fence(cancel_event)
+            self._checked_db_profile()
+            if not self.enrolled_for(caller) or publication != receipt:
+                raise RagHttpClientError("forbidden")
+            live, current_revision, current_receipt = control.authorized(caller, purpose)
+            if current_revision != revision or current_receipt != receipt:
+                raise RagHttpClientError("stale")
+            self._check_fence(cancel_event)
+            return live.observations
+
+    authority = AdmittedSearch(
+        profile=part.review["profile"], catalog_id=part.policy.catalogId, workload_id=part.policy.workloadId,
+        policy_file=directory / "projection.json", publication=receipt.wire(), config_getter=config,
+        token_getter=lambda: _token(directory), http_client=AdmittedHTTP(),
+    )
+    if authority.check_enrollment(identity):
+        raise IndicatorUnavailable("unavailable")
+    return authority

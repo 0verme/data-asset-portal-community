@@ -28,7 +28,7 @@ export function useAiAvailability(owner: string | null, revalidate: UseAuthSessi
       // AppSession will request its own status after the identity change.
       request.abort();
       window.dispatchEvent(new Event(AI_ACCESS_LOST));
-    }, status.indicatorDevelopmentScope?.startsWith("signed_in:")));
+    }, !!status.indicatorAskScope || status.indicatorDevelopmentScope?.startsWith("signed_in:")));
 
   useEffect(() => {
     setSnapshot(undefined);
@@ -71,7 +71,7 @@ export function useAiAvailability(owner: string | null, revalidate: UseAuthSessi
       stop();
       // A page restored from the back-forward cache needs fresh entry and
       // execution permissions. Keep the ordinary Ask history flow intact.
-      setSnapshot(current => current?.status?.indicatorDevelopmentVisible
+      setSnapshot(current => current?.status?.indicatorDevelopmentVisible || current?.status?.indicatorAskScope
         ? { ...current, status: { enabled: current.status.enabled } } : current);
     }
     function onPageHide() {

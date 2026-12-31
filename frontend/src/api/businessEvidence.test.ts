@@ -85,3 +85,31 @@ test("registration choices are transient and limited to one verified business pa
     [option, { ...option, kind: "api", locator: id.slice(0, -1) + "b" }],
   ]) assert.throws(() => parse(invalid));
 });
+
+test("a reviewed metric reference cannot be redirected or saved as replayable Ask history", () => {
+  const citation = { assetType: "indicator", assetId: "SYN_ONE", source: "dap_catalog" };
+  const candidate = {
+    ...citation, retrievalSource: "external", name: "SYN_ONE", displayName: "Sample",
+    matchReason: "Source", description: "", relevance: "direct", domain: "", layer: "",
+    indicatorReference: "b".repeat(64),
+  };
+  const response = {
+    status: "answered", answer: "Sample", candidates: [candidate], citations: [citation],
+    retrievalStatus: "available", generationStatus: "completed", resultsTruncated: false,
+    elapsedMs: 10, reasonCode: null,
+  };
+  const parsed = parseAiAskResponse(response);
+  assert.equal(parsed.candidates[0]?.indicatorReference, candidate.indicatorReference);
+  assert.throws(() => parseAiAskResponse({ ...response, candidates: [{ ...candidate, indicatorReference: "../" }] }));
+  const bound = { ...citation, indicatorReference: candidate.indicatorReference };
+  assert.equal(parseAiAskResponse({ ...response, citations: [bound] }).citations[0]?.indicatorReference, candidate.indicatorReference);
+  assert.equal(parseAiAskResponse({ ...response, citations: [bound],
+    candidates: [{ ...candidate, indicatorReference: undefined }] }).candidates[0]?.indicatorReference, candidate.indicatorReference);
+  for (const indicatorReference of ["../", "c".repeat(64)]) {
+    assert.throws(() => parseAiAskResponse({ ...response, citations: [{ ...citation, indicatorReference }] }));
+  }
+  assert.ok(hasBusinessAnswer([{
+    event: "answer", data: { response: parsed }, stepId: "answer", requestId: "turn",
+    timestamp: "2020-01-01T00:00:00.000Z", message: "Sample",
+  }]));
+});

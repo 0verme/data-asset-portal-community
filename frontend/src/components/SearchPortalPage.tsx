@@ -54,7 +54,7 @@ import { PortalResultGroups, ResultSymbol } from "./portal/PortalResultGroups.ts
 import "./portal/portal.css";
 import { DataOrb } from "./portal/orb/DataOrb.tsx";
 import { resolveDataOrbStatus } from "./portal/resolveDataOrbStatus.ts";
-import { clearCompletedAsk, hasBusinessAnswer, hasCompletedAskFor, readCompletedAsk, saveCompletedAsk } from "./portal/aiAskHistory.ts";
+import { clearCompletedAsk, hasBusinessAnswer, hasCompletedAskFor, isIndicatorAnswer, readCompletedAsk, saveCompletedAsk } from "./portal/aiAskHistory.ts";
 import { selectVerifiedCitedCandidates } from "./aiAskSources.ts";
 import { portalRecommendationLabel, portalStatLabel } from "./portal/portalCopy.ts";
 import { askErrorText, askUnavailableText, countFailureCopy, describeAskError, type AskDisplayError } from "./portal/aiAskCopy.ts";
@@ -522,7 +522,10 @@ export function SearchPortalPage({
   // failure as disabled would submit a saved question as a keyword search.
   const aiAvailable = status?.enabled ?? null;
   const developmentScope = status?.indicatorDevelopmentScope;
-  const previousScope = useRef(developmentScope);
+  const previousDevelopmentScope = useRef(developmentScope);
+  const askScope = status?.indicatorAskScope;
+  const previousAskScope = useRef(askScope);
+  const askScopeRevision = useRef(0);
   const [developmentMode, setDevelopmentMode] = useState(false);
   const [studioLink, setStudioLink] = useState(isStudioLocation);
   const [groupsReady, setGroupsReady] = useState(false);
@@ -930,10 +933,20 @@ export function SearchPortalPage({
     else syncSearchUrl(question, scope);
 
     const events: AiAskExecutionEvent[] = [];
+    const submittedRevision = askScopeRevision.current;
     askAiWithExecution(
       question,
       (event) => {
         if (seq !== aiRequestSeq.current) return;
+        // An in-flight turn may still produce a protected indicator answer.
+        // Keep ordinary field and table streams running across grant changes.
+        if (!asDevelopment && isIndicatorAnswer(event) && (!askScope || submittedRevision !== askScopeRevision.current)) {
+          // A grant can appear and disappear between two polls. A protected
+          // answer requires a known scope at submission as well as delivery.
+          resetSearchState();
+          refreshAiAvailability();
+          return;
+        }
         events.push(event);
         setAiExecutionEvents([...events]);
       },
@@ -995,9 +1008,14 @@ export function SearchPortalPage({
     }
   };
   const applyCapability = useEffectEvent(() => {
-    const changedScope = previousScope.current !== developmentScope;
-    previousScope.current = developmentScope;
-    if (!canDevelop || changedScope) {
+    const changedDevelopmentScope = previousDevelopmentScope.current !== developmentScope;
+    previousDevelopmentScope.current = developmentScope;
+    if (previousAskScope.current !== askScope) {
+      previousAskScope.current = askScope;
+      askScopeRevision.current += 1;
+      if (!developmentRun.current && aiExecutionEvents.some(isIndicatorAnswer)) resetSearchState();
+    }
+    if (!canDevelop || changedDevelopmentScope) {
       // Lose stale drafts and evidence immediately. A temporary outage keeps
       // the workspace open for a recheck without resending the question.
       discardDevelopment(status?.indicatorDevelopmentVisible === true && !canDevelop);
@@ -1017,7 +1035,7 @@ export function SearchPortalPage({
   });
   useLayoutEffect(() => {
     applyCapability();
-  }, [aiEnabled, canDevelop, developmentScope, status?.indicatorDevelopmentVisible]);
+  }, [aiEnabled, askScope, canDevelop, developmentScope, status?.indicatorDevelopmentVisible]);
   useLayoutEffect(() => {
     // Do not display the previous scope's examples while the new request is pending.
     hotKeywordsRequest.current += 1;

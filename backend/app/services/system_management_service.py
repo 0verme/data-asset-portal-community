@@ -84,6 +84,12 @@ MENU_CODE_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{1,31}$")
 ROLE_CODE_RE = re.compile(r"^[a-z][a-z0-9_-]{0,63}$")
 
 
+def _reviewed_indicator_installation():
+    from .indicator_admission import directory, managed
+    from ..settings import get_indicator_search_dir
+    return bool(get_indicator_search_dir()) and managed(directory())
+
+
 def _rotate_session_version():
     # Rotate without fetching any credential state in the directory queries.
     candidate = new_session_version()
@@ -535,6 +541,15 @@ class SystemManagementService(AuditActorMixin):
             insert(rbac_role_permission).values(role_code=role["roleCode"], permission_code=permission)
             for permission in role["permissionCodes"]
         )
+        # In an enrolled partition a disable/enable cycle between two reads
+        # must invalidate the previous authorization fingerprint atomically.
+        if _reviewed_indicator_installation() and (
+            before["enabled"] != role["enabled"]
+            or set(before["permissionCodes"]) != set(role["permissionCodes"])
+        ):
+            statements.append(update(admin_user).where(admin_user.c.role == role_code).values(
+                session_version=_rotate_session_version(),
+            ))
         self._core_execute(statements)
         return before, self._role_payload(self._get_role_row(role["roleCode"]))
 
@@ -603,7 +618,9 @@ class SystemManagementService(AuditActorMixin):
             update(admin_user)
             # pi-lens-ignore: unchecked-throwing-call-python
             .where(admin_user.c.id == int(row["id"]), admin_user.c.username == username)
-            .values(role=role, updated_at=func.current_timestamp())
+            .values(role=role, updated_at=func.current_timestamp(),
+                    session_version=(_rotate_session_version() if _reviewed_indicator_installation()
+                                     and before["role"] != role else admin_user.c.session_version))
         ])
         after = self._user_payload(self._user_row(username, expected_id=row["id"]))
         return before, after
@@ -902,8 +919,11 @@ class SystemManagementService(AuditActorMixin):
             .where(admin_user.c.id == int(row["id"]), admin_user.c.username == username)
             .values(
                 username=user["username"],
-                session_version=(_rotate_session_version() if user["username"] != username
-                                 else admin_user.c.session_version),
+                session_version=(_rotate_session_version() if user["username"] != username or (
+                    _reviewed_indicator_installation() and (
+                        user["role"] != before["role"] or user["status"] != before["status"]
+                    )
+                ) else admin_user.c.session_version),
                 display_name=user["displayName"],
                 status=self._user_status_to_db_status(user["status"]),
                 role=user["role"],
@@ -940,7 +960,12 @@ class SystemManagementService(AuditActorMixin):
         self._core_execute([
             update(admin_user)
             .where(admin_user.c.id == row["id"], admin_user.c.username == username)
-            .values(status=normalized, updated_at=func.current_timestamp())
+            .values(
+                status=normalized, updated_at=func.current_timestamp(),
+                session_version=(_rotate_session_version() if _reviewed_indicator_installation()
+                                 and normalized != self._user_status_to_db_status(before["status"])
+                                 else admin_user.c.session_version),
+            )
         ])
         return before, self._user_payload(self._user_row(username, expected_id=row["id"]))
 

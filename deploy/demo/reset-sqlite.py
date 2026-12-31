@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import fcntl
+import hashlib
 import json
 import os
 import signal
@@ -17,8 +18,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+from registered_sqlite import RegisteredDemo, reset_mutable
 from sqlite_maintenance import (
-    IDENTITY_ERROR, Refused, canonical, check_replaceable, database_identity, file_identity, fsync_directory,
+    Refused, canonical, check_replaceable, database_identity, file_identity, fsync_directory,
     preserve_metadata, reject_metric_identity, restore_sqlite, sidecars, sqlite_backup, temporary_file,
 )
 
@@ -33,8 +35,8 @@ def log(message):
     print(f"[{datetime.now().astimezone().isoformat(timespec='seconds')}] {message}", flush=True)
 
 
-def effective_target():
-    """Use the application's runtime environment and DB resolver, without connecting."""
+def effective_target(authorized):
+    """Resolve the active target, including any reviewed catalog registration."""
     from backend.app.settings import load_runtime_env
 
     inherited = dict(os.environ)
@@ -54,10 +56,10 @@ def effective_target():
         config = get_db_profile(PROFILE)
         if config["type"] != "sqlite":
             raise Refused("effective database provider is not SQLite")
-        if config.get("metric_identity_dir"):
-            raise Refused(IDENTITY_ERROR)
+        if Path(config["database"]) != authorized:
+            raise Refused("effective SQLite file differs from the authorized target")
         config_path = Path(os.environ.get("ASSET_DB_CONFIG_PATH") or DEFAULT_CONFIG_PATH)
-        return config_path.resolve(strict=True), Path(config["database"])
+        return config_path.resolve(strict=True), RegisteredDemo.from_config(config)
     finally:
         os.environ.clear()
         os.environ.update(inherited)
@@ -97,6 +99,8 @@ class Reset:
         self.stop_attempted = False
         self.replace_attempted = False
         self.backup = None
+        self.registered = None
+        self.reset_state = None
 
     def check_identity(self, identity):
         canonical(self.database)
@@ -105,7 +109,7 @@ class Reset:
 
     def check_target(self, identity):
         self.check_identity(identity)
-        if effective_target() != (self.config, self.database):
+        if effective_target(self.database) != (self.config, self.registered):
             raise Refused("effective SQLite target changed")
         self.check_identity(identity)
         return sidecars(self.database)
@@ -113,7 +117,12 @@ class Reset:
     def save_database(self, stack):
         self.check_target(self.original)
         temporary, fd = temporary_file(stack, self.backups, ".reset-backup-")
-        sqlite_backup(self.database, temporary)
+        if self.registered:
+            sqlite_backup(self.database, temporary, registered=self.registered)
+            with temporary.open("rb") as source:
+                self.backup_digest = hashlib.file_digest(source, "sha256").digest()
+        else:
+            sqlite_backup(self.database, temporary)
         self.check_target(self.original)
         os.fsync(fd)
         name = f"{self.database.name}.{datetime.now():%Y%m%dT%H%M%S.%f}"
@@ -256,13 +265,48 @@ class Reset:
         if row and check_password_hash(row[0], ADMIN_USER["password"]):
             raise Refused("the public Demo cannot start with the default Community admin credential")
 
+    def reset_registered(self):
+        # This path retains security and authorization rows. Do not re-seed
+        # accounts, replay stale settings, or run replacement provisioning.
+        self.stage = "verify-operational-baseline"
+        run_command([
+            sys.executable, str(REPO / "deploy/demo/restore-personal-overrides.py"),
+            "--overrides", str(self.args.overrides), "--authorized-database", str(self.database), "--check",
+        ], env={**os.environ, "ASSET_DB_PROFILE": PROFILE, "ASSET_DB_CONFIG_PATH": str(self.config)})
+        self.stage = "in-place-reset"
+        self.check_target(self.original)
+        with self.registered.writer() as db:
+            state = reset_mutable(db)
+            self.check_target(self.original)
+        self.reset_state = state
+        self.check_target(self.original)
+        log("IN_PLACE: reviewed catalog retained, unbound Demo data reset")
+
+    def undo_registered(self):
+        change_service("stop", "inactive")
+        self.check_target(self.original)
+        if database_identity(canonical(self.backup)) != self.backup_identity or sidecars(self.backup):
+            raise Refused("registered reset backup was replaced")
+        with self.backup.open("rb") as source:
+            if hashlib.file_digest(source, "sha256").digest() != self.backup_digest:
+                raise Refused("registered reset backup was altered")
+        with self.registered.writer() as db:
+            with closing(sqlite3.connect(self.backup.as_uri() + "?mode=ro", uri=True)) as old:
+                old.execute("BEGIN")
+                self.registered.verify(old)
+                reset_mutable(db, previous=old, expected=self.reset_state)
+            self.check_target(self.original)
+        log("ROLLBACK: unbound Demo data restored in place")
+
     def recover(self, stack):
         if not self.stop_attempted:
             log("ROLLBACK: not needed")
             return
         try:
             identity = self.original
-            if self.replace_attempted and database_identity(self.database) == self.replacement_identity:
+            if self.reset_state is not None:
+                self.undo_registered()
+            elif self.replace_attempted and database_identity(self.database) == self.replacement_identity:
                 change_service("stop", "inactive")
                 identity = self.restore_database(stack)
                 log("ROLLBACK: database restored")
@@ -309,15 +353,14 @@ class Reset:
                 self.backups = canonical(self.args.backup_dir)
                 if not self.backups.is_dir() or not self.args.overrides.is_file():
                     raise Refused("backup directory or operational baseline is missing")
-                self.config, configured_target = effective_target()
-                if configured_target != self.database:
-                    raise Refused("effective SQLite file differs from the authorized target")
+                self.config, self.registered = effective_target(self.database)
                 fd = os.open(self.database, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
                 stack.callback(os.close, fd)
                 self.original_info = os.fstat(fd)
                 self.original = file_identity(self.original_info)
                 self.check_target(self.original)
-                check_replaceable(self.database)
+                if not self.registered:
+                    check_replaceable(self.database)
                 version = json.loads((REPO / "demo/manifest.json").read_text())["version"]
                 if type(version) is not int:
                     raise Refused("invalid seed version")
@@ -327,17 +370,22 @@ class Reset:
                 change_service("stop", "inactive")
                 self.stage = "backup"
                 self.save_database(stack)
-                self.stage = "replace-database"
-                self.prepare_replacement(stack)
-                self.rebuild()
-                self.stage = "prepare-security"
-                self.prepare_security()
+                if self.registered:
+                    self.reset_registered()
+                else:
+                    self.stage = "replace-database"
+                    self.prepare_replacement(stack)
+                    self.rebuild()
+                    self.stage = "prepare-security"
+                    self.prepare_security()
                 self.stage = "start-service"
                 change_service("start", "active")
                 self.stage = "smoke"
                 run_command(self.args.smoke)
                 if service_state() != "active":
                     raise Refused("service is not active after smoke checks")
+                if self.registered:
+                    self.check_target(self.original)
             except Exception as exc:
                 log(f"FAILURE: stage={self.stage} ({reason(exc)})")
                 self.recover(stack)
