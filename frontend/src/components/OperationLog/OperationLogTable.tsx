@@ -17,7 +17,7 @@ import { useTranslation } from "react-i18next";
 import type { CSSProperties } from "react";
 
 import { operationLogStatusLabel } from "./operationLogUiLabels.ts";
-import type { OperationLogItem } from "../../data/operationLogs.ts";
+import type { OperationLogSummary } from "../../data/operationLogs.ts";
 import { formatDateTime } from "../../utils/date.ts";
 import { RowActions, StatusBadge, WideTableScroll } from "../common/index.ts";
 import { Highlight } from "../ui.tsx";
@@ -30,9 +30,9 @@ export function formatCost(ms: unknown): string {
 }
 
 export interface OperationLogTableProps {
-  logs: readonly OperationLogItem[];
+  logs: readonly OperationLogSummary[];
   query: string;
-  onView: (log: OperationLogItem) => void;
+  onView: (id: OperationLogSummary["id"]) => void;
 }
 
 export function OperationLogTable({
@@ -109,7 +109,7 @@ export function OperationLogTable({
                       key: "view",
                       label: t("operationLogUi.detail"),
                       icon: "eye",
-                      onClick: () => onView(log),
+                      onClick: () => onView(log.id),
                     },
                   ]}
                 />

@@ -119,6 +119,7 @@ def get_operation_logs(
     end_time: str | None = Query(default=None, alias="endTime"),
     page: str | None = Query(default=None),
     page_size: str | None = Query(default=None, alias="pageSize"),
+    summary: bool = Query(default=False),
     access: OperationLogAccess = Depends(require_operation_log_access),
     current_service: Any = Depends(get_operation_logs_service),
 ):
@@ -131,6 +132,7 @@ def get_operation_logs(
         "endTime": end_time,
         "page": page,
         "pageSize": page_size,
+        "summary": summary,
     }
     try:
         payload = current_service.get_logs(

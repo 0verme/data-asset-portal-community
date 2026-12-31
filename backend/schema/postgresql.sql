@@ -248,6 +248,14 @@ CREATE TABLE IF NOT EXISTS dap.p_operation_log (
   ip_address VARCHAR(64), user_agent VARCHAR(512), cost_time_ms INTEGER NOT NULL DEFAULT 0,
   remark VARCHAR(512), created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+CREATE INDEX IF NOT EXISTS idx_p_operation_log_time
+  ON dap.p_operation_log (created_at, id);
+CREATE INDEX IF NOT EXISTS idx_p_operation_log_user_time
+  ON dap.p_operation_log (user_id, created_at, id);
+CREATE INDEX IF NOT EXISTS idx_p_operation_log_object
+  ON dap.p_operation_log (operation_object);
+CREATE INDEX IF NOT EXISTS idx_p_operation_log_remark
+  ON dap.p_operation_log (remark);
 
 CREATE SCHEMA IF NOT EXISTS dap;
 CREATE TABLE IF NOT EXISTS dap.p_menu (

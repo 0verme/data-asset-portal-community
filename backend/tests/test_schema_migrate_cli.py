@@ -309,7 +309,7 @@ class SchemaMigrateCliContractTests(unittest.TestCase):
                 result = _run_cli([command, *options])
                 self.assertEqual(0, result.returncode, result.stderr)
             with closing(sqlite3.connect(database)) as db:
-                self.assertEqual(("0034_upstream_interval",), db.execute(
+                self.assertEqual(("0035_log_filters",), db.execute(
                     "SELECT version_num FROM alembic_version"
                 ).fetchone())
                 self.assertEqual([(3,), (0,)], db.execute(

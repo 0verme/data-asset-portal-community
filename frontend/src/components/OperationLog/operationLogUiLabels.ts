@@ -21,6 +21,6 @@ export const operationLogOptionKeys = {
 
 export function operationLogStatusLabel(t: TFunction<"common">, status: string, fallback = status): string {
   if (status === "success") return t("operationLogUi.success");
-  if (status === "failed") return t("operationLogUi.failed");
+  if (status === "failure" || status === "failed" || status === "fail") return t("operationLogUi.failed");
   return fallback || "-";
 }

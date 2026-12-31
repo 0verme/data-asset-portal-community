@@ -261,6 +261,14 @@ CREATE TABLE IF NOT EXISTS dwp.p_operation_log (
   cost_time_ms INTEGER NOT NULL DEFAULT 0, remark TEXT,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+CREATE INDEX IF NOT EXISTS dwp.idx_p_operation_log_time
+  ON p_operation_log (created_at, id);
+CREATE INDEX IF NOT EXISTS dwp.idx_p_operation_log_user_time
+  ON p_operation_log (user_id, created_at, id);
+CREATE INDEX IF NOT EXISTS dwp.idx_p_operation_log_object
+  ON p_operation_log (operation_object);
+CREATE INDEX IF NOT EXISTS dwp.idx_p_operation_log_remark
+  ON p_operation_log (remark);
 
 CREATE TABLE IF NOT EXISTS dwp.p_menu (
   menu_id INTEGER PRIMARY KEY, menu_code TEXT NOT NULL UNIQUE, menu_name TEXT NOT NULL,

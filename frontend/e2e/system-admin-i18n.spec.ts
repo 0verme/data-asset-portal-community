@@ -76,6 +76,18 @@ async function installRemote(page: Page, permissions: string[]) {
 
 test.describe("Mock system directory", () => {
   test.skip(remote, "Uses the seeded Mock directory");
+  test("personal audit scope includes only the owner's seeded records", async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("dap_auth", JSON.stringify({ role: "maintainer", user: "USR001" })));
+    await page.goto("/system-management/operation-logs");
+    await expect(page.locator(".page-sub")).toContainText("仅展示本人操作记录");
+    const rows = page.locator("table.dt tbody tr");
+    await expect(rows).toHaveCount(3);
+    await rows.first().getByRole("button", { name: "详情" }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toContainText("#2016");
+    await expect(dialog).toContainText("USR001");
+  });
+
   for (const editor of [
     { page: "users", button: "新增用户", field: "用户名", english: /user\s*name/i, draft: "fixture_873" },
     { page: "menus", button: "新增菜单", field: "菜单名称", english: /menu name/i, draft: "目录草稿 873" },
@@ -159,6 +171,84 @@ test.describe("Remote system administration", () => {
     }, { modalOpen: true });
     await dialog.getByRole("button", { name: "取消", exact: true }).click();
     await expect(dialog).toHaveCount(0);
+    expect(api.writes).toEqual([]);
+  });
+
+  test("instant audit responses dispatch once across mount replay", async ({ page }) => {
+    const api = await installRemote(page, ["operation_log:all:read"]);
+    // Finish before the browser yields back to React. An ordinary route can
+    // hide a second dispatch because the first GET is still in flight.
+    await page.addInitScript(entry => {
+      const fetch = window.fetch.bind(window);
+      window.fetch = async (input, init) => {
+        const url = new URL(input instanceof Request ? input.url : String(input), location.href);
+        if (url.pathname !== "/api/operation-logs" || (init?.method ?? "GET") !== "GET") {
+          return fetch(input, init);
+        }
+        const key = "audit-reads";
+        sessionStorage.setItem(key, String(Number(sessionStorage.getItem(key)) + 1));
+        return Response.json({ items: [entry], total: 1 });
+      };
+    }, audit);
+    await page.goto("/system-management/operation-logs");
+    const row = page.getByRole("row").filter({ hasText: audit.operationObject });
+    await expect(row).toBeVisible();
+    await row.getByRole("button").click();
+    await expect(page.getByRole("dialog")).toContainText(audit.remark);
+    expect(await page.evaluate(() => sessionStorage.getItem("audit-reads"))).toBe("1");
+    expect(api.writes).toEqual([]);
+  });
+
+  test("audit summaries respect the server cap and a pending change of page size", async ({ page }) => {
+    const api = await installRemote(page, ["operation_log:all:read"]);
+    const queries: string[][] = [];
+    let resume!: () => void;
+    const pause = new Promise<void>(resolve => { resume = resolve; });
+    await page.route(url => url.pathname.startsWith("/api/operation-logs"), async route => {
+      const url = new URL(route.request().url());
+      const q = url.searchParams;
+      queries.push([url.pathname, q.get("summary") ?? "", q.get("page") ?? "", q.get("pageSize") ?? "", q.get("result") ?? ""]);
+      const size = Math.min(2, Number(q.get("pageSize")));
+      const first = (Number(q.get("page")) - 1) * size;
+      if (q.get("pageSize") === "10") await pause;
+      const items = Array.from({ length: size }, (_, i) => ({
+        id: first + i, userName: audit.userName, deptName: audit.deptName, moduleName: audit.moduleName,
+        operationType: audit.operationType, operationObject: "PAGE_ITEM_" + (first + i), operationDesc: audit.operationDesc,
+        resultStatus: "failure", ipAddress: audit.ipAddress, costTimeMs: 2, createdAt: audit.createdAt,
+      }));
+      await route.fulfill({ json: { items, total: 6 } });
+    });
+
+    await page.goto("/system-management/operation-logs");
+    const pager = page.locator(".dap-table-pagination");
+    const next = pager.getByRole("button", { name: "下一页" });
+    const row = (id: number) => page.getByRole("row").filter({ hasText: "PAGE_ITEM_" + id });
+    await expect(row(0)).toContainText("失败");
+    await expect(pager).toContainText("1 / 3");
+    await next.click();
+    await expect(row(2)).toBeVisible();
+    await expect(row(0)).toHaveCount(0);
+    await pager.getByRole("combobox").click();
+    await page.getByRole("option", { name: "10", exact: true }).click();
+    try {
+      await expect.poll(() => queries.at(-1)?.[3]).toBe("10");
+      await expect(next).toBeDisabled();
+    } finally {
+      resume();
+    }
+    await expect(row(0)).toBeVisible();
+    await next.click();
+    await expect(row(2)).toBeVisible();
+    await page.getByRole("combobox", { name: "操作结果" }).click();
+    await page.getByRole("option", { name: "失败", exact: true }).click();
+    await expect(row(0)).toBeVisible();
+    expect(queries).toEqual([
+      ["/api/operation-logs", "true", "1", "20", ""],
+      ["/api/operation-logs", "true", "2", "2", ""],
+      ["/api/operation-logs", "true", "1", "10", ""],
+      ["/api/operation-logs", "true", "2", "2", ""],
+      ["/api/operation-logs", "true", "1", "2", "failure"],
+    ]);
     expect(api.writes).toEqual([]);
   });
 
@@ -248,10 +338,24 @@ test.describe("Remote system administration", () => {
     await end.fill("2026-01-01T10:11");
     await expect(log).toBeVisible();
     expect(reads()).toHaveLength(count + 1);
-    expect(reads().at(-1)?.searchParams.get("endTime")).toBe("2026-01-01 10:11:59");
-    await page.route("**/api/operation-logs/873", route => route.fulfill({ status: 503, json: {} }), { times: 1 });
+    expect(reads().at(-1)?.searchParams.get("endTime")).toBe("2026-01-01 10:11:59.999999");
+    expect(reads().every(url => url.searchParams.get("summary") === "true")).toBe(true);
+    let resume!: () => void;
+    const pause = new Promise<void>(resolve => { resume = resolve; });
+    await page.route("**/api/operation-logs/873", async route => {
+      await pause;
+      await route.fulfill({ status: 503, json: {} });
+    }, { times: 1 });
     await log.getByRole("button", { name: "详情" }).click();
     const details = page.getByRole("dialog");
+    try {
+      await expect(details).toContainText("加载日志详情");
+      await expect(details).toContainText("#873");
+    } finally {
+      resume();
+    }
+    await expect(details.getByRole("button", { name: "重新加载" })).toBeVisible();
+    await expect(details).toContainText("#873");
     await details.getByRole("button", { name: "重新加载" }).click();
     await expect(details).toContainText(audit.operationDesc);
     await page.keyboard.press("Escape");

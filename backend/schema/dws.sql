@@ -238,6 +238,14 @@ CREATE TABLE IF NOT EXISTS dap.p_operation_log (
   ip_address VARCHAR(64), user_agent VARCHAR(512), cost_time_ms INTEGER NOT NULL DEFAULT 0,
   remark VARCHAR(512), created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) DISTRIBUTE BY HASH (id);
+CREATE INDEX idx_p_operation_log_time
+  ON dap.p_operation_log (created_at, id);
+CREATE INDEX idx_p_operation_log_user_time
+  ON dap.p_operation_log (user_id, created_at, id);
+CREATE INDEX idx_p_operation_log_object
+  ON dap.p_operation_log (operation_object);
+CREATE INDEX idx_p_operation_log_remark
+  ON dap.p_operation_log (remark);
 
 CREATE TABLE IF NOT EXISTS dap.p_menu (
   menu_id BIGINT PRIMARY KEY, menu_code VARCHAR(64) NOT NULL UNIQUE,

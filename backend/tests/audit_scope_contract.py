@@ -10,6 +10,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 from sqlalchemy import delete, select
 from sqlalchemy.sql import visitors
+from sqlalchemy.sql.elements import Case
 from sqlalchemy.sql.selectable import Subquery
 
 from backend.app.application import Identity, RequestContext, request_context_scope
@@ -47,7 +48,7 @@ class AuditScopeContract:
         with patch.object(core, "fetch_rows", side_effect=observe):
             yield results
         self.assertEqual(sizes, [size for _, size in results])
-        sql = [s for s, _, _ in self.executed_sql if s.lstrip().lower().startswith("select")]
+        sql = [s for s, _, _ in self.executed_sql if s.lstrip().lower().startswith(("select", "with"))]
         self.assertEqual(len(sizes), len(sql), sql)
         if self.provider == "sqlite":
             for statement, _ in results:
@@ -65,7 +66,13 @@ class AuditScopeContract:
         self.assertEqual(1, len(pages))
         page = pages.pop()
         self.assertEqual(columns, list(page.selected_columns.keys()))
-        self.assertEqual(2, page._limit_clause.value)
+        limit = page._limit_clause
+        if isinstance(limit, Case):
+            self.assertEqual("sqlite", self.provider)
+            self.assertEqual(0, limit.else_.value)
+            self.assertEqual(1, len(limit.whens))
+            limit = limit.whens[0][1]
+        self.assertEqual(2, limit.value)
         self.assertEqual(2, page._offset_clause.value)
 
     def _log_fixture(self):
@@ -86,17 +93,77 @@ class AuditScopeContract:
         service, owner = self._log_fixture()
         for total in (5, 85):
             self._insert_logs(service, [owner] * (5 if total == 5 else 80))
-            with self._audit_reads(service._db, [1, 2]) as reads:
+            with self._audit_reads(service._db, [2]) as reads:
                 result = service.get_logs(dict(module=self.prefix, page=2, pageSize=2), scoped_user_id=owner)
             self.assertEqual(total, result["total"])
             self.assertEqual(["x" * 1024] * 2, [row["requestParams"] for row in result["items"]])
             self._assert_page_keys(reads[-1][0], ["id"])
-            for page in (total + 1, 2**65):
+            for page in (total + 1, 2**31 + 1, 2**62, 2**65):
                 with self._audit_reads(service._db, [1]):
                     empty = service.get_logs(dict(module=self.prefix, page=page, pageSize=2))
                 self.assertEqual(dict(total=total, items=[]), empty)
         with self._audit_reads(service._db, [1]):
             self.assertEqual(dict(total=0, items=[]), service.get_logs(scoped_user_id=owner + "-absent"))
+
+    def test_audit_scope_summary_filters_and_exact_projection(self):
+        service, owner = self._log_fixture()
+        self._insert_logs(service, [owner, owner + "-other"] * 4)
+        summary = {
+            "id", "userName", "deptName", "moduleName", "operationType", "operationObject",
+            "operationDesc", "resultStatus", "ipAddress", "costTimeMs", "createdAt",
+        }
+        filters = dict(module=self.prefix, keyword=self.prefix, page=2, pageSize=2,
+                       startTime="2026-01-02T03:04:05", endTime="2026-01-02 03:04:05.000000")
+        for actor, total in ((owner, 4), (None, 8)):
+            kwargs = {"scoped_user_id": actor}
+            full = service.get_logs(filters, **kwargs)
+            with self._audit_reads(service._db, [2]) as reads:
+                page = service.get_logs(dict(filters, summary=True), **kwargs)
+            self.assertEqual(total, page["total"])
+            self.assertEqual([{k: row[k] for k in summary} for row in full["items"]], page["items"])
+            self.assertEqual(["x" * 1024] * 2, [row["requestParams"] for row in full["items"]])
+            query = reads[0][0]
+            self._assert_page_keys(query, ["id"])
+            # Guard the database read itself, including subqueries. Dropping wide
+            # values in the serializer alone would still pass the payload check.
+            columns = {node.name for node in visitors.iterate(query)
+                       if getattr(node, "table", None) is operation_log}
+            self.assertTrue({"id", "created_at", "operation_desc"} <= columns)
+            self.assertFalse(columns & {"request_params", "user_agent", "request_url", "remark", "error_message"})
+            for override in (dict(startTime="2026-01-02 03:04:05.000001"),
+                             dict(endTime="2026-01-02T03:04"), dict(result="failure")):
+                with self._audit_reads(service._db, [1]):
+                    result = service.get_logs(dict(filters, summary=True, **override), **kwargs)
+                self.assertEqual(dict(total=0, items=[]), result)
+
+    def test_audit_scope_log_insert_between_count_and_page_cannot_mix_versions(self):
+        service, owner = self._log_fixture()
+        self._insert_logs(service, [owner] * 4)
+        filters = dict(keyword=self.prefix, page=2, pageSize=2)
+        before = service.get_logs(filters, scoped_user_id=owner)
+        sizes = []
+        fetch = service._db.fetch_rows
+
+        def append_after_read(statement):
+            rows = fetch(statement)
+            sizes.append(len(rows))
+            if len(sizes) == 1:
+                # Write on this transaction so even a repeatable read would
+                # see the newer row if the page were fetched separately.
+                service._db.execute(operation_log.insert().values(
+                    user_id=owner, module_name=self.prefix, operation_type="update", result_status="success",
+                    cost_time_ms=1, created_at=datetime(2026, 1, 2, 3, 4, 5),
+                ))
+            return rows
+
+        with patch.object(service._db, "fetch_rows", side_effect=append_after_read):
+            observed = service.get_logs(filters, scoped_user_id=owner)
+        after = service.get_logs(filters, scoped_user_id=owner)
+        self.assertEqual(4, before["total"])
+        self.assertEqual(5, after["total"])
+        self.assertNotEqual(before["items"], after["items"])
+        self.assertEqual(before, observed)
+        self.assertEqual([2], sizes)
 
     def test_audit_scope_log_actor_detail_and_ties(self):
         service, owner = self._log_fixture()
@@ -130,6 +197,8 @@ class AuditScopeContract:
                 dict(id=value, user_id=owner, module_name=self.prefix, operation_type="update",
                      result_status="success", cost_time_ms=1) for value in ids
             ])
+            result = service.get_logs(dict(module=self.prefix, pageSize=20, summary=True), scoped_user_id=owner)
+            self.assertTrue(set(ids) <= {row["id"] for row in result["items"]})
             for value in ids:
                 with self._audit_reads(service._db, [1]):
                     self.assertEqual(value, service.get_log_detail(value, scoped_user_id=owner)["id"])

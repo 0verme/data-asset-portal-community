@@ -20,7 +20,7 @@ import {
   getOperationLogDetail,
   getOperationLogList,
 } from "../../api/operationLogs.ts";
-import type { OperationLogItem } from "../../data/operationLogs.ts";
+import type { OperationLogItem, OperationLogSummary } from "../../data/operationLogs.ts";
 import { Icon } from "../ui.tsx";
 import { Button, TablePagination } from "../../ui/index.ts";
 import { OperationLogDetail } from "./OperationLogDetail.tsx";
@@ -39,7 +39,7 @@ const DEFAULT_PAGE_SIZE = 20;
 const PAGE_SIZE_OPTIONS: readonly number[] = [10, 20, 50, 100];
 
 interface OperationLogDetailState {
-  open: boolean;
+  id: OperationLogItem["id"] | null;
   log: OperationLogItem | null;
   loading: boolean;
   error: string | null;
@@ -65,14 +65,16 @@ export function OperationLogPage({ query, canViewAll = true }: OperationLogPageP
   );
   const { filter, page } = listQuery;
   const invalidRange = hasReversedLogRange(filter);
-  const [logs, setLogs] = React.useState<OperationLogItem[]>([]);
+  const [logs, setLogs] = React.useState<OperationLogSummary[]>([]);
   const [total, setTotal] = React.useState(0);
+  // A server cap changes the pager, not the request we just completed.
+  const [requestedSize, setRequestedSize] = React.useState(DEFAULT_PAGE_SIZE);
   const [pageSize, setPageSize] = React.useState(DEFAULT_PAGE_SIZE);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
 
   const [detail, setDetail] = React.useState<OperationLogDetailState>({
-    open: false,
+    id: null,
     log: null,
     loading: false,
     error: null,
@@ -91,9 +93,10 @@ export function OperationLogPage({ query, canViewAll = true }: OperationLogPageP
       ...filter,
       keyword: query,
       page: requestPage,
-      pageSize,
+      pageSize: requestedSize,
+      summary: true,
     }),
-    [filter, pageSize, query, requestPage],
+    [filter, requestedSize, query, requestPage],
   );
 
   const load = React.useCallback(async () => {
@@ -106,8 +109,8 @@ export function OperationLogPage({ query, canViewAll = true }: OperationLogPageP
       const { items, total: nextTotal } = result;
       setLogs(items);
       setTotal(nextTotal);
-      const effectivePageSize = resolveOperationLogPageSize(requestPage, pageSize, result);
-      if (effectivePageSize !== pageSize) setPageSize(effectivePageSize);
+      const effectivePageSize = resolveOperationLogPageSize(requestPage, requestedSize, result);
+      setPageSize(effectivePageSize);
       const lastPage = Math.max(1, Math.ceil(nextTotal / effectivePageSize));
       const normalizedPage = Math.min(result.page ?? requestPage, lastPage);
       if (normalizedPage !== requestPage) {
@@ -119,9 +122,20 @@ export function OperationLogPage({ query, canViewAll = true }: OperationLogPageP
     } finally {
       if (seq === requestSeq.current) setLoading(false);
     }
-  }, [pageSize, queryFilter, requestPage]);
+  }, [requestedSize, queryFilter, requestPage]);
 
+  // Invalidate previous results before paint, but dispatch from a passive
+  // effect. A fast GET can finish between layout and StrictMode replay.
+  const activeQuery = React.useRef(queryFilter);
   React.useLayoutEffect(() => {
+    if (activeQuery.current === queryFilter) return;
+    activeQuery.current = queryFilter;
+    requestSeq.current += 1;
+    setLoading(true);
+    setError(null);
+  }, [queryFilter]);
+
+  React.useEffect(() => {
     if (!invalidRange) void load();
     return () => { requestSeq.current += 1; };
   }, [invalidRange, load]);
@@ -134,18 +148,18 @@ export function OperationLogPage({ query, canViewAll = true }: OperationLogPageP
     );
   }, [query]);
 
-  const openDetail = React.useCallback(async (log: OperationLogItem) => {
+  const openDetail = React.useCallback(async (id: OperationLogItem["id"]) => {
     const seq = ++detailRequestSeq.current;
-    setDetail({ open: true, log, loading: true, error: null });
+    setDetail({ id, log: null, loading: true, error: null });
     try {
-      const full = await getOperationLogDetail(log.id);
+      const full = await getOperationLogDetail(id);
       if (seq !== detailRequestSeq.current) return;
-      setDetail({ open: true, log: full, loading: false, error: null });
+      setDetail({ id, log: full, loading: false, error: null });
     } catch (nextError) {
       if (seq !== detailRequestSeq.current) return;
       setDetail({
-        open: true,
-        log,
+        id,
+        log: null,
         loading: false,
         error: getErrorMessage(nextError),
       });
@@ -154,7 +168,7 @@ export function OperationLogPage({ query, canViewAll = true }: OperationLogPageP
 
   const closeDetail = React.useCallback(() => {
     detailRequestSeq.current += 1;
-    setDetail({ open: false, log: null, loading: false, error: null });
+    setDetail({ id: null, log: null, loading: false, error: null });
   }, []);
 
 
@@ -230,12 +244,13 @@ export function OperationLogPage({ query, canViewAll = true }: OperationLogPageP
             total={error !== null ? null : total}
             pageSizeOptions={PAGE_SIZE_OPTIONS}
             loading={loading}
-            disabled={error !== null}
+            disabled={error !== null || (loading && requestedSize !== pageSize)}
             onPageChange={(nextPage) => {
+              setRequestedSize(pageSize);
               setListQuery((current) => ({ ...current, page: nextPage }));
             }}
             onPageSizeChange={(nextPageSize) => {
-              setPageSize(nextPageSize);
+              setRequestedSize(nextPageSize);
               setListQuery((current) => ({ ...current, page: 1 }));
             }}
           />
@@ -243,12 +258,12 @@ export function OperationLogPage({ query, canViewAll = true }: OperationLogPageP
       )}
 
       <OperationLogDetail
-        open={detail.open}
+        recordId={detail.id}
         log={detail.log}
         loading={detail.loading}
         error={detail.error === null ? "" : detail.error || t("operationLogUi.detailFallback")}
         onClose={closeDetail}
-        onRetry={() => { if (detail.log) void openDetail(detail.log); }}
+        onRetry={() => { if (detail.id !== null) void openDetail(detail.id); }}
       />
     </div>
   );

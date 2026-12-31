@@ -30,10 +30,10 @@ import { Button, Input, Select } from "../../ui/index.ts";
  * 关键词搜索复用顶部全局搜索，这里负责模块 / 操作类型 / 操作结果 / 时间范围。
  */
 
-// datetime-local 值 "YYYY-MM-DDTHH:MM" → "YYYY-MM-DD HH:MM:SS"
+// The selected minute includes timestamps up to its last microsecond.
 function toDateTime(value: string, endOfMinute: boolean): string {
   if (!value) return "";
-  return `${value.replace("T", " ")}:${endOfMinute ? "59" : "00"}`;
+  return `${value.slice(0, 16).replace("T", " ")}:${endOfMinute ? "59.999999" : "00"}`;
 }
 
 // 存储值 "YYYY-MM-DD HH:MM:SS" → datetime-local "YYYY-MM-DDTHH:MM"

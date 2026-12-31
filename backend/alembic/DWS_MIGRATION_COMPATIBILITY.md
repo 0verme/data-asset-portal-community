@@ -216,3 +216,9 @@ DWS 基线已经使用 `TEXT`。`p_report_asset.related_tables_json`、`related_
 ## `0034_upstream_interval`
 
 保留 `p_upstream_system` 的分布方式。JDBC 适配器按 DWS 基线检查可空的 `unload_interval_minutes BIGINT` 和两个 `VARCHAR(5)` 时刻列 `unload_start_time`、`unload_end_time`。已有结构完全一致时直接采纳，部分缺失时仅补列，定义冲突时停止。不修改原有固定时点。离线和模拟 JDBC 校验之外，目标库按[实际环境验证](REAL_DWS_VALIDATION.md#0034_upstream_interval-preflight)核对。
+
+## `0035_log_filters`
+
+沿用 `p_operation_log` 的 `HASH (id)` 分布，检查[四个日志索引](../schema/README.md#操作日志检索)后只创建缺失项。适配器对首列比对 `pg_index.indcollation[0]` 和 `pg_attribute.attcollation`，按 `indkey` 顺序解析 JDBC 返回的 `indoption`。时间与编号的标志同时为 0 或同时为 3 才采纳已有时序索引。缺少顺序证据时不能据此跳过建索引。同名冲突会阻止写入迁移版本。
+
+上线前在目标版本隔离库执行[实际环境验证](REAL_DWS_VALIDATION.md#0035_log_filters-preflight)，核对系统目录、键长、按账号查询、精确计数与跨节点排序。离线检查、模拟数据库与 PostgreSQL JDBC 对照均不能代替 DWS 实机验证。
