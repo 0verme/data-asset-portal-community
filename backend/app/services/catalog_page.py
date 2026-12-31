@@ -1,4 +1,4 @@
-"""Shared SQL for report and indicator catalogs with global sidebar counts."""
+"""Shared SQL for catalog pages and their sidebar counts."""
 
 from sqlalchemy import and_, case, false, func, or_, select
 
@@ -63,11 +63,18 @@ def _counts(fetch, fields, live, conditions, profile):
     return total, matched, facets
 
 
-def _keyword_page(fetch, build, key, filters, ordering, offset, size, total):
-    filtered = build(key.table).where(*filters)
-    if not total:
+MAX_ROWS = 2**63 - 1
+
+
+def keyed_page(fetch, build, key, filtered, ordering, offset, size, *, total=None):
+    """Count narrow hits once, then build the payload only for keys on this page.
+
+    The filtered source and the payload joins must have at most one row per
+    primary key. A known catalog size bounds the rank even before filtering.
+    """
+    if total == 0:
         return [], 0
-    if offset >= total:
+    if offset >= (total if total is not None else MAX_ROWS):
         # No possible page, and the caller's offset may not fit a database integer.
         count = filtered.with_only_columns(func.count().label("total"), maintain_column_froms=True)
         return [], int(fetch(count)[0]["total"])
@@ -83,7 +90,7 @@ def _keyword_page(fetch, build, key, filters, ordering, offset, size, total):
         # A count-only row must never fetch the corresponding wide JSON.
         ranked = hits.add_columns(func.row_number().over(order_by=ordering).label("position")).subquery()
         keys = select(ranked).where(or_(
-            ranked.c.position.between(offset + 1, offset + size),
+            ranked.c.position.between(offset + 1, min(MAX_ROWS, offset + size)),
             and_(ranked.c.matches <= offset, ranked.c.position == 1),
         )).limit(size).subquery()
         # Start at the page keys. Wrapping all payload joins in a derived
@@ -107,7 +114,8 @@ def catalog_page(fetch, build, key, fields, filters, ordering, page, size, *, ke
     offset = (page - 1) * size
     rows = []
     if keyword:
-        rows, matched = _keyword_page(fetch, build, key, filters, ordering, offset, size, total)
+        filtered = build(key.table).where(*filters)
+        rows, matched = keyed_page(fetch, build, key, filtered, ordering, offset, size, total=total)
     elif offset < matched:
         rows = fetch(build(key.table).where(*filters).order_by(*ordering).limit(size).offset(offset))
     return rows, matched, total, facets

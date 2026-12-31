@@ -857,6 +857,8 @@ python backend/scripts/imp_dws_comments.py `
 | GET /manual-code-tables/registrations/{tableId}/mapping-references | 按登记反查，可按 fieldId、standardVersionId 过滤，分页同上。含历史状态、原映射端点和绑定的版次。 |
 | GET /manual-code-tables/registrations/{tableId}/lineage-links | 另需 lineage:read。返回当前快照已核实的下游事实、程序、快照和图根 ID。 |
 
+正向和反向查询均按引用 ID 升序分页，越界返回空列表且 `hasMore=false`。正向查询仍验证映射可用性并返回同次快照的映射摘要及修订号。历史引用可按原编号反查。
+
 辅助引用的 `tableId`、`assetId`、`fieldId` 和 `standardVersionId` 遵循[手工码表登记的编号规则](#手工码表登记)。`registrationVersion` 仍为正整数。陈旧的映射摘要、登记版本、重复引用或已使用的请求 ID 返回 409。错资产字段、错登记版次返回 422。源表和字段文字只供说明。候选确认与正式血缘的写入接口各自独立。
 
 ## 4. 指标维护模块 `indicators`
@@ -1664,6 +1666,10 @@ Base Path: `/api/lineage`
 | GET、POST `/{tableId}/standards` | 按 ID 读取及追加标准版次。输入为 authority、standardCode、scheme、edition、evidenceRef、reason，可选 effectiveFrom。POST 到 `/{tableId}/standards/{editionId}/retire` 退役该条版次。 |
 | GET `/{tableId}/history` | 以 page、pageSize 分页读取治理操作摘要。完整操作日志沿用已有审计权限。 |
 | GET `/api/assets/{assetId}/fields` | 通过既有目录端点按原 fieldId 读取字段。实际数仓行数据依赖另行授权的数据来源。 |
+
+登记候选按登记编号降序排列，越界时保留请求页码和精确总数。工作台按更新时间、登记编号依次降序排列，越界回到最后一页，空结果返回第 1 页。分类与状态各自排除自身筛选条件，仍计入其他过滤条件。`stats.styleCount` 是分类侧栏的非空分组数，其余全局统计不随筛选变化，已绑定数包括暂时不可用的绑定。统计与同次返回的记录使用同一读快照。
+
+标准版次按版次 ID 降序排列。无参 GET 保留原有完整的 `items`。提供 `page`、`pageSize`、`status` 或指定 `summary=true` 时返回 `{items, page, pageSize, hasMore}`。页码从 1 开始，默认每页 20 条，请求上限 100 条。实际页长受全局上限约束，翻页请使用响应中的页长与 `hasMore`。越界返回空页。可按 `active` 或 `retired` 筛选后分页，摘要只含 `id`、`authority`、`standardCode`、`scheme`、`edition` 和 `status`，完整条目另含 `evidenceRef` 和 `effectiveFrom`。登记不存在时返回 404。
 
 登记、认领和辅助引用写入的资产等业务编号使用正整数。对于 `9007199254740992` 至 `9223372036854775807` 的编号，也可提交相同数值的十进制字符串，仅含 ASCII 数字且无前导零。较小的编号仍须提交 JSON 整数。响应沿用原有类型，消费端须在解析 JSON 时保留原始精度。URL 中的登记编号和辅助引用的映射字段编号保留历史零号等有符号 BIGINT 值。超出范围时返回 422。
 

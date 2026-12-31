@@ -114,8 +114,16 @@ def register_governance_routes(app):
         return service.history(table_id, page, pageSize, read_all=read_all, user=user)
 
     @router.get("/{table_id}/standards")
-    def standards(table_id: RegistrationId):
-        return {"items": service.standards(table_id)}
+    def standards(
+        table_id: RegistrationId,
+        page: int | None = Query(None, ge=1),
+        pageSize: int | None = Query(None, ge=1, le=100),
+        status: Literal["active", "retired"] | None = None,
+        summary: bool = False,
+    ):
+        if page is None and pageSize is None and status is None and not summary:
+            return {"items": service.standards(table_id)}
+        return service.standard_page(table_id, page, pageSize, status=status, summary=summary)
 
     @router.post("", dependencies=write, status_code=201)
     def register(body: Binding, key: RequestKey = None):

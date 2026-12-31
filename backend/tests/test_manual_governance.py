@@ -3,6 +3,7 @@
 import csv
 import io
 import unittest
+from datetime import datetime
 from unittest.mock import patch
 from uuid import UUID
 
@@ -14,6 +15,7 @@ from backend.app.authorization.core import AuthorizationSubject
 from backend.app.contracts.manual_governance import Binding, Unbind
 from backend.app.contracts.mapping_reference import MappingReferenceInput
 from backend.app.db.core import execute_core, fetch_all_core
+from backend.app.db.manual_governance import standard
 from backend.app.db.tables import asset_table, asset_field, lineage_edge, manual_code_table, operation_log
 from backend.app.services.manual_governance import GovernanceError, ManualGovernanceService
 from backend.app.services.metadata_ingestion_service import MetadataIngestionService
@@ -197,6 +199,46 @@ class ManualGovernanceTests(unittest.TestCase):
                     MappingReferenceInput.model_validate({**payload, name: invalid})
         with self.assertRaises(ValidationError):
             MappingReferenceInput.model_validate({**payload, "registrationVersion": str(high)})
+
+    def test_standard_pages_keep_signed_ids_filters_and_legacy_list(self):
+        fixture = p2.ParameterDictionaryBoundaryTests()
+        self.addCleanup(fixture.doCleanups)
+        fixture.setUp()
+        get = fixture.request
+        root = ROOT + "/910001/standards"
+        keys = [2**53 + 1, 2**53, 1, 0, -1]
+        for pk in [*keys, 91]:
+            fixture.insert(
+                standard, table_id=910002 if pk == 91 else 910001,
+                standard_version_id=pk, authority="示例", standard_code="COUNTRY", scheme="alpha",
+                edition=str(pk), edition_key=str(pk), evidence_ref="说明" * 100,
+                status="retired" if pk == 2**53 else "active", created_at=datetime(2026, 1, 1),
+            )
+        full = get("GET", root, 200)
+        self.assertEqual({"items"}, set(full))
+        self.assertEqual(keys, [x["id"] for x in full["items"]])
+        self.assertTrue(all(x["evidenceRef"] and "effectiveFrom" in x for x in full["items"]))
+        with patch("backend.app.settings.PAGE_SIZE_MAX", 2):
+            for page in range(1, 5):
+                body = get("GET", root, 200, params={"page": page, "pageSize": 50})
+                self.assertEqual(body, dict(items=full["items"][(page - 1) * 2:page * 2],
+                                            page=page, pageSize=2, hasMore=page < 3))
+        active = get("GET", root + "?pageSize=2&status=active&summary=true&page=2", 200)
+        self.assertEqual([0, -1], [row["id"] for row in active["items"]])
+        self.assertFalse(active["hasMore"])
+        self.assertEqual({"id", "status", "authority", "scheme", "edition", "standardCode"},
+                         set(active["items"][0]))
+        self.assertEqual([full["items"][1]], get("GET", root + "?status=retired", 200)["items"])
+        for query in ("?pageSize=101", "?page=0", "?status=unknown"):
+            get("GET", root + query, 422)
+        huge = str(2**72)
+        for uri in (root, ROOT + "/910001/history", ROOT + "/assets", ROOT):
+            self.assertEqual([], get("GET", uri + "?page=" + huge, 200)["items"])
+        self.assertEqual(4, get("GET", ROOT + "?page=" + huge, 200)["total"])
+        for uri in ("/-904/standards", "/-904/history"):
+            get("GET", ROOT + uri + "?page=" + huge, 404)
+        fixture.client.headers.pop("x-fixture-role")
+        get("GET", root + "?page=1&summary=true", 401)
 
     def test_physical_registrations_claim_and_lifecycle(self):
         fixture = p2.ParameterDictionaryBoundaryTests()
