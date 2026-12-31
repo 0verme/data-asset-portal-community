@@ -15,6 +15,7 @@ class TypedIndicatorSnapshotService(CatalogSnapshotService):
     """Separate lease store; only the dedicated channel composes this service."""
 
     _max_page_size = MAX_PAGE_SIZE
+    managed = False
 
     def __init__(self, assets, authorization, *, projection, workload_id, config, **options):
         super().__init__(assets, authorization, catalog_id=projection.catalog_id, **options)
@@ -138,6 +139,9 @@ class TypedIndicatorSnapshotService(CatalogSnapshotService):
         self._invalidate_generation(snapshot)
 
     def _check_current_content(self, snapshot, credentials):
+        if self.managed:
+            from .indicator_admission import check_export
+            check_export(snapshot.binding["snapshotId"])
         try:
             authorization = self._current_authorization(snapshot.issuer, snapshot.identity)
             binding, _, _ = self._prepare_lease(

@@ -6,13 +6,23 @@ operation so both jobs continue to lock the same inode.
 
 ## SQLite 指标身份保护
 
-在共用部署锁下同步更新 `reset-sqlite.py`、`update-sqlite.py` 和 `sqlite_maintenance.py`，包括仓库外固定的辅助脚本副本。已有普通演示库无需迁移。04:00 全量重置与 05:00 升级的自动回退路径都可能更换数据库文件。停服前核对 `metric_identity_dir` 和 SQLite 中的指标身份对象，停服后复核备份，换库前还要检查当前库。即使移除了配置、登记只在 WAL 中或仅剩部分登记对象，仍会拒绝操作。保持现有 `NO_UPDATE` 分支，未执行部署时不把它当作身份核验。
+在共用部署锁下同步更新 `reset-sqlite.py`、`update-rollback.sh`、`update-sqlite.py`、`registered_sqlite.py` 和 `sqlite_maintenance.py`，包括仓库外固定的辅助脚本副本。已有普通演示库无需迁移。**未登记的普通库**在 04:00 全量重置与 05:00 升级的自动回退中都可能更换数据库文件。停服前核对 `metric_identity_dir` 和 SQLite 中的指标身份对象，停服后复核备份，换库前还要检查当前库。即使移除了配置、登记只在 WAL 中或仅剩部分登记对象，仍会拒绝操作。`NO_UPDATE` 保留原调度及退出分支。已登记的固定演示库在退出前还须检查部署版本与身份。
 
 遇到 `inode-bound metric catalogs` 时按以下步骤处理。
 
 1. 暂停两项任务，保留现场数据库、备份、控制目录及部署标记。禁止按下文普通演示库的手工换库方法恢复。若在回退时触发保护，保持停止写入，核对失败阶段和服务状态。
 2. 按[指标身份登记和恢复](../../docs/configuration.md#指标身份登记和恢复)核实文件、账本、资产历史及治理绑定。仅在满足恢复条件时执行同代原位恢复。保留所有退役记录，禁止回放控制目录。
 3. 若要全量重新生成演示数据，使用隔离文件和新的目录身份，重新登记并审批投影、主体、用途及发布回执。重新核验索引来源、权限和实际查询后才开放对应服务。已登记的库继续使用专用维护流程，切勿恢复普通换库任务。
+
+### 已登记的固定演示库
+
+启用前须完成独立安全批准。保留现有定时入口和锁，在隔离环境先演练。适用范围仅为使用当前仓库固定样例的 `public_demo` 文件型 SQLite。普通库、企业部署及其他方言均不使用此流程。下文涉及全量换库、从备份文件替换原库、重建账户和重写配置的步骤仅适用于未登记的普通演示库。
+
+1. 由受信交付流程在私有 `DAP_INDICATOR_SEARCH_DIR` 提供独立评审记录 `reviewed-admission.json` 和完整的 `projection.json`。前者限定协议 `indicator-admission/1`、`public_demo`、目录、构建身份、查询证书、模型版本和评审材料摘要。摘要仅用于追溯，须另行核实独立批准和适用版本。调度脚本不生成评审记录，不授予业务权限。按[身份登记说明](../../docs/configuration.md#指标身份登记和恢复)核实 `metric_identity_dir`、原文件及私有控制目录。不得从另一个库复制标记或重签原 UUID。
+2. 停服前及重置事务内复核私有文件属主和权限、登记目录、设备和 inode、指标代次与 DDL、存续 UUID、退役标记、构建主体和真实读取权限。逐项比对固定种子的编码、名称、定义、登记公式、口径、登记来源和已核准依赖的归属。表字段不得借此获得独立搜索授权。撤权、复用主键、改变来源、缺少凭据或残缺登记均应先查明原因。身份检查不会签发快照、构建向量或重发索引。
+3. 04:00 停服后通过 SQLite Backup API 保留可独立核验的副本。以 `--check` 核对运维基线，不回放旧设置或重建用户。用原库写锁和单个事务重置账号活动、词根、报表、API、下游推送及上游映射样例。整组保留具有登记触发器、治理关联或映射引用的数据。保留所有目录表字段、指标及其来源、账号和权限、加密设置、计费、日志、登记、退役和治理历史。保持主机根密钥不变。冒烟失败后仅在本轮写入的数据仍完全一致时用已核实备份撤销相应行，其他表和控制目录不回滚。若发现并发修改，保持停服并核对现场与备份。恢复成功后原作业仍报告失败。
+4. 05:00 沿用外部固定的辅助脚本及受审运行环境。在册库只接受新旧 Alembic 版本相同的代码升级。保持写入门禁，停服后备份，在候选启动和放开写入前分别核验登记证明与物理文件状态。失败后只在原库未变时退回原代码、运行环境和前端。若发现物理变化、权限漂移或回执异常，保留数据库和检查点，暂停发布并核对原因。跨版本迁移需单独评审并演练原位迁移与恢复，不允许改用普通换库流程。
+5. 核对实际版本、登录身份、权限、索引来源、代次及服务状态。单独记录未执行的远端核验。`NO_UPDATE`、本地身份复核或恢复服务成功都不能证明指标检索和问答可用。若身份连续性无法证明，停用受影响的索引并保留退役记录，在隔离副本确认后按新目录办理登记和授权。
 
 ## Prepare the host-local scripts
 
@@ -152,12 +162,12 @@ the bootstrap and isolated rehearsal are approved.
 
 Keep the 05:00 entry point, lock acquisition, branch/clean/fast-forward
 preflight, and `NO_UPDATE` exit unchanged. Install the reviewed
-`update-rollback.sh`, `update-sqlite.py`, `delivery.py` and `sqlite_maintenance.py` together
+`update-rollback.sh`, `update-sqlite.py`, `registered_sqlite.py`, `delivery.py` and `sqlite_maintenance.py` together
 in a private, versioned directory **outside** the mutable checkout. An
 operator installs them from the reviewed commit under the existing lock;
 the rollback helper must remain available even if Git returns to a revision
 that predates it. The system Python for checkpoint and restore must be
-Python 3.11+; the existing venv is used for runtime config and schema checks.
+Python 3.11+. The existing venv is used for runtime config, registered catalog verification and schema checks.
 
 In the host updater, load and check the helper after resolving the two SHAs
 under the shared lock but **before** the existing `NO_UPDATE` branch:

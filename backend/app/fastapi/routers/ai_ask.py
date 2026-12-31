@@ -15,10 +15,12 @@ from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Response
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
+from urllib.parse import quote
 
 from ...application import SESSION_COOKIE_NAME, RequestContext
 from ...contracts.indicator_development import DevelopmentAnswer, IndicatorDevelopmentRequest
+from ...services import indicator_admission
 from ...services.indicator_retrieval import IndicatorChannel, signed_channel
 from ...services.indicator_development_execution import IndicatorDevelopmentExecution, development_access, development_intent
 from ...contracts.ai_ask import AiAskAvailability, AiAskCandidate, AiAskRequest, AiAskResponse, AiAskStreamRequest, AskTarget
@@ -244,7 +246,9 @@ def _register_ai_ask_routes(
                 # Scope changes invalidate client-side results across tabs.
                 # The tag exposes neither principal nor session credential.
                 session = request.cookies.get(SESSION_COOKIE_NAME)
-                binding = json.dumps([subject.username, subject.role_code, session]).encode()
+                binding = json.dumps([
+                    subject.username, subject.role_code, session, indicator_admission.delivery_binding(),
+                ]).encode()
                 tag = hmac.digest(get_session_secret().encode(), b"indicator-development:" + binding, "sha256")
                 scope = f"signed_in:{tag.hex()}"
         return AiAskAvailability(
@@ -470,6 +474,7 @@ def _register_ai_ask_routes(
         authorization: Any = Depends(get_authorization_service),
     ):
         requested_development = isinstance(payload, IndicatorDevelopmentRequest)
+        receipt_at_start = await asyncio.to_thread(indicator_admission.delivery_binding)
         if isinstance(payload, AiAskStreamRequest) and payload.target is None and request.headers.get("Prefer") == "ask-choices":
             payload = payload.model_copy(update={"target": "offer"})
         access = None
@@ -884,9 +889,19 @@ def _register_ai_ask_routes(
                         if local_worker is not None:
                             await local_worker
                         break
-                    if access is not None and event == "answer" and access != await asyncio.to_thread(
-                        development_access, context, authorization, ask_enabled=ai_ask_service.enabled,
-                    ):
+                    permitted = True
+                    if event == "answer":
+                        if access is not None:
+                            permitted = access == await asyncio.to_thread(
+                                development_access, context, authorization, ask_enabled=ai_ask_service.enabled,
+                            )
+                        if permitted:
+                            permitted = await asyncio.to_thread(
+                                indicator_admission.validate_delivery, data, context.identity,
+                                "development" if development else "ask", receipt_at_start,
+                                request.cookies.get(SESSION_COOKIE_NAME),
+                            )
+                    if not permitted:
                         fallback = _generic_failure_response()
                         yield _sse_message("answer", {**data, "message": fallback.answer,
                                            "data": {"response": fallback.model_dump(by_alias=True)}})
@@ -910,10 +925,41 @@ def _register_ai_ask_routes(
             event_stream(),
             media_type="text/event-stream",
             headers={
-                "Cache-Control": stream_cache_policy(payload, requested_development),
+                "Cache-Control": stream_cache_policy(payload, requested_development or receipt_at_start is not None),
                 "X-Accel-Buffering": "no",
             },
         )
+
+    @router.get("/indicator-evidence/{purpose}/{locator}", response_model=None)
+    def indicator_evidence(
+        purpose: str, locator: str, request: Request,
+        context: RequestContext = Depends(require_authenticated),
+        authorization: Any = Depends(get_authorization_service),
+    ):
+        headers = {"Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer"}
+        try:
+            if (purpose not in {"ask", "development"} or len(locator) != 64 or not ai_ask_service.enabled()
+                    or not authorization.authorize(context.identity, "indicator:read").allowed
+                    or (purpose == "development" and not development_access(context, authorization))):
+                raise indicator_admission.Denied()
+            refs = indicator_admission.references(
+                context.identity, purpose, request.cookies.get(SESSION_COOKIE_NAME),
+            )
+            code, = (code for code, ref in refs.items() if hmac.compare_digest(ref, locator))
+            if code in {".", ".."}:
+                raise indicator_admission.Denied()
+            path = "%6Eew" if code == "new" else quote(code, safe="")
+            return RedirectResponse("/indicator-maintenance/" + path, status_code=303, headers=headers)
+        except Exception:
+            if "text/html" in request.headers.get("Accept", ""):
+                return HTMLResponse(
+                    '<!doctype html><html lang="zh-CN"><meta charset="utf-8">'
+                    '<meta name="viewport" content="width=device-width,initial-scale=1">'
+                    '<title>引用不可用</title><p>引用不可用。请返回原页，检查登录状态后重新提问。</p>'
+                    '<p lang="en">This reference is unavailable. Go back, check your session and ask again.</p></html>',
+                    status_code=404, headers=headers,
+                )
+            return JSONResponse({"message": "引用不可用。"}, status_code=404, headers=headers)
 
     @router.get("/business-evidence/{kind}/{locator}", response_model=AiAskCandidate)
     def business_evidence(

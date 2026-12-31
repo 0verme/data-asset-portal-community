@@ -18,7 +18,7 @@
 - [模块清单](modules.md) 对照页面职责、代码、数据表和 Demo 状态。
 - [血缘探索与字段核对](lineage-workbench.md) · [下游影响分析](lineage-impact.md) · [依赖对账工作台](lineage-reconciliation.md#使用工作台) · [血缘审计工作台](lineage-audit.md#使用工作台)
 - [核对搜索结果与问答引用](check-search-results.md) · 用父表和字段说明区分相近口径，判断何时需要重新查询。
-- [AI 指标研发](ai-indicator-development.md#首页使用与权限) · [手工码表管理](manual-code-governance.md) · [静态来源候选](reference-candidates.md) · [参数字典](parameter-dictionary.md)
+- [AI 指标研发](ai-indicator-development.md#首页使用与权限) · [指标标准授权](ai-indicator-development.md#确认标准授权) · [手工码表管理](manual-code-governance.md) · [静态来源候选](reference-candidates.md) · [参数字典](parameter-dictionary.md)
 
 <a name="部署与运维"></a>
 

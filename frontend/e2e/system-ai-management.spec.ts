@@ -149,6 +149,9 @@ async function installFixtures(page: Page, mode: PermissionMode, language = "zh-
       savedQuota = { ...savedQuota, ...body };
       return route.fulfill({ json: { data: savedQuota } });
     }
+    if (path === "/system/indicator-authorization" && method === "GET") {
+      return route.fulfill({ json: { data: { status: "unconfigured", users: [], purposes: [], metrics: [], tables: [] } } });
+    }
     if (path === "/system/rag-search-config" && method === "GET") {
       if (options.ragReadFailure === "config") return route.fulfill({ status: 503, json: {} });
       if (options.ragReadFailure === "malformed") return route.fulfill({ json: { data: {} } });
@@ -803,6 +806,227 @@ test("recommendations retry failed reads without showing an empty catalog or inv
   expect(groupReads).toBe(2);
   expect(requests.filter(({ method }) => method !== "GET")).toHaveLength(0);
 });
+
+test.describe("Metric authorization", () => {
+  const endpoint = "**/api/system/indicator-authorization";
+  const preview = {
+    status: "pending", preview: "a".repeat(64), serviceUrl: "https://retrieval.example.test", catalogId: "sample",
+    users: [], purposes: [],
+    metrics: [{ code: "daily_count", name: "每日总量", attributes: ["code", "name", "meaning", "formula", "caliber"] }],
+    tables: [{ name: "sample.events", fields: ["event_id", "event_at"] }, { name: "sample.history", fields: [] }],
+  };
+
+  test("reviews scope, grants, verifies publication, narrows and revokes without replay", async ({ page }, info) => {
+    await installFixtures(page, "admin");
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    const updates: unknown[] = [];
+    let scope: Record<string, unknown> = preview;
+    await page.route(endpoint, route => {
+      if (route.request().method() === "PUT") {
+        const body = route.request().postDataJSON();
+        updates.push(body);
+        scope = { ...preview, users: body.users, purposes: body.purposes,
+          preview: String(updates.length).repeat(64), status: body.users.length ? "authorized" : "pending" };
+      }
+      return route.fulfill({ json: { data: scope } });
+    });
+    await page.goto("/system-management/ai");
+    await page.evaluate(() => window.addEventListener("app:refresh-ai-availability", event => {
+      if (event instanceof CustomEvent && event.detail === "authorization") {
+        document.body.dataset.changes = String(Number(document.body.dataset.changes ?? 0) + 1);
+      }
+    }));
+    const panel = page.locator(".indicator-authorization");
+    const accounts = panel.getByRole("textbox", { name: "适用账号" });
+    const confirm = panel.getByRole("button", { name: "确认授权" });
+    const submit = page.getByRole("alertdialog").getByRole("button", { name: "确认授权" });
+    const ask = panel.getByRole("checkbox", { name: "普通指标问答" });
+    const development = panel.getByRole("checkbox", { name: "指标研发" });
+    await expect(panel).toContainText("待授权");
+    await expect(panel).toContainText(preview.serviceUrl);
+    await expect(panel).toContainText("新增指标不自动纳入");
+    await panel.getByText("1 个指标及允许的属性").click();
+    await panel.getByText("已批准的依赖（2 张表，2 个字段）").click();
+    await expect(panel.getByText("编码、名称、定义、登记公式、业务口径")).toBeVisible();
+    await expect(panel.getByText("event_id、event_at")).toBeVisible();
+    await expect(panel.getByText("仅表级依赖")).toBeVisible();
+    await expect(panel).not.toContainText(preview.preview);
+    await expect(confirm).toBeDisabled();
+    await expect(ask).not.toBeChecked();
+    await expect(development).not.toBeChecked();
+    await accounts.fill("qa-admin\nqa-admin");
+    await ask.check();
+    await expect(confirm).toBeDisabled();
+    await expect(panel.getByRole("alert")).toContainText("移除重复账号");
+    await accounts.fill("qa-admin\nqa-reader");
+    await development.check();
+    await panel.screenshot({ path: info.outputPath("authorization-preview.png") });
+    await confirm.click();
+    const dialog = page.getByRole("alertdialog");
+    await expect(dialog).toContainText("qa-admin, qa-reader");
+    await expect(dialog).toContainText(preview.serviceUrl);
+    await dialog.getByRole("button", { name: "取消" }).click();
+    expect(updates).toEqual([]);
+    await confirm.click();
+    await submit.click();
+    await expect(panel.getByRole("status")).toContainText("授权已保存");
+    await expect(panel).toContainText("已授权，待发布");
+    await expect(confirm).toBeDisabled();
+    expect(updates).toEqual([{ preview: preview.preview, users: ["qa-admin", "qa-reader"], purposes: ["ask", "development"] }]);
+    scope = { ...scope, status: "published", indexGeneration: "d".repeat(64),
+      availability: { ask: true, development: false } };
+    await panel.getByRole("button", { name: "刷新授权状态" }).click();
+    await expect(panel).toContainText("已授权并发布");
+    await expect(panel.locator(".ai-probes .ai-pill")).toHaveText(["可用", "不可用"]);
+    await panel.screenshot({ path: info.outputPath("authorization-published.png") });
+    await ask.uncheck();
+    await accounts.fill("qa-admin");
+    await confirm.click();
+    await submit.click();
+    await expect(panel).toContainText("已授权，待发布");
+    expect(updates[1]).toEqual({ preview: "1".repeat(64), users: ["qa-admin"], purposes: ["development"] });
+    await panel.getByRole("button", { name: "撤销授权" }).click();
+    await dialog.getByRole("button", { name: "撤销授权" }).click();
+    await expect(panel).toContainText("已撤销授权");
+    await expect(panel).toContainText("待授权");
+    await expect(accounts).toHaveValue("");
+    await expect(development).not.toBeChecked();
+    expect(updates[2]).toEqual({ preview: "2".repeat(64), users: [], purposes: [] });
+    await expect(page.locator("body")).toHaveAttribute("data-changes", "4");
+  });
+
+  test("invalid accounts, stale previews and permission loss never grant or replay", async ({ page }) => {
+    await installFixtures(page, "admin");
+    let mode = 422;
+    let attempts = 0;
+    await page.route(endpoint, route => {
+      if (route.request().method() === "PUT") {
+        attempts++;
+        return route.fulfill({ status: mode, json: { detail: "INTERNAL_FAILURE" } });
+      }
+      return mode === 403 ? route.fulfill({ status: 403, json: { detail: "INTERNAL_FAILURE" } })
+        : route.fulfill({ json: { data: preview } });
+    });
+    await page.goto("/system-management/ai");
+    const panel = page.locator(".indicator-authorization");
+    const confirm = panel.getByRole("button", { name: "确认授权" });
+    const submit = page.getByRole("alertdialog").getByRole("button", { name: "确认授权" });
+    await panel.getByRole("textbox").fill("qa-admin");
+    await panel.getByRole("checkbox", { name: "指标研发" }).check();
+    await confirm.click();
+    await submit.click();
+    await expect(panel.getByRole("alert")).toContainText("完整读取权限");
+    await expect(panel.getByRole("textbox")).toHaveValue("qa-admin");
+    mode = 409;
+    await confirm.click();
+    await submit.click();
+    await expect(panel.getByRole("alert")).toContainText("授权范围或来源已变化");
+    await expect(panel.getByRole("textbox")).toHaveCount(0);
+    await expect(panel).not.toContainText(preview.serviceUrl);
+    mode = 403;
+    await panel.getByRole("button", { name: "刷新授权状态" }).click();
+    await expect(panel.getByRole("alert")).toContainText("当前账号无权");
+    await expect(panel).not.toContainText("INTERNAL_FAILURE");
+    await expect(confirm).toHaveCount(0);
+    expect(attempts).toBe(2);
+  });
+
+  for (const mode of ["admin", "readonly"] as const) {
+    test(`an unavailable source allows only explicit revocation by a writer (${mode})`, async ({ page }, info) => {
+      await installFixtures(page, mode);
+      const writes: unknown[] = [];
+      const suspended = { status: "unavailable", preview: "e".repeat(64), users: ["qa-reader"],
+        purposes: ["development"], metrics: [], tables: [] };
+      await page.route(endpoint, route => {
+        if (route.request().method() === "PUT") writes.push(route.request().postDataJSON());
+        return route.fulfill({ json: { data: writes.length ? {
+          status: "unavailable", users: [], purposes: [], metrics: [], tables: [],
+        } : suspended } });
+      });
+      await page.goto("/system-management/ai");
+      const panel = page.locator(".indicator-authorization");
+      const revoke = panel.getByRole("button", { name: "撤销授权" });
+      await expect(panel).toContainText("只能撤销已有授权");
+      await expect(panel).toContainText("qa-reader");
+      await expect(panel).toContainText("指标研发");
+      await expect(panel.getByRole("textbox")).toHaveCount(0);
+      await expect(panel.getByRole("checkbox")).toHaveCount(0);
+      await expect(panel.getByRole("button", { name: "确认授权" })).toHaveCount(0);
+      await expect(panel).not.toContainText(suspended.preview);
+      if (mode === "admin") {
+        await panel.screenshot({ path: info.outputPath("authorization-suspended.png") });
+        await revoke.click();
+        const dialog = page.getByRole("alertdialog");
+        await expect(dialog).toContainText("qa-reader");
+        await expect(dialog).toContainText("指标研发");
+        expect(writes).toHaveLength(0);
+        await dialog.getByRole("button", { name: "撤销授权" }).click();
+        await expect(panel.getByRole("status")).toContainText("已撤销授权");
+        await expect(panel).not.toContainText("qa-reader");
+        await expect(panel).toContainText("暂不可用");
+        expect(writes).toEqual([{ preview: suspended.preview, users: [], purposes: [] }]);
+      } else {
+        expect(writes).toHaveLength(0);
+      }
+      await expect(revoke).toHaveCount(0);
+    });
+  }
+
+  test("changing AI settings invalidates an open decision and discards its audience", async ({ page }) => {
+    await installFixtures(page, "admin");
+    let approved = true;
+    const methods: string[] = [];
+    await page.route(endpoint, route => {
+      methods.push(route.request().method());
+      return route.fulfill({ json: { data: approved ? preview
+        : { status: "review_required", users: [], purposes: [], metrics: [], tables: [] } } });
+    });
+    await page.goto("/system-management/ai");
+    const panel = page.locator(".indicator-authorization");
+    await panel.getByRole("textbox").fill("qa-admin");
+    await panel.getByRole("checkbox", { name: "指标研发" }).check();
+    await panel.getByRole("button", { name: "确认授权" }).click();
+    await expect(page.getByRole("alertdialog")).toContainText("qa-admin");
+    approved = false;
+    await page.evaluate(() => window.dispatchEvent(new Event("app:refresh-ai-availability")));
+    await expect(panel).toContainText("待安全批准");
+    await expect(page.getByRole("alertdialog")).toHaveCount(0);
+    await expect(panel.getByRole("textbox")).toHaveCount(0);
+    expect(methods.every(method => method === "GET")).toBe(true);
+  });
+
+  test("read-only mobile view distinguishes unverified availability and unapproved sources", async ({ page }, info) => {
+    await installFixtures(page, "readonly", "en-US");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ colorScheme: "dark" });
+    const requests: string[] = [];
+    let approved = true;
+    await page.route(endpoint, route => {
+      requests.push(route.request().method());
+      return route.fulfill({ json: { data: approved ? {
+        ...preview, status: "published", users: ["qa-reader"], purposes: ["ask"], indexGeneration: "b".repeat(64),
+      } : { status: "review_required", users: [], purposes: [], metrics: [], tables: [] } } });
+    });
+    await page.goto("/system-management/ai");
+    const panel = page.locator(".indicator-authorization");
+    await expect(panel).toContainText("Authorized and published");
+    await expect(panel.locator(".ai-probes .ai-pill")).toHaveText(["Not verified", "Not authorized"]);
+    await expect(panel.getByRole("textbox")).toBeDisabled();
+    await expect(panel.getByRole("checkbox", { name: "Metric questions" })).toBeDisabled();
+    await expect(panel.getByRole("button", { name: "Confirm authorization" })).toHaveCount(0);
+    await expect(panel.getByRole("button", { name: "Revoke authorization" })).toHaveCount(0);
+    expect(await panel.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+    await panel.evaluate(node => node.scrollIntoView({ block: "start" }));
+    await page.screenshot({ path: info.outputPath("authorization-mobile.png"), animations: "disabled" });
+    approved = false;
+    await page.evaluate(() => window.dispatchEvent(new Event("app:refresh-ai-availability")));
+    await expect(panel).toContainText("Security approval required");
+    await expect(panel).not.toContainText("qa-reader");
+    await expect(panel.getByRole("textbox")).toHaveCount(0);
+    expect(requests.every(method => method === "GET")).toBe(true);
+  });
+});
+
 test.describe("Encrypted AI connections", () => {
 
   async function configure(page: Page, role: PermissionMode = "admin", language = "zh-CN") {

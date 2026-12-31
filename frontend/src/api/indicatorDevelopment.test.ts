@@ -24,6 +24,19 @@ test("PR2 V03 retains distinct denominators, candidate identity, evidence and br
   assert.throws(() => parseDevelopmentAnswer(frozen, "different request"));
 });
 
+test("a registered zero-denominator rule uses its target's verified reference", () => {
+  const sample = structuredClone(frozen);
+  const branch = sample.development.branches[0]!;
+  const parent = branch.zeroDenominator.parent!;
+  const fact = branch.target.candidates.find(item => item.registration.citation.assetId === parent.assetId)!;
+  parent.indicatorReference = "e".repeat(64);
+  assert.throws(() => parseDevelopmentAnswer(sample, query));
+  fact.registration.citation.indicatorReference = parent.indicatorReference;
+  assert.doesNotThrow(() => parseDevelopmentAnswer(sample, query));
+  parent.indicatorReference = "../";
+  assert.throws(() => parseDevelopmentAnswer(sample, query));
+});
+
 test("request conditions keep the full context of an unambiguous excerpt", () => {
   const sample = structuredClone(frozen);
   sample.development.query += "按日统计，分母不含作废订单。";

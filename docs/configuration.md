@@ -154,6 +154,7 @@ rollback and remaining integration gates are documented in
 | --- | --- |
 | AI 管理 / `GET, PUT /api/system/ai-llm-daily-quota` | 每日上限为 `item_value` 正整数，模型与两项开关等字段在 `ext_json`。优先执行部署应急停用，模型可用性还依赖 Key 和并发配置。 |
 | AI 管理 / `GET, PUT /api/system/rag-search-config` | 从保留 DB 配置读取。旧记录缺少模式时按现有规则推导。当前页面将外部 `strategy` 作为只读状态展示，兼容 API 可写该保留字段，外部检索的实际算法由外部服务决定。 |
+| AI 管理 / `GET, PUT /api/system/indicator-authorization` | 查看已审范围，按登录账号和用途确认、收窄或撤销。决定与回执在[受信指标目录](#受信指标检索)中单独持久化，默认未授权。 |
 | 站点品牌 / `GET, PUT /api/system/branding-config`、`POST …/reset`、`POST …/assets/{kind}` | 共用 DB 中的双语站点、首页、登录和外观字段；访客经 `GET /api/system/public-config` 读取。页脚仅支持外链显示开关。固定关闭的快速登录没有可运营开关。 |
 | 首页推荐 / `GET, POST /api/system/search-hot-keywords`、`PUT, DELETE …/{id}`、`PATCH …/{id}/status`、`POST …/restore-defaults` | DB 中的关键字、分类、排序和启用状态。ID 和时间戳由存储生成。公开接口仍应用分类、鉴权和启用过滤。门户只对与内置默认项的分类、文案完全相同的条目显示双语标签；公开接口不区分同文同类条目的来源。管理页和点击提交仍使用原文，其余推荐内容原样展示。 |
 | 首页推荐分组 / `GET, PUT /api/system/search-hot-keywords/groups` | 保留参数 `p_code_item.ext_json` 的 `HOME_RECOMMENDATION_GROUPS/DEFAULT` 行。默认问 AI 示例、指标研发、热门搜索依次为 10、20、30，默认显示。首次更改时写入，旧库读取缺省值。普通启动、升级及 NO_UPDATE 保留保存值，主动演示重置读取经审核的 `homepage.groups`。 |
@@ -234,19 +235,24 @@ Use **System management → AI management** to save both switches and the non-se
 
 后端原生启动入口在 External 模式下为普通流式问答及指标研发使用同一套配置。两个用途分别审批，默认均未授权。先满足 External 的服务根地址与表字段服务认证要求，以及问答总开关和模型配置。研发还要求研发子开关。服务根地址必须与指标审批完全相符，指标 Token 必须独立。
 
-在后端配置 `DAP_INDICATOR_SEARCH_DIR`，使用规范绝对路径。仅使用由后端账户独占的持久目录（0700）、普通文件（0600）和支持持久化写入的本机文件系统。目录内包含以下内容。
+在后端配置 `DAP_INDICATOR_SEARCH_DIR`，使用规范绝对路径。仅使用由后端账户独占的持久目录（0700）、普通文件（0600）和支持持久化写入的本机文件系统。仅支持具备 `metric_identity_dir` 和[稳定身份登记](#指标身份登记和恢复)的文件型 SQLite。PostgreSQL 的表字段投影继续可用，指标类型返回不支持。
+
+**标准授权的先决条件**　[服务间协议](catalog-snapshot.md#指标标准授权协议)默认关闭。只有在独立安全批准覆盖目标版本、信任边界及恢复流程后，受信运维流程才能交付评审记录。现阶段仅支持 `public_demo` 固定模拟数据。对照当前发布的种子，检查全部 16 个指标的稳定身份、编码、名称、含义、登记公式、业务口径、来源和逐属性依赖。禁止自动纳入新指标、任意敏感值或未审依赖。依赖不授予独立表字段搜索权。账号或用途可以收窄，实际使用者仍需具备整个已审范围的读取权限。
 
 | 文件 | 来源与校验 |
 | --- | --- |
-| `projection.json` | 与 [指标导出审批](catalog-snapshot.md#dap-侧-typed-指标候选与权威回查)相同的当前策略。只含审核的身份、属性与依赖。 |
-| `approval.json` | 受信管理员在核对发布证据后安装的 JSON 对象。仅允许 `profile`（当前数据库配置名）、`serviceUrl`（批准的根地址）、`purposes`（由 `ask` 和 `development` 中已批准的用途组成的非空数组）、`publication`（完整且已独立批准的 [发布回执](../examples/typed_indicator_v1/README.md)对象）。 |
+| `projection.json` | 受信流程核实的完整投影清单。专用快照监听的 `--typed-indicator-policy` 必须指向同一文件。 |
 | `service.token` | 指标服务独立 Secret，1 至 4096 个可打印、非空格 ASCII 字符。不可与表字段服务 Token 共用。 |
-| `last-approval.json` | DAP 记录上次观察到的审批及用途。所有工作进程通过本机排他文件锁共享。不得删除、编辑或回滚。 |
-| `retired-<代次摘要>` | DAP 持久化的停用标记，由后端创建。按代次在所有请求间共享。不得删除以恢复旧授权。 |
+| `reviewed-admission.json` | 独立批准后提供，最大 4096 字节。仅允许下述七个字段。不得由业务授权界面或维护任务生成。 |
+| `admission.sqlite3` 与 `admission-<序号>` | DAP 在应用库之外持久化授权、撤销、发布记录及独立的顺序校验标记。保留全部历史，禁止编辑、删除或用备份覆盖。 |
 
-每个隔离进程按题读取文件，审批和凭据不经浏览器或模型传递。仅支持已登记稳定身份账本的文件型 SQLite。PostgreSQL 的表字段投影继续可用，指标类型返回不支持。已选 External 时，指标未配置、服务失败或过期均不会转为本地检索。保留 Local 的基础目录能力。已启用的旧 Hybrid 行在管理员完成迁移前不能启动类型化指标检索。显式保存 External 后仍需按用途单独审批。本设置不改变普通门户搜索、COUNT 或匿名权限。
+评审记录中的 `protocol` 固定为 `indicator-admission/1`，`profile` 固定为 `public_demo`。`catalogId` 和 `workloadId` 必须与目录及受信构建主体一致。`review` 是可追溯的评审材料摘要，`queryCertificate` 是查询叶证书 DER 字节的 SHA-256 摘要，`modelRevision` 是已核验的目标模型修订。三个摘要均为 64 位小写十六进制值。记录仅用于校验已批准的绑定。测试材料、代码复审或摘要本身不能替代独立安全批准。
 
-状态读取只核验本地准入。服务是否可达、索引是否仍有效、是否有候选依赖实际检索。撤下审批、减少用途、改变已批准地址、策略失效或代次冲突后先停用该代，重新签发及发布，以原子替换方式更新获批文件。没有可用的持久撤销记录时保持停用。部署、迁移和退回见[部署手册](../DEPLOYMENT.md#启用受信指标候选)。
+**授权与诊断**　管理员在[指标授权与索引](ai-indicator-development.md#确认标准授权)中确认受众及用途。使用者不需要手工计算摘要或搬运回执。每次真实发布由服务提交回执，门户核验后记录代次和授权版本。同范围的正常发布、兼容升级或重启无需逐次人工签收。标准授权的能力检查会对符合条件的用途执行在线探测，实际查询另行核验。问答总开关、研发子开关、表字段健康状态、指标发布状态和当前账号两个用途的可用性须分别检查。
+
+**现有部署兼容**　尚未登记标准授权的旧实例继续识别 `approval.json`，其中包含 `profile`、`serviceUrl`、`purposes` 和独立核实的 [`publication`](../examples/typed_indicator_v1/README.md)。旧实例的 `last-approval.json` 与 `retired-<代次摘要>` 必须保留。旧配置本地预检继续绑定同一工作负载账号。发现评审文件、标准授权数据库或顺序标记后不得退回旧回执。配置损坏、停用历史不连续或凭据缺失时保持拒绝，按[部署手册](../DEPLOYMENT.md#启用受信指标候选)处理。
+
+每个隔离进程按题复核。凭据、证书、完整回执和票据不传给浏览器或模型。已选 External 时，指标未配置、服务失败或授权失效均不会转为本地检索。保留 Local 的基础目录能力。已启用的旧 Hybrid 行在管理员完成迁移前不能启动类型化指标检索。显式保存 External 后仍需按用途授权。本设置不改变普通门户搜索、COUNT 或匿名权限。
 
 ### 模型与检索凭据
 

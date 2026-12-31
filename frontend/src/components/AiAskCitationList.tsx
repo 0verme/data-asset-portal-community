@@ -33,7 +33,9 @@ function CitationRow({ row, target, onNavigate }: CitationRowProps) {
         aria-label={title === viewName ? viewLabel : `${viewLabel} · ${title}`}
         aria-describedby={relevanceId}
         onClick={() => {
-          const link = businessEvidenceLink(item);
+          const link = item.indicatorReference
+            ? `/api/ai/indicator-evidence/ask/${item.indicatorReference}`
+            : businessEvidenceLink(item);
           if (link) window.location.assign(link);
           else onNavigate(target);
         }}

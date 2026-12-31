@@ -2607,6 +2607,76 @@ test("field rules and distinct codes stay readable in the answer and expanded ci
   expect(await page.locator(".sp-ai-citation-details").innerText()).toContain(rule);
 });
 
+for (const purpose of ["ask", "development"] as const) {
+  test(`session-bound indicator citations use only the verified ${purpose} route`, async ({ page, browserName }) => {
+    await mockPortalApis(page, { typedAssetModules: true });
+    await page.route("**/api/auth/me", route => route.fulfill({
+      json: { data: { user: "qa-owner", role: "admin", permissions: ["indicator:read", "metadata:read", "asset:read"] } },
+    }));
+    await page.route("**/api/ai/status", route => route.fulfill({
+      json: { enabled: true, indicatorDevelopment: true, indicatorDevelopmentScope: `signed_in:${"c".repeat(64)}` },
+    }));
+    const refs = new Map<string, string>();
+    function ref(code: string) {
+      if (!refs.has(code)) refs.set(code, String(refs.size + 1).repeat(64));
+      return refs.get(code)!;
+    }
+    const indicator = typedAnswer("indicator");
+    const query = "请核对指标口径";
+    const sample = JSON.parse(readFileSync(new URL("./fixtures/indicator-development/V03.json", import.meta.url), "utf8"),
+      (_key, value) => value?.assetType === "indicator" ? { ...value, indicatorReference: ref(value.assetId) } : value);
+    const response = {
+      ...indicator,
+      candidates: indicator.candidates.map(item => ({ ...item, indicatorReference: ref(item.assetId) })),
+      citations: indicator.citations.map(item => ({ ...item, indicatorReference: ref(item.assetId) })),
+    };
+    await page.route("**/api/ai/ask/stream", route => route.fulfill(purpose === "ask" ? sseResponse(response, query) : {
+      contentType: "text/event-stream",
+      body: executionEvent("step_start", "planning", "拆解指标与公式分支。", { intent: "indicator_development" })
+        + executionEvent("step_complete", "planning", "已完成指标拆解。", {})
+        + executionEvent("answer", "answer", "", { response: sample })
+        + executionEvent("done", "done", "", { status: "completed", reasonCode: "partial_results" }),
+    }));
+    const code = purpose === "ask" ? "SYNTH_INDICATOR_001" : "LIB303";
+    const endpoint = `/api/ai/indicator-evidence/${purpose}/${ref(code)}`;
+    const paths: string[] = [];
+    await page.route("**/api/ai/indicator-evidence/**", route => {
+      paths.push(new URL(route.request().url()).pathname);
+      // Playwright WebKit cannot fulfill a redirect. Exercise the denied path there:
+      // a stale locator must never fall back to a direct catalog lookup.
+      if (browserName === "webkit") return route.fulfill({ status: 404, contentType: "text/html", body: "Unavailable" });
+      return route.fulfill({ status: 303, headers: { Location: `/indicator-maintenance/${code}` } });
+    });
+    await page.goto("/");
+    if (purpose === "development") await page.getByRole("button", { name: "自定义研发目标", exact: true }).click();
+    await page.locator(".sp-search-field input").fill(purpose === "ask" ? query : sample.development.query);
+    await page.locator(".sp-ask-btn").click();
+    const source = purpose === "ask"
+      ? page.getByRole("button", { name: /^查看指标详情：SYNTH_INDICATOR_001/ })
+      : page.locator('.sp-development [data-section="confirm"] a').first();
+    await expect(source).toBeVisible();
+    if (purpose === "development") {
+      await expect(source).toHaveAttribute("href", endpoint);
+      for (const link of await page.locator(".sp-development a").all()) {
+        const label = await link.textContent();
+        const target = [...refs.keys()].find(candidate => label?.includes(candidate));
+        expect(target).toBeTruthy();
+        await expect(link).toHaveAttribute("href", "/api/ai/indicator-evidence/development/" + ref(target!));
+      }
+    }
+    await expect(page.locator("body")).not.toContainText(ref(code));
+    expect(await page.evaluate(() => history.state?.dapCompletedAskV1)).toBeFalsy();
+    await source.click();
+    await expect.poll(() => paths).toEqual([endpoint]);
+    if (browserName === "webkit") {
+      await expect(page.locator("body")).toHaveText("Unavailable");
+      expect(new URL(page.url()).pathname).toBe(endpoint);
+      return;
+    }
+    await expect.poll(() => new URL(page.url()).pathname).toBe(`/indicator-maintenance/${code}`);
+  });
+}
+
 test("registered indicator facts render literally and restore with their citation", async ({ page }) => {
   const query = "SYNTH_INDICATOR_001 的登记定义、计算公式和统计口径是什么？";
   const name = "合成运行率`估算";

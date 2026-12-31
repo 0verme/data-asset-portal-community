@@ -16,8 +16,13 @@ export function clearCompletedAsk(): void {
 }
 
 export function hasBusinessAnswer(events: AiAskExecutionEvent[]): boolean {
-  return events.some(frame => frame.data?.choices || (frame.event === "answer"
-    && (frame.data?.["response"] as AiAskResponse | undefined)?.citations?.some(businessEvidenceLink)));
+  return events.some(frame => {
+    if (frame.data?.choices) return true;
+    if (frame.event !== "answer") return false;
+    const answer = frame.data?.["response"] as AiAskResponse | undefined;
+    return answer?.citations?.some(businessEvidenceLink)
+      || answer?.candidates?.some(candidate => candidate.indicatorReference);
+  });
 }
 
 export function saveCompletedAsk(owner: string, query: string, scope: string, events: AiAskExecutionEvent[]): void {

@@ -29,6 +29,7 @@ export type AiAskAssetType = "table" | "field" | "report" | "indicator" | "api" 
 export type AiAskAssetId = number | string;
 
 export interface AiAskCandidate {
+  indicatorReference?: string;
   assetId: AiAskAssetId;
   fieldId?: number | null;
   assetType: AiAskAssetType;
@@ -51,6 +52,7 @@ export interface AiAskCandidate {
 }
 
 export interface AiAskCitation {
+  indicatorReference?: string;
   assetId: AiAskAssetId;
   assetType: AiAskAssetType;
   fieldId?: number | null;
@@ -313,6 +315,14 @@ function metadataCountToStatisticalResult(count: AiMetadataCount): AiAskStatisti
   };
 }
 
+function parseIndicatorReference(assetType: unknown, reference: unknown) {
+  if (reference === undefined) return undefined;
+  if (assetType !== "indicator" || typeof reference !== "string" || !/^[0-9a-f]{64}$/.test(reference)) {
+    throw new Error("Invalid indicator reference.");
+  }
+  return reference;
+}
+
 function parseCandidate(value: unknown): AiAskCandidate {
   if (!isRecord(value)) throw new Error("Invalid AI ask candidate.");
   const assetId = value["assetId"];
@@ -321,6 +331,7 @@ function parseCandidate(value: unknown): AiAskCandidate {
   const relevance = value["relevance"];
   const retrievalSource = value["retrievalSource"];
   const rawMatchEvidence = value["matchEvidence"];
+  const reference = parseIndicatorReference(assetType, value["indicatorReference"]);
   const optionalFieldId = fieldId === undefined ? null : fieldId;
   const validType = assetType === "table" || assetType === "field"
     || assetType === "report" || assetType === "indicator" || assetType === "api" || assetType === "root" || assetType === "code_table";
@@ -408,6 +419,7 @@ function parseCandidate(value: unknown): AiAskCandidate {
     layer: value["layer"],
     source: "dap_catalog",
     ...(retrievalSource === undefined ? {} : { retrievalSource }),
+    ...(reference === undefined ? {} : { indicatorReference: reference }),
     ...(rawMatchEvidence === undefined ? {} : { matchEvidence: rawMatchEvidence as string[] }),
     matchReason: value["matchReason"],
     relevance,
@@ -507,7 +519,17 @@ export function parseAiAskResponse(value: unknown): AiAskResponse {
     ) {
       throw new Error("Invalid AI ask citation.");
     }
+    const reference = parseIndicatorReference(assetType, citation["indicatorReference"]);
+    if (reference) {
+      const candidate = candidates.find(item => item.assetType === "indicator" && item.assetId === assetId);
+      if (!candidate || (candidate.indicatorReference && candidate.indicatorReference !== reference)) {
+        throw new Error("Inconsistent indicator reference.");
+      }
+      // Never route a citation with a session-bound locator by its raw catalog code.
+      candidate.indicatorReference = reference;
+    }
     return {
+      ...(reference && { indicatorReference: reference }),
       assetId: assetId as AiAskAssetId,
       assetType: assetType as AiAskAssetType,
       fieldId: fieldId as number | null,

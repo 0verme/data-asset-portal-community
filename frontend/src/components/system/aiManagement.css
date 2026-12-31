@@ -291,3 +291,49 @@
   .ai-credential .ai-key-actions button { margin-left: auto; }
   .ai-credential .ai-key-actions button + button { margin-left: 0; }
 }
+
+.ai-settings-grid .indicator-authorization {
+  grid-column: 1 / -1;
+  min-width: 0;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.55;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  overflow-wrap: anywhere;
+}
+.indicator-authorization > summary {
+  padding: 18px var(--ai-pad) 12px;
+  flex-wrap: wrap;
+  font-size: 16px;
+}
+.indicator-authorization > summary:focus-visible { outline-offset: -3px; }
+.indicator-authorization .ai-form > .ai-line { margin-bottom: 12px; }
+.indicator-authorization .ai-line button { margin-inline-start: auto; }
+.indicator-authorization .ai-actions { margin-bottom: 0; }
+.ia-diagnostics .ai-probes { margin-bottom: 0; }
+.ia-diagnostics small { margin-top: 7px; }
+.ia-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ai-pad); }
+.ia-preview, .ia-controls { display: grid; min-width: 0; gap: 14px; align-content: start; }
+.ia-preview code { display: block; margin-top: 4px; }
+.ia-preview summary { color: var(--accent-soft-color); }
+.ia-preview details[open] summary svg { transform: rotate(90deg); }
+.ia-preview ul {
+  padding: 0 12px;
+  margin-block: 8px 0;
+  list-style: none;
+  max-height: 16rem;
+  overflow-y: auto;
+  background: var(--surface-2);
+  border-radius: var(--radius-sm);
+}
+.ia-preview li { padding-block: 8px; }
+.ia-preview li + li { border-top: 1px solid var(--line); }
+.ia-preview li code { display: inline; }
+.ia-controls textarea { display: block; margin-block: 5px; width: 100%; }
+@container ai-page (max-width: 760px) {
+  .ia-columns { grid-template-columns: minmax(0, 1fr); }
+  .indicator-authorization > summary { font-size: 15px; }
+}

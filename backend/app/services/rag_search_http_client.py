@@ -110,6 +110,7 @@ class RagSearchHttpClient:
         expected_generation: str | None = None,
         on_request_start: Callable[[], None] | None = None,
         check_response: Callable[[httpx.Response, bytes], None] | None = None,
+        admission=None,
     ) -> bytes:
         if not token:
             raise RagHttpClientError("service_unavailable")
@@ -156,6 +157,13 @@ class RagSearchHttpClient:
                     json=json_body,
                     timeout=max(0.001, timeout_ms / 1000),
                 )
+                if admission is not None:
+                    request.headers["X-DAP-Indicator-Protocol"] = "indicator-admission/1"
+                    request.headers["Content-Type"] = "application/json"
+                    if json_body is None:
+                        request.headers["X-DAP-Indicator-Probe"] = "1"
+                    else:
+                        request.headers["X-DAP-Indicator-Admission"] = admission(request.content)
                 if on_request_start is not None:
                     on_request_start()
                 response = self._client.send(
@@ -185,6 +193,10 @@ class RagSearchHttpClient:
                     raise RagHttpClientError("cancelled") from None
                 raise RagHttpClientError("service_unavailable") from None
             content = bytes(chunks)
+            if admission is not None and response.is_success and (
+                response.headers.get_list("X-DAP-Indicator-Protocol") != ["indicator-admission/1"]
+            ):
+                raise RagHttpClientError("unsupported_version")
             if check_response is not None:
                 check_response(response, content)
             else:
@@ -256,6 +268,16 @@ class RagSearchHttpClient:
             raise RagHttpClientError("invalid_response") from None
         raise RagHttpClientError(error.code)
 
+    def probe_indicators(self, config, *, token, generation):
+        def verify(response, body):
+            if (response.status_code != 204 or body
+                    or response.headers.get_list("Index-Generation") != [generation]):
+                raise RagHttpClientError("unverified")
+
+        self._request("POST", self._endpoint(config, "/api/v2/search"), token=token,
+                      timeout_ms=min(config.timeout_ms, 3000), expected_generation=generation,
+                      admission=True, check_response=verify)
+
     def search_indicators(
         self,
         config: RagSearchConfig,
@@ -265,6 +287,7 @@ class RagSearchHttpClient:
         expected_generation: str,
         cancel_event: threading.Event | None = None,
         on_request_start: Callable[[], None] | None = None,
+        admission=None,
     ) -> SearchResult:
         """Wire-only transport. Call through TypedIndicatorSearch for authorization."""
         try:
@@ -276,7 +299,7 @@ class RagSearchHttpClient:
         content = self._request(
             "POST", self._endpoint(config, "/api/v2/search"), token=token,
             timeout_ms=config.timeout_ms, json_body=request, expected_generation=generation,
-            cancel_event=cancel_event, check_response=self._check_typed_response,
+            cancel_event=cancel_event, check_response=self._check_typed_response, admission=admission,
             on_request_start=on_request_start,
         )
         try:

@@ -868,6 +868,79 @@
     }
   },
   "aiManagement": {
+    "authorization": {
+      "title": "Metric authorization and index",
+      "status": {
+        "loading": "Verifying",
+        "unconfigured": "Not configured",
+        "review_required": "Security approval required",
+        "pending": "Awaiting authorization",
+        "authorized": "Authorized, awaiting publication",
+        "published": "Authorized and published",
+        "unavailable": "Temporarily unavailable",
+        "denied": "Access denied"
+      },
+      "hint": {
+        "unconfigured": "A trusted metric catalog has not been configured. Ask operations to configure the service and catalog.",
+        "review_required": "Independent security approval is missing. Verify query admission and identity continuity first.",
+        "pending": "Review the destination, sources and dependencies, then select accounts and purposes. Operations can build the index after authorization.",
+        "authorized": "The scope is authorized. Ask operations to build and publish the metric index.",
+        "published": "The publication receipt is verified. Rebuilds within the current scope need no further authorization.",
+        "unavailable": "Authorization could not be verified. Check the endpoint, source catalog and registered identities before refreshing."
+      },
+      "service": "Target search service",
+      "catalog": "Source catalog",
+      "metrics": "Metrics and allowed attributes ({{total}})",
+      "dependencies": "Approved dependencies ({{tables}} tables, {{fields}} fields)",
+      "attribute": {
+        "code": "Code",
+        "name": "Name",
+        "meaning": "Definition",
+        "formula": "Registered formula",
+        "caliber": "Business rules"
+      },
+      "separator": ", ",
+      "tableOnly": "Table dependency only",
+      "scopeRule": "Only verified metrics and dependencies are in scope. New metrics require review. Dependencies grant no additional data access.",
+      "index": "Metric index",
+      "generation": "Index generation",
+      "verified": "Published and verified",
+      "unpublished": "Unpublished",
+      "thisAccount": "Current account",
+      "purpose": {
+        "ask": "Metric questions",
+        "development": "Metric development"
+      },
+      "usage": {
+        "ask": "Look up registered metrics and business rules.",
+        "development": "Break down goals, match metrics and reuse registered formulas."
+      },
+      "outside": "Not authorized",
+      "inactive": "Unavailable",
+      "ready": "Available",
+      "unchecked": "Not verified",
+      "recheckHint": "If a purpose is unavailable, check this account’s authorization, AI settings and search service.",
+      "users": "Authorized accounts",
+      "userHint": "Enter one exact account per line, up to 32. Each account needs read access to the entire scope.",
+      "userInvalid": "Remove duplicate accounts and check the account lengths and total count.",
+      "confirm": "Confirm authorization",
+      "confirmHint": "The listed accounts will be authorized for the selected purposes. Scope changes require a newly verified publication.",
+      "revokeOnly": "The saved grant is suspended. It can only be revoked until the source is verified.",
+      "revokeTitle": "Revoke all metric authorization?",
+      "revoke": "Revoke authorization",
+      "revokeHint": "The listed accounts will lose access to metric retrieval under this authorization.",
+      "saved": "Authorization saved.",
+      "revoked": "Authorization revoked.",
+      "refresh": "Refresh authorization",
+      "refreshHint": "The preview is incomplete. Refresh and review the scope again.",
+      "error": {
+        "denied": "This account cannot view or change metric authorization.",
+        "unavailable": "Unable to read authorization. Check the service version and connection, then try again.",
+        "stale": "The scope or source has changed. Refresh and review it again.",
+        "invalid": "Check the exact accounts, purposes and read permissions for the entire scope.",
+        "unknown": "We could not confirm the result. Refresh to check the current authorization before continuing."
+      }
+    },
     "connection": {
       "refresh": "Refresh diagnostics",
       "title": "Model service",
