@@ -1,3 +1,4 @@
+import { refreshAiAvailability } from "../../hooks/useAiAvailability.ts";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { CaretDown, Check, Gauge, Info, Power, Sparkle } from "@phosphor-icons/react";
@@ -117,6 +118,7 @@ export function AiLlmDailyQuotaPanel({ canEdit }: { canEdit: boolean }) {
     setSaved(false);
     try {
       const value = await updateAiLlmDailyQuota(changes);
+      refreshAiAvailability();
       if (split && changes.enabled === false && dirty) {
         // Stopping an active service must never submit or discard unsaved fields.
         setQuota(value);

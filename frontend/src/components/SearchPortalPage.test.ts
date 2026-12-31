@@ -117,7 +117,7 @@ test("portal scope parsing is the shared whitelist parser", async () => {
 test("recommendations load independently, hide when empty or failed, and reuse search clicks", async () => {
   const source = await readFile(searchPagePath, "utf8");
 
-  assert.match(source, /getPortalRecommendations\(developmentAllowed\)/);
+  assert.match(source, /getPortalRecommendations\(canDevelop\)/);
   assert.match(source, /\.catch\(\(\) => \{/);
   assert.match(source, /setHotKeywords\(\[\]\)/);
   assert.match(source, /hotTags\.length > 0 \?/);
@@ -221,9 +221,10 @@ test("Ask AI button stays interactive on empty input, focuses the search box wit
 test("AI is explicitly enabled, Enter remains traditional search, and model requests are isolated", async () => {
   const source = await readFile(searchPagePath, "utf8");
 
-  assert.match(source, /getAiAskAvailability\(request.signal\)/);
-  assert.match(source, /if \(request\.signal\.aborted\) return;\s*onCapability\(status\)/);
-  assert.match(source, /if \(request\.signal\.aborted\) return;[\s\S]*?code === 401 \|\| code === 403[\s\S]*?onCapability\(\{ enabled: false \}\);[\s\S]*?onCapability\(\);/);
+  const availability = await readFile(new URL("../hooks/useAiAvailability.ts", import.meta.url), "utf8");
+  assert.match(availability, /getAiAskAvailability\(request.signal\)/);
+  assert.match(availability, /if \(request\.signal\.aborted\) return;\s*onCapability\(status\)/);
+  assert.match(availability, /if \(request\.signal\.aborted\) return;[\s\S]*?code === 401 \|\| code === 403[\s\S]*?onCapability\(\{ enabled: false \}\);[\s\S]*?onCapability\(\);/);
   assert.match(source, /if \(event\.key === "Enter" && !event\.nativeEvent\.isComposing && event\.keyCode !== 229\) doSearch\(\)/);
   assert.match(source, /onClick=\{\(\) => runAiAsk\(query\)\}/);
   assert.match(source, /askAiWithExecution\(\s*question/);

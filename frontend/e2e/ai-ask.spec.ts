@@ -2837,27 +2837,23 @@ test("metric studio does not submit when the server denies development", async (
   expect(fixture.asked).toEqual([]);
 });
 
-test("metric studio waits for current group settings and retries independently of Ask", async ({ page }) => {
+test("metric studio and the rail stay usable when recommendations fail", async ({ page }) => {
   const { asked, searches } = await mockPortalApis(page, { typedAssetModules: true });
-  let recovery = false;
   let devRequests = 0;
   await page.route("**/api/ai/status", route => route.fulfill({ json: { enabled: true, indicatorDevelopment: true } }));
   await page.route("**/api/search/hot-keywords*", route => {
     if (new URL(route.request().url()).searchParams.has("includeDevelopment")) {
       devRequests += 1;
-      if (!recovery) return route.fulfill({ status: 503, json: {} });
+      return route.fulfill({ status: 503, json: {} });
     }
     return route.fulfill({ json: { items: [] } });
   });
   await page.goto("/#indicator-development");
-  const retry = page.getByRole("button", { name: "重新加载入口配置" });
-  await expect(retry).toBeVisible();
-  await expect(page.locator(".ms-guide, .workspace-development")).toHaveCount(0);
-  recovery = true;
-  await retry.click();
+  await expect.poll(() => devRequests).toBe(1);
+  await expect(page.locator(".sp-mode-toggle")).toHaveCount(0);
   await expect(page.locator(".ms-guide")).toBeVisible();
   await expect(page.locator(".workspace-development")).toBeVisible();
-  expect(devRequests).toBe(2);
+  expect(devRequests).toBe(1);
   const goal = page.locator("#portal-search-query");
   const object = page.getByLabel("统计对象", { exact: true });
   await goal.fill("本次研发目标");
@@ -2934,7 +2930,8 @@ test("metric studio keeps a stale group's late response out after revocation", a
   try {
     await page.goto("/");
     await expect.poll(() => inFlight).toBe(true);
-    await expect(page.locator(".workspace-development, .sp-mode-toggle, .sp-shortcut[data-module=development]")).toHaveCount(0);
+    await expect(page.locator(".workspace-development")).toBeVisible();
+    await expect(page.locator(".sp-mode-toggle, .sp-shortcut[data-module=development]")).toHaveCount(0);
     grant = false;
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
     await expect.poll(() => latestLoaded).toBe(true);
@@ -2945,4 +2942,115 @@ test("metric studio keeps a stale group's late response out after revocation", a
   await expect(page.locator(".workspace-development, .sp-mode-toggle, .sp-shortcut[data-module=development]")).toHaveCount(0);
   await expect(page.locator(".sp-portal")).not.toContainText("旧范围中的示例");
   expect(fixture.asked).toEqual([]);
+});
+
+function metricStatus(state: "disabled" | "denied" | "pending" | "unavailable" | "ready") {
+  const visible = state !== "disabled" && state !== "denied";
+  return {
+    enabled: state !== "pending",
+    indicatorDevelopmentEnabled: visible,
+    indicatorDevelopmentVisible: visible,
+    indicatorDevelopmentState: state,
+    indicatorDevelopmentScope: visible ? `signed_in:${"a".repeat(64)}` : undefined,
+    indicatorDevelopment: state === "ready" ? true : undefined,
+  };
+}
+
+test("metric studio distinguishes disabled, unconfirmed, pending and interrupted sessions, with safe recovery", async ({ page }, info) => {
+  const { asked, searches } = await mockPortalApis(page, { typedAssetModules: true });
+  await page.route("**/api/auth/me", route => route.fulfill({ json: { data: {
+    user: "metric-reader", role: "custom", permissions: ["indicator:read"],
+  } } }));
+  let state: Parameters<typeof metricStatus>[0] = "disabled";
+  let confirm = true;
+  await page.route("**/api/ai/status", route => {
+    expect(route.request().headers()["prefer"]).toEqual("indicator-development-state");
+    return confirm ? route.fulfill({ json: metricStatus(state) }) : route.fulfill({ status: 503, json: {} });
+  });
+  const entry = page.locator("#workspace-rail .workspace-development");
+  const retry = page.getByRole("button", { name: "重新检查 AI 状态" });
+  const refresh = () => page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await page.goto("/#indicator-development");
+  await expect(page.locator(".ms-unavailable h2")).toHaveText("指标研发已关闭");
+  await expect(entry).toHaveCount(0);
+  state = "denied";
+  await refresh();
+  await expect(page.locator(".ms-unavailable h2")).toHaveText("当前无法使用指标研发");
+  await expect(page.locator(".ms-unavailable")).not.toContainText("索引");
+  await expect(page.locator(".ms-stages, .ms-unavailable button, .sp-ask-btn, .workspace-development")).toHaveCount(0);
+  confirm = false;
+  await refresh();
+  await expect(retry).toBeVisible();
+  await expect(entry).toHaveCount(0);
+  confirm = true;
+  state = "pending";
+  await retry.click();
+  await expect(entry).toHaveAttribute("aria-current", "page");
+  await expect(page.locator(".ms-unavailable h2")).toHaveText("指标研发待配置");
+  await expect(page.locator(".ms-unavailable")).toContainText("联系管理员");
+  await expect(page.locator(".ms-unavailable")).not.toContainText("前往 AI 管理");
+  await expect(page.locator(".sp-ask-btn")).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath("pending-reader.png") });
+  state = "unavailable";
+  await retry.click();
+  await expect(entry).toBeVisible();
+  await expect(page.locator(".ms-unavailable h2")).toHaveText("指标研发暂不可用");
+  await expect(page.locator(".sp-ask-btn, .ms-guide")).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath("unavailable-reader.png") });
+  state = "ready";
+  await retry.click();
+  await expect(page.locator(".ms-guide")).toBeVisible();
+  await page.locator("#portal-search-query").fill("临时目标");
+  state = "unavailable";
+  await refresh();
+  await expect(page.locator(".ms-unavailable h2")).toHaveText("指标研发暂不可用");
+  state = "ready";
+  await retry.click();
+  await expect(page.locator("#portal-search-query")).toHaveValue("");
+  expect(asked).toEqual([]);
+  expect(searches).toEqual([]);
+});
+
+test("metric studio can be opened from the mobile menu in English dark mode", async ({ page }, info) => {
+  await mockPortalApis(page);
+  await page.route("**/api/auth/me", route => route.fulfill({ json: { data: {
+    user: "metric-reader", role: "custom", permissions: ["indicator:read"],
+  } } }));
+  await page.route("**/api/ai/status", route => route.fulfill({ json: metricStatus("pending") }));
+  await page.route("**/api/search/hot-keywords*", route => route.fulfill({ json: { items: [], groups: [] } }));
+  await page.addInitScript(() => localStorage.setItem("dap-language", "en-US"));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.goto("/");
+  await page.locator(".hamburger").click();
+  await page.getByRole("dialog").getByRole("button", { name: "Indicator studio" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect(page.locator(".ms-unavailable h2")).toHaveText("Metric development requires setup");
+  await expect(page.locator(".ms-unavailable")).toContainText("Contact an administrator");
+  await expectNoHorizontalOverflow(page);
+  await page.screenshot({ path: info.outputPath("pending-mobile.png") });
+});
+
+test("metric workspace drops a draft after an account change on another tab", async ({ page }) => {
+  const fixture = await mockPortalApis(page);
+  let user = "reader-a";
+  await page.route("**/api/auth/me", route => route.fulfill({ json: { data: {
+    user, role: "custom", permissions: ["indicator:read"],
+  } } }));
+  await page.route("**/api/ai/status", route => route.fulfill({ json: metricStatus(user === "reader-b" ? "denied" : "ready") }));
+  await page.goto("/#indicator-development");
+  const input = page.locator("#portal-search-query");
+  await input.fill("旧会话研发口径");
+  user = "reader-b";
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.locator(".uc-name")).toHaveText("reader-b");
+  await expect(page.locator(".workspace-development, .ms-guide, .sp-mode-toggle")).toHaveCount(0);
+  await expect(page.locator("body")).not.toContainText("旧会话研发口径");
+  user = "reader-c";
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(page.locator(".uc-name")).toHaveText("reader-c");
+  await expect(page.locator(".workspace-development")).toBeVisible();
+  await expect(input).toHaveValue("");
+  expect(fixture.asked).toEqual([]);
+  expect(fixture.searches).toEqual([]);
 });
