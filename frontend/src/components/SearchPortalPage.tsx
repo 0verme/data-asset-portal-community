@@ -997,6 +997,9 @@ export function SearchPortalPage({
   const applyCapability = useEffectEvent(() => {
     const changedScope = previousScope.current !== developmentScope;
     previousScope.current = developmentScope;
+    if (changedScope && !developmentRun.current && !developmentMode && hasBusinessAnswer(aiExecutionEvents)) {
+      resetSearchState();
+    }
     if (!canDevelop || changedScope) {
       // Lose stale drafts and evidence immediately. A temporary outage keeps
       // the workspace open for a recheck without resending the question.

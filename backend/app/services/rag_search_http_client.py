@@ -275,7 +275,7 @@ class RagSearchHttpClient:
                 raise RagHttpClientError("unverified")
 
         self._request("POST", self._endpoint(config, "/api/v2/search"), token=token,
-                      timeout_ms=min(config.timeout_ms, 3000), expected_generation=generation,
+                      timeout_ms=min(config.timeout_ms, 1500), expected_generation=generation,
                       admission=True, check_response=verify)
 
     def search_indicators(

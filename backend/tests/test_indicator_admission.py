@@ -341,3 +341,14 @@ class OnlineAdmissionTests(fixture.TypedSnapshotFixture):
             self.assertNotIn("synthetic-answer-unique", denied)
             self.assertNotIn("indicatorReference", denied)
             self.assertEqual(client.get(path).status_code, 404)
+
+    def test_status_bounds_each_purpose_probe_even_with_long_search_timeout(self):
+        from backend.app.services.rag_search_http_client import RagSearchHttpClient
+        config = wire.CONFIG.model_copy(update={"timeout_ms": 10000})
+        with patch.object(RagSearchHttpClient, "_request") as send:
+            client = RagSearchHttpClient()
+            self.addCleanup(client.close)
+            for _ in ("ask", "development"):
+                client.probe_indicators(config, token="synthetic", generation="a" * 64)
+            self.assertEqual(send.call_count, 2)
+            self.assertLessEqual(sum(call.kwargs["timeout_ms"] for call in send.call_args_list), 3000)

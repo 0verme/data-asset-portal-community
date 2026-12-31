@@ -664,7 +664,7 @@ export async function getAiAskAvailability(signal?: AbortSignal): Promise<AiAskA
   if (API_MODE !== "remote") return { enabled: false };
   const response = await requestRemote<unknown>("/ai/status", {
     signal, cache: "no-store", headers: { Prefer: "indicator-development-state" },
-    timeout: 5_000,
+    timeout: 9_000,
     suppressUnauthorizedEvent: true,
   });
   return parseAiAskAvailability(response);
