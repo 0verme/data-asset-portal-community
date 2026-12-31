@@ -961,9 +961,9 @@ def _register_ai_ask_routes(
                             )
                         if permitted:
                             permitted = await asyncio.to_thread(
-                                indicator_admission.validate_delivery, data, context.identity,
+                                indicator_admission.validate_delivery, data, getattr(context, "identity", None),
                                 "development" if development else "ask", receipt_at_start,
-                                request.cookies.get(SESSION_COOKIE_NAME),
+                                getattr(request, "cookies", {}).get(SESSION_COOKIE_NAME),
                             )
                     if not permitted:
                         fallback = _generic_failure_response()

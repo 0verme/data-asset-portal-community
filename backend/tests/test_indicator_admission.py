@@ -148,6 +148,9 @@ class OnlineAdmissionTests(fixture.TypedSnapshotFixture):
                 admission.references(self.user, "development", "one")
             item = dict(source="dap_catalog", assetType="indicator", assetId=code)
             answer = {"data": {"response": {"candidates": [item]}}}
+            for identity, session in ((self.user, None), (None, "one"), (None, None)):
+                self.assertFalse(admission.validate_delivery(answer, identity, "ask", binding, session))
+                self.assertNotIn("indicatorReference", item)
             self.assertTrue(admission.validate_delivery(answer, self.user, "ask", binding, "one"))
             self.assertEqual(item["indicatorReference"], ref)
             self.approve()
