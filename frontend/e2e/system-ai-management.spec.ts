@@ -284,6 +284,16 @@ test("AI management shows emergency and storage states while preserving the save
 
 test("the LLM panel saves the child switch and preserves it when Ask AI is turned off", async ({ page }) => {
   const requests = await installFixtures(page, "admin");
+  const entry = page.locator("#workspace-rail .workspace-development");
+  await page.route("**/api/ai/status", route => {
+    const writes = requests.filter(({ path, method }) => path === "/system/ai-llm-daily-quota" && method === "PUT");
+    const enabled = (writes.at(-1)?.body as { enabled?: boolean } | undefined)?.enabled === true;
+    return route.fulfill({ json: {
+      enabled, indicatorDevelopmentEnabled: enabled, indicatorDevelopmentVisible: enabled,
+      indicatorDevelopmentState: enabled ? "pending" : "disabled",
+      ...(enabled ? { indicatorDevelopmentScope: `signed_in:${"a".repeat(64)}` } : {}),
+    } });
+  });
   await page.goto("/system-management/ai");
   const panel = page.locator(".llm-quota-panel");
   const master = panel.getByRole("checkbox", { name: "启用 AI 问答服务" });
@@ -298,6 +308,7 @@ test("the LLM panel saves the child switch and preserves it when Ask AI is turne
   await expect(panel).toContainText("已保存");
   const updates = () => requests.filter(({ path, method }) => path === "/system/ai-llm-daily-quota" && method === "PUT");
   expect(updates()[0]?.body).toMatchObject({ enabled: true, indicatorDevelopmentEnabled: true });
+  await expect(entry).toBeVisible();
   await master.uncheck();
   await expect(child).toBeChecked();
   await expect(child).toBeDisabled();
@@ -307,6 +318,10 @@ test("the LLM panel saves the child switch and preserves it when Ask AI is turne
   expect(updates()[1]?.body).toMatchObject({ enabled: false });
   expect(updates()[1]?.body).not.toHaveProperty("indicatorDevelopmentEnabled");
   await expect(child).toBeChecked();
+  await expect(entry).toHaveCount(0);
+  await master.check();
+  await save.click();
+  await expect(entry).toBeVisible();
 });
 
 test("admin migrates a retired Hybrid row while keeping the remote strategy and proof", async ({ page }, testInfo) => {
@@ -1177,4 +1192,41 @@ test.describe("Encrypted AI connections", () => {
     }
     expect(calls).toEqual([]);
   });
+});
+
+test("metric workspace loads before the homepage, including refresh and return to AI management", async ({ page }, info) => {
+  const requests = await installFixtures(page, "admin");
+  await page.route("**/api/system/ai-llm-daily-quota", route => route.fulfill({ json: {
+    data: { ...quota, enabled: true, indicatorDevelopmentEnabled: true },
+  } }));
+  await page.route("**/api/system/menus", route => route.fulfill({ json: { items: [{
+    id: "1", code: "system", name: "系统管理", path: "/system-management", icon: "settings",
+    order: 1, status: "enabled", adminOnly: true, desc: "", navPlacement: "primary",
+  }] } }));
+  await page.route("**/api/ai/status", route => route.fulfill({ json: {
+    enabled: true, indicatorDevelopmentEnabled: true, indicatorDevelopmentVisible: true,
+    indicatorDevelopmentState: "pending", indicatorDevelopmentScope: `signed_in:${"a".repeat(64)}`,
+  } }));
+  await page.setViewportSize({ width: 1440, height: 960 });
+  const entry = page.locator("#workspace-rail .workspace-development");
+  await page.goto("/system-management/ai");
+  await expect(page.locator(".llm-quota-panel")).toContainText("今日剩余");
+  await expect(entry).toBeVisible();
+  await page.screenshot({ path: info.outputPath("system-entry.png") });
+  await page.reload();
+  await expect(entry).toBeVisible();
+  expect(requests.some(({ path }) => path === "/search/hot-keywords")).toBe(false);
+  await entry.click();
+  await expect(page.getByRole("heading", { name: "指标研发待配置" })).toBeVisible();
+  await expect(page.locator(".sp-ask-btn")).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath("pending-admin.png") });
+  await page.getByRole("button", { name: "前往 AI 管理" }).click();
+  await expect(page).toHaveURL(/\/system-management\/ai$/);
+  await expect(entry).toBeVisible();
+  await page.locator("#workspace-rail").getByRole("button", { name: "首页" }).click();
+  await expect(page.locator(".sp-stats")).toBeVisible();
+  await page.locator("#workspace-rail").getByRole("button", { name: "系统管理" }).click();
+  await expect(page).toHaveURL(/\/system-management\/param-dicts$/);
+  await expect(entry).toBeVisible();
+  expect(requests.some(({ path }) => path === "/ai/ask/stream")).toBe(false);
 });

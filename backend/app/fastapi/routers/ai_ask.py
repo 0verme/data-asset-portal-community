@@ -21,6 +21,8 @@ from urllib.parse import quote
 from ...application import SESSION_COOKIE_NAME, RequestContext
 from ...contracts.indicator_development import DevelopmentAnswer, IndicatorDevelopmentRequest
 from ...services import indicator_admission
+from ...services.ai_llm_settings import resolve_llm_settings
+from ...services.indicator_development import indicator_catalog_access
 from ...services.indicator_retrieval import IndicatorChannel, signed_channel
 from ...services.indicator_development_execution import IndicatorDevelopmentExecution, development_access, development_intent
 from ...contracts.ai_ask import AiAskAvailability, AiAskCandidate, AiAskRequest, AiAskResponse, AiAskStreamRequest, AskTarget
@@ -222,9 +224,36 @@ def _register_ai_ask_routes(
         except Exception:
             # Configuration errors fail closed and never disclose deployment data.
             enabled = False
-        access = development_access(context, authorization) if enabled else None
+        expanded = request.headers.get("Prefer") == "indicator-development-state"
+        response.headers["Vary"] = "Prefer"
+        state = None
+        access = None
+        if expanded:
+            # Stored switches are independent of model credentials, index readiness
+            # and the question provider's availability. Do not infer RBAC from any of them.
+            try:
+                settings = resolve_llm_settings()
+                prefs = settings.preferences
+                if not (prefs.enabled and prefs.indicator_development_enabled) or settings.availability == "forced_off":
+                    state = "disabled"
+                else:
+                    access = indicator_catalog_access(context, authorization)
+                    if access is None or (access[1] is None and signed_channel(typed_search_factory)):
+                        access = None
+                        state = "denied"
+                    elif not enabled or settings.runtime is None:
+                        state = "pending"
+                    else:
+                        state = "ready"
+            except Exception:
+                access = None
+                state = "denied"
+        elif enabled:
+            access = development_access(context, authorization)
+            if access is not None and access[1] is None and signed_channel(typed_search_factory):
+                access = None
         capabilities = {}
-        if enabled and context.identity is not None:
+        if enabled and context.identity is not None and (access is not None or not expanded):
             for factory in (ask_typed_search_factory, typed_search_factory):
                 if isinstance(factory, IndicatorChannel) and factory.external():
                     if factory.purpose == "development" and access is None:
@@ -233,11 +262,14 @@ def _register_ai_ask_routes(
                         context, authorization,
                     )
                     capabilities[factory.purpose] = factory.capability(*pair)
-        if access is not None and (
-            (signed_channel(typed_search_factory) and access[1] is None)
-            or capabilities.get("development", "configured") != "configured"
-        ):
-            access = None
+        capability = capabilities.get("development", "configured")
+        if access is not None and capability != "configured":
+            if not expanded:
+                access = None
+            elif capability in {"not_configured", "unsupported", "unauthorized"}:
+                state = "pending"
+            else:
+                state = "unavailable"
         scope = None
         if access is not None:
             profile, subject = access
@@ -254,7 +286,10 @@ def _register_ai_ask_routes(
         return AiAskAvailability(
             enabled=enabled,
             indicatorRetrieval=capabilities or None,
-            indicatorDevelopment=True if access is not None else None,
+            indicatorDevelopmentEnabled=(state not in {"disabled", "denied"}) if expanded else None,
+            indicatorDevelopmentVisible=(access is not None) if expanded else None,
+            indicatorDevelopmentState=state,
+            indicatorDevelopment=True if access is not None and state in {None, "ready"} else None,
             indicatorDevelopmentScope=scope,
         )
 
@@ -484,6 +519,16 @@ def _register_ai_ask_routes(
             )
             if access is None or (access[1] is None and await asyncio.to_thread(signed_channel, typed_search_factory)):
                 raise HTTPException(403, detail="指标研发未启用或当前会话无权使用。")
+            # A non-development phrase may normally route to ordinary Ask. Require
+            # execution admission first, before that branch, quota and worker startup.
+            if isinstance(typed_search_factory, IndicatorChannel) and await asyncio.to_thread(
+                typed_search_factory.external,
+            ):
+                capability = await asyncio.to_thread(typed_search_factory.capability, *access)
+                if capability == "unauthorized":
+                    raise HTTPException(403, detail="指标研发未启用或当前会话无权使用。")
+                if capability != "configured":
+                    raise HTTPException(503, detail="指标研发暂时无法使用。")
         development = requested_development and development_intent(payload.query)
         if requested_development and not development:
             payload = AiAskRequest(query=payload.query)

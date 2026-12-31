@@ -21,6 +21,8 @@ type IndicatorState = typeof indicatorStates[number];
 export interface AiAskAvailability {
   indicatorRetrieval?: Partial<Record<"ask" | "development", IndicatorState>>;
   indicatorDevelopment?: true;
+  indicatorDevelopmentState?: "disabled" | "denied" | "pending" | "unavailable" | "ready";
+  indicatorDevelopmentVisible?: true;
   indicatorDevelopmentScope?: string;
   enabled: boolean;
 }
@@ -441,12 +443,28 @@ export function parseAiAskAvailability(value: unknown): AiAskAvailability {
       }
     }
   }
-  if (result.enabled && value["indicatorDevelopment"] === true) {
-    result.indicatorDevelopment = true;
-    const scope = value["indicatorDevelopmentScope"];
-    if (scope === "strict" || scope === "internal" || (typeof scope === "string" && /^signed_in:[0-9a-f]{64}$/.test(scope))) {
-      result.indicatorDevelopmentScope = scope;
+  const granted = result.enabled && value["indicatorDevelopment"] === true;
+  const state = value["indicatorDevelopmentState"];
+  const visible = value["indicatorDevelopmentVisible"];
+  const enabled = value["indicatorDevelopmentEnabled"];
+  const scope = value["indicatorDevelopmentScope"];
+  const scoped = scope === "strict" || scope === "internal" || (typeof scope === "string" && /^signed_in:[0-9a-f]{64}$/.test(scope));
+  if (!("indicatorDevelopmentState" in value || "indicatorDevelopmentVisible" in value || "indicatorDevelopmentEnabled" in value)) {
+    // Older servers expose only an explicit execution grant. Never infer a
+    // missing entry permission from a retrieval status, role or local setting.
+    if (granted) {
+      result.indicatorDevelopmentState = "ready";
+      result.indicatorDevelopmentVisible = true;
+      result.indicatorDevelopment = true;
+      if (scoped) result.indicatorDevelopmentScope = scope;
     }
+  } else if (enabled === true && visible === true && scoped && (state === "pending" || state === "unavailable" || state === "ready")) {
+    result.indicatorDevelopmentVisible = true;
+    result.indicatorDevelopmentScope = scope;
+    result.indicatorDevelopmentState = state === "ready" && !granted ? "unavailable" : state;
+    if (state === "ready" && granted) result.indicatorDevelopment = true;
+  } else {
+    result.indicatorDevelopmentState = state === "disabled" && enabled === false && visible === false ? "disabled" : "denied";
   }
   return result;
 }
@@ -645,7 +663,7 @@ export async function getAiAskAvailability(signal?: AbortSignal): Promise<AiAskA
   if (typeof import.meta.env !== "undefined" && import.meta.env.VITE_API_MODE === "mock") return { enabled: true };
   if (API_MODE !== "remote") return { enabled: false };
   const response = await requestRemote<unknown>("/ai/status", {
-    signal, cache: "no-store",
+    signal, cache: "no-store", headers: { Prefer: "indicator-development-state" },
     timeout: 5_000,
     suppressUnauthorizedEvent: true,
   });

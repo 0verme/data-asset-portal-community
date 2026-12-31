@@ -1,3 +1,4 @@
+import { refreshAiAvailability } from "../../hooks/useAiAvailability.ts";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { z } from "zod";
@@ -157,6 +158,7 @@ export function RagSearchConfigPanel({ canEdit }: { canEdit: boolean }) {
         ...(managed && connection.credential !== undefined ? { credential: connection.credential } : {}),
         ...stored, enabled: config.enabled, retrievalMode: config.retrievalMode, serviceUrl, topK, timeoutMs,
       } : { enabled });
+      refreshAiAvailability();
       if (enabled === false && dirty) {
         setStored(value);
         setConfig(previous => ({ ...previous, enabled: false }));

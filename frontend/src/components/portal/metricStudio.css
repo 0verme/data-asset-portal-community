@@ -89,7 +89,7 @@
   .ms-number { margin-inline-start: auto; color: var(--ink-3); font: 13px var(--mono); }
   .ms-unavailable { padding-block: 48px; text-align: center; }
   .ms-unavailable h2 { font-size: 18px; font-weight: 600; }
-  .ms-unavailable button { margin-top: 12px; }
+  .ms-unavailable .ms-actions { justify-content: center; margin-top: 16px; }
   .sp-results { max-width: none; }
   .sp-development { container: studio / inline-size; }
   .sp-development h2 { margin-block: 8px; font-size: 20px; font-weight: 650; }
