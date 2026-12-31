@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { positiveCatalogId } from "../utils/catalogId.ts";
+import { catalogDetailPath, positiveCatalogId } from "../utils/catalogId.ts";
 import {
   ASSET_LAYOUT_OPTIONS,
   DEFAULT_ASSET_ROUTE,
@@ -442,12 +442,6 @@ export function parseInitialLocation(): LocationSnapshot {
   return notFound;
 }
 
-// The raw path segment "new" selects the creation page. Encode its first
-// character when it is a stored identifier so reloading stays on the record.
-function catalogSegment(value: string) {
-  return value === "new" ? "%6Eew" : encodeURIComponent(value);
-}
-
 export function buildPathname(
   module: LocationSnapshot["module"],
   moduleRoute: NavigationRoute | null | undefined,
@@ -467,20 +461,20 @@ export function buildPathname(
   if (module === "indicator") {
     if (route.page === "new") return "/indicator-maintenance/new";
     if (route.page === "edit" && route.id) {
-      return `/indicator-maintenance/${catalogSegment(route.id)}/edit`;
+      return catalogDetailPath("indicator", route.id) + "/edit";
     }
     if (route.page === "view" && route.id) {
-      return `/indicator-maintenance/${catalogSegment(route.id)}`;
+      return catalogDetailPath("indicator", route.id);
     }
     return "/indicator-maintenance";
   }
   if (module === "report") {
     if (route.page === "new") return "/report-assets/new";
     if (route.page === "edit" && route.code) {
-      return `/report-assets/${catalogSegment(route.code)}/edit`;
+      return catalogDetailPath("report", route.code) + "/edit";
     }
     if (route.page === "view" && route.code) {
-      return `/report-assets/${catalogSegment(route.code)}`;
+      return catalogDetailPath("report", route.code);
     }
     return "/report-assets";
   }

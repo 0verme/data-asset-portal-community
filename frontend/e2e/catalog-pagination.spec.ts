@@ -598,6 +598,23 @@ test('indicator late page responses cannot overwrite a newer search result', asy
   }
 });
 
+test('report references open a stored indicator named new without starting a draft', async ({ page }) => {
+  test.skip(!remote, 'Remote catalog detail navigation.');
+  await setupRemoteFixture(page);
+  const code = 'PAG_RPT_03';
+  const full = { ...report(3), relatedIndicators: [{ indicatorId: 'new' }] };
+  await page.route(url => url.pathname === '/api/reports/' + code, route => route.fulfill({ json: { data: full } }));
+  await page.route(url => url.pathname === '/api/indicators/new', route => route.fulfill({
+    json: { data: { ...indicator(1), id: 'new', sources: [] } },
+  }));
+  await page.goto('/report-assets/' + code);
+  const link = page.getByRole('dialog').locator('a[href^="/indicator-maintenance/"]');
+  await expect(link).toHaveAttribute('href', '/indicator-maintenance/%6Eew');
+  await page.goto(await link.evaluate(el => (el as HTMLAnchorElement).href));
+  await expect(page.getByRole('dialog')).toContainText(indicator(1).name);
+  await expect(page).toHaveURL(/\/indicator-maintenance\/%6Eew/);
+});
+
 test('indicator references cannot turn rounded numbers into links to adjacent catalog rows', async ({ page }) => {
   test.skip(!remote, 'Exercises the remote detail request.');
   await setupRemoteFixture(page);

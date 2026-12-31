@@ -13,6 +13,13 @@ export function positiveCatalogId(value: unknown): CatalogId | null {
   return isWideId(digits) ? digits : Number(digits);
 }
 
+// A raw "new" segment opens the creation form. Encode its first character
+// for a stored identifier, preserving case and avoiding double encoding.
+export function catalogDetailPath(kind: "indicator" | "report", code: string) {
+  const prefix = kind === "indicator" ? "/indicator-maintenance/" : "/report-assets/";
+  return prefix + (code === "new" ? "%6Eew" : encodeURIComponent(code));
+}
+
 export function warehouseReferencePath(tableName: string | undefined | null, asset: unknown, field?: unknown) {
   const assetId = positiveCatalogId(asset);
   const fieldId = positiveCatalogId(field);

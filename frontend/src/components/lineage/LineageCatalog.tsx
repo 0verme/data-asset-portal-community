@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import { catalogComment, getAssetCatalog, getAssetFieldPage, type AssetCatalog, type CatalogColumn } from "../../api/assets.ts";
 import type { LineageNode } from "../../api/lineage.ts";
 import { buildNavigationLocation } from "../../routing/location.ts";
-import { positiveCatalogId, warehouseReferencePath, type CatalogId } from "../../utils/catalogId.ts";
+import { catalogDetailPath, positiveCatalogId, warehouseReferencePath, type CatalogId } from "../../utils/catalogId.ts";
 import { Button, Input } from "../../ui/index.ts";
 import { resolveLineageNodeSchema } from "./lineageAssetNavigation.ts";
 import { describeLineageNode } from "./lineageNodePresentation.ts";
@@ -177,7 +177,7 @@ export function LineageCatalog({ node, modules }: { node: LineageNode; modules: 
       assetId={assetId ?? undefined} schema={schema} showMapping={modules.includes("mapping")} />;
   }
   let href = "";
-  if (node.kind === "report" && modules.includes("report") && typeof reportCode === "string" && reportCode) href = "/report-assets/" + encodeURIComponent(reportCode);
-  if (node.kind === "indicator" && modules.includes("indicator") && typeof indicatorId === "string" && indicatorId) href = "/indicator-maintenance/" + encodeURIComponent(indicatorId);
+  if (node.kind === "report" && modules.includes("report") && typeof reportCode === "string" && reportCode) href = catalogDetailPath("report", reportCode);
+  if (node.kind === "indicator" && modules.includes("indicator") && typeof indicatorId === "string" && indicatorId) href = catalogDetailPath("indicator", indicatorId);
   return href ? <a className="lineage-catalog-link" href={href}>{t("openAsset")} ↗</a> : null;
 }

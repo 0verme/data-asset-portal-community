@@ -162,6 +162,16 @@ class ImpactTests(unittest.TestCase):
         self.assertEqual("report_indicator", via["evidence"][0]["kind"])
         self.assertNotIn(data["root"]["id"], data["items"])
 
+    def test_catalog_codes_named_new_link_to_stored_details(self):
+        self.publish(retail_fixture())
+        self.sql("UPDATE p_report_asset SET report_code='new' WHERE report_code='RPT_RETAIL_DAILY'")
+        self.sql("UPDATE p_indicator_item SET indicator_id='new' WHERE indicator_id='ORD00001'")
+        data = self.query("3", maxNodes=300)
+        links = {row["id"]: row["detail"] for row in data["assets"]}
+        self.assertEqual(links["indicator/new"], "/indicator-maintenance/%6Eew")
+        self.assertEqual(links["report/new"], "/report-assets/%6Eew")
+        self.assertEqual(links["indicator/ORD00003"], "/indicator-maintenance/ORD00003")
+
     def test_indicator_catalog_budget_propagates_to_report_witnesses(self):
         payload = retail_fixture()
         payload["edges"] = [e for e in payload["edges"] if (e["sourceId"], e["targetId"]) == ("3", "12")]
