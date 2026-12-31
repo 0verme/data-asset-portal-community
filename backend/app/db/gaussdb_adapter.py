@@ -93,6 +93,14 @@ def streaming_cursor(connection, batch_size: int):
     return StreamingCursor(connection, connection._converters)
 
 
+def _read_timestamp(result, column):
+    # JayDeBeApi 1.2.3 slices unpadded getNanos(), turning .016483 into
+    # .164830. Timestamp.toString preserves leading zeros. Keep the DBAPI
+    # string result and the six-digit precision of TIMESTAMP WITHOUT TIME ZONE.
+    stamp = result.getTimestamp(column)
+    return None if stamp is None else str(datetime.datetime.fromisoformat(str(stamp)))
+
+
 def connect(config: dict):
     connection = jaydebeapi.connect(
         config["driver"],
@@ -104,6 +112,11 @@ def connect(config: dict):
         java_connection = getattr(connection, "jconn", None)
         if java_connection is None:
             raise RuntimeError("GaussDB JDBC connection does not expose the Java connection")
+        # java.sql.Types.TIMESTAMP = 93. The original converters are shared
+        # globally, including by connections outside this adapter.
+        converters = getattr(connection, "_converters", None)
+        if isinstance(converters, dict):
+            connection._converters = {**converters, 93: _read_timestamp}
         java_connection.setAutoCommit(False)
         if java_connection.getAutoCommit():
             raise RuntimeError("GaussDB JDBC connection remained in auto-commit mode")

@@ -65,6 +65,28 @@ class GaussDbConnectionTests(unittest.TestCase):
         conn.jconn.getAutoCommit.assert_called_once_with()
         conn.close.assert_not_called()
 
+    def test_timestamp_read_preserves_fraction_and_does_not_modify_other_connections(self):
+        other = {93: object(), 4: object()}
+        conn = MagicMock()
+        conn._converters = other
+        conn.jconn.getAutoCommit.return_value = False
+        with _jaydebeapi_connect_patch(conn):
+            connection = _connect_gaussdb(GAUSS_CONFIG)
+
+        self.assertIsNot(connection._converters, other)
+        self.assertIs(connection._converters[4], other[4])
+        self.assertIsNot(connection._converters[93], other[93])
+        result = MagicMock()
+        for fraction, expected in [
+            ("000001", ".000001"), ("016483", ".016483"), ("01", ".010000"),
+            ("123456789", ".123456"), ("0", ""),
+        ]:
+            result.getTimestamp.return_value = "2026-05-07 03:04:05." + fraction
+            self.assertEqual(connection._converters[93](result, 2), "2026-05-07 03:04:05" + expected)
+            result.getTimestamp.assert_called_with(2)
+        result.getTimestamp.return_value = None
+        self.assertIsNone(connection._converters[93](result, 2))
+
     def test_connect_applies_server_statement_timeout_and_closes_setup_statement(self):
         conn = MagicMock()
         conn.jconn.getAutoCommit.return_value = False

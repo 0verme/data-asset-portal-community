@@ -15,6 +15,7 @@ from .facade import (
     _commit_if_needed,
     _normalize_jdbc_bind_params,
     _rollback_if_needed,
+    active_snapshot_executor,
     active_transaction_connection,
     connect_with_profile,
     get_db_profile,
@@ -130,11 +131,13 @@ def fetch_all_core(profile: str, statement):
     config = get_db_profile(profile)
     shared = active_transaction_connection(profile, config=config)
     engine = get_engine(profile, config=config)
-    if engine is not None and shared is None:
-        with engine.connect().execution_options(
-            schema_translate_map=_schema_translate_map(config)
-        ) as connection:
-            result = connection.execute(statement)
+    executor = active_snapshot_executor()
+    if executor is not None or (engine is not None and shared is None):
+        scope = nullcontext(executor) if executor is not None else engine.connect()
+        with scope as connection:
+            result = connection.execution_options(
+                schema_translate_map=_schema_translate_map(config)
+            ).execute(statement)
             return list(result.keys()), [tuple(row) for row in result.fetchall()]
 
     connection = shared or connect_with_profile(profile, config=config)

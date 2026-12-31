@@ -19,7 +19,7 @@ import os
 import re
 import logging
 from contextvars import ContextVar
-from contextlib import contextmanager
+from contextlib import ExitStack, closing, contextmanager
 from pathlib import Path
 
 import yaml
@@ -61,19 +61,28 @@ _LEGACY_AUTH_PROFILE_WARNING_EMITTED = False
 class _DatabaseTransaction:
     """A lazily-connected transaction owned by the outer service operation."""
 
-    def __init__(self):
+    def __init__(self, *, read_stack=None):
+        self.read_stack = read_stack
+        self.engine_connection = None
         self.profile = None
         self.connection = None
         self.config_fingerprint = None
 
     def connection_for(self, profile: str, config: dict | None = None):
+        if self.read_stack is not None and config is None:
+            config = get_db_profile(profile)
         if self.connection is None:
-            self.profile = profile
-            if config is not None:
-                self.config_fingerprint = _config_fingerprint(config)
+            if self.read_stack is not None:
+                self.engine_connection, self.connection = self.read_stack.enter_context(
+                    _open_snapshot(profile, config)
+                )
+            elif config is not None:
                 self.connection = connect_with_profile(profile, config=config)
             else:
                 self.connection = connect_with_profile(profile)
+            self.profile = profile
+            if config is not None:
+                self.config_fingerprint = _config_fingerprint(config)
         elif self.profile != profile:
             raise CrossProfileTransactionError(
                 f"A database transaction cannot span multiple profiles: {self.profile} and {profile}"
@@ -123,6 +132,66 @@ def database_transaction(*, existing=None):
                 transaction.connection.close()
             except Exception:
                 LOGGER.exception("Failed to close database transaction")
+
+
+@contextmanager
+def _open_snapshot(profile, config):
+    provider = get_provider(config["type"])
+    if provider.name == "sqlite":
+        # sqlite3 legacy transaction control does not BEGIN for a SELECT.
+        begin = "BEGIN"
+    elif provider.name in ("postgres", "mysql", "gaussdb"):
+        # Transaction scope only. Never change the next pool user's defaults.
+        begin = "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"
+    else:
+        raise DatabaseTransactionError(f"Read snapshots are unsupported for {provider.name}")
+
+    with ExitStack() as stack:
+        try:
+            engine = get_engine(profile, config=config)
+            if engine is not None:
+                # The SQLAlchemy owner rolls back on close. Keep it for typed
+                # Core reads, also lending its DBAPI handle to facade callers.
+                owner = stack.enter_context(closing(engine.connect()))
+                owner.exec_driver_sql(begin)
+                raw = owner.connection
+            else:
+                owner = None
+                raw = stack.enter_context(closing(connect_with_profile(profile, config=config)))
+                stack.callback(raw.rollback)
+                with closing(raw.cursor()) as cursor:
+                    cursor.execute(begin)
+        except DatabaseConnectionError:
+            raise
+        except Exception as exc:
+            raise DatabaseConnectionError(
+                profile, provider.name, redact_sensitive_text(exc, config)
+            ) from None
+        yield owner, raw
+
+
+@contextmanager
+def database_read_snapshot():
+    """Keep counts, page rows and relations in one lazy, repeatable read.
+
+    Writes may call a detail reader to return their own uncommitted changes.
+    Only the outermost scope owns the connection and its transaction.
+    """
+    if _ACTIVE_TRANSACTION.get() is not None:
+        yield
+        return
+    with ExitStack() as stack:
+        token = _ACTIVE_TRANSACTION.set(_DatabaseTransaction(read_stack=stack))
+        try:
+            yield
+        finally:
+            _ACTIVE_TRANSACTION.reset(token)
+
+
+def active_snapshot_executor():
+    """Return the SQLAlchemy owner after active_transaction_connection validated the profile."""
+    transaction = _ACTIVE_TRANSACTION.get()
+    return transaction.engine_connection if transaction is not None else None
 
 
 def active_transaction_connection(profile: str, *, config: dict | None = None):
