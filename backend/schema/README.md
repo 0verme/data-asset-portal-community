@@ -39,6 +39,10 @@ python backend/scripts/schema_migrate.py baseline --profile <profile> --dry-run
 python backend/scripts/schema_migrate.py baseline --profile <profile>
 ```
 
+文件型 SQLite 的在线 `verify` 在同一读事务中检查修订、表和索引。仅当数据库已到本包 head、profile 配有绝对路径 `metric_identity_dir` 且已完成[身份登记](../../docs/configuration.md#指标身份登记和恢复)时，允许与登记定义完全匹配的附加身份表。核对实际附加文件和控制目录、共享写入锁、指标代次与发布标记，以及指标和已安装业务组的表、索引和触发器。API 与系统身份必须成对安装。如已存在治理绑定或保护触发器，还须完整匹配保护定义。不会遍历身份历史、授予业务权限或替代独立准入审核。
+
+普通库和仅预备控制目录的库沿用原有基线。未知应用表、复制库的旧登记、缺失或已退役的代次、残缺安装均会使核验失败。不要删除身份对象、伪造发布标记或重新盖章来消除此错误。`baseline`（含 `--dry-run`）、非当前修订的严格检查和下述 0017 的结构条件保持不变。回退代码时保留原文件和控制目录，旧版核验可能仍报额外表，须按[在册库维护说明](../../deploy/demo/README.md#已登记的固定演示库)停下核对。
+
 SQLite 早期库由 `0017_indicator_source_lineage` 创建 `p_indicator_source` 时保留五处历史列声明。`is_deleted` 的 `VARCHAR(1)`、两个审计人列的 `VARCHAR(64)` 和基线的 `TEXT` 均为 TEXT affinity。两个审计时间列的 `DATETIME` 与基线的 `TIMESTAMP` 均为 NUMERIC affinity。数据库已到包内 head、除一个已校验通过的 0028 来源字段索引外，源表及原索引的定义与 0017 完全相同、结构校验只发现这五处已知差异时，在线 `verify` 输出 `verify=ok` 和 `compatibility=sqlite_0017_indicator_source_types`。这行提示表示数据库仍保留历史声明。基线采纳的 `baseline --dry-run` 和 `baseline` 对这五处差异继续报错。升级前先备份并验证可还原性，再在恢复副本上验收。参见 [#809](https://github.com/0verme/data-asset-portal-community/issues/809)。
 
 离线检查四类基线：

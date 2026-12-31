@@ -7,11 +7,14 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from ..db.providers import LOGICAL_SCHEMA, gaussdb_schema_sql_identifier
 from ..db.registry import get_provider
 from ..db.write_target import resolve_write_target
+
+if TYPE_CHECKING:
+    from .registered_schema import SQLiteRegistration
 
 BASELINE_REVISION = "0001_baseline"
 SUPPORTED_DIALECTS = ("sqlite", "postgresql", "mysql", "dws")
@@ -1953,17 +1956,21 @@ def verify_schema(
     root: Path = SCHEMA_ROOT,
     *,
     allow_sqlite_0017: bool = False,
+    sqlite_registration: SQLiteRegistration | None = None,
 ) -> str | None:
     """Verify reflected schema and return the name of any accepted historical difference."""
     expected = baseline_schema(dialect, root)
     actual = reflect_schema(connection, config, expected)
-    mismatches = compare_schema(
-        expected,
-        actual,
-        ignored_additional_tables=(
-            DWS_PRESERVED_EXTERNAL_TABLES if dialect == "dws" else frozenset()
-        ),
-    )
+    preserved = DWS_PRESERVED_EXTERNAL_TABLES if dialect == "dws" else frozenset()
+    # Do not query a missing binding table or a view under its name. Normal
+    # reflection reports that drift and no extra tables are accepted.
+    if (
+        sqlite_registration is not None
+        and dialect == config["type"] == "sqlite"
+        and "p_health_binding" in actual.tables
+    ):
+        preserved = sqlite_registration.verified_tables(connection)
+    mismatches = compare_schema(expected, actual, ignored_additional_tables=preserved)
     if not mismatches:
         return None
     if allow_sqlite_0017 and dialect == config["type"] == "sqlite":
