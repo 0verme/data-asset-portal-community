@@ -94,6 +94,7 @@ def _register_indicator_routes(app: FastAPI, service: Any) -> None:
         limit: str | None = Query(default=None),
         sort_key: str | None = Query(default=None, alias="sortKey"),
         sort_direction: str | None = Query(default=None, alias="sortDirection"),
+        summary: bool = Query(default=False),
         readiness: dict = Depends(readiness_filter("indicator", "indicator:read")),
         current_service: Any = Depends(get_service),
         context: RequestContext = Depends(get_request_context),
@@ -101,14 +102,14 @@ def _register_indicator_routes(app: FastAPI, service: Any) -> None:
     ):
         profile = profile_for_request(context, authorization)
         try:
-            if any(value is not None for value in (page, page_size, limit)):
+            if summary or any(value is not None for value in (page, page_size, limit)):
                 payload = current_service.get_indicator_page(
                     keyword=keyword, dimension=dimension,
                     dimension_unassigned=dimension_unassigned, status=status, page=page,
                     page_size=page_size if page_size is not None else limit,
                     sort_key=sort_key, sort_direction=sort_direction,
                     profile=profile,
-                    **readiness,
+                    summary=summary, **readiness,
                 )
             else:
                 payload = {"items": current_service.get_indicators(
@@ -164,6 +165,7 @@ def _register_indicator_routes(app: FastAPI, service: Any) -> None:
         payload = project_public_catalog_value(page, profile=profile)
         return JSONResponse(content=validate_contract(payload, ReferencePage[IndicatorChoice]))
 
+    @router.get("/{indicator_id}/detail", response_model=None)
     @router.get("/{indicator_id}", response_model=None)
     def get_indicator_detail(
         indicator_id: str,

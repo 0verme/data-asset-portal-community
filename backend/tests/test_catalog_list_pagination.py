@@ -808,6 +808,78 @@ class _CatalogPaginationContract(
         self.assertEqual((0, []), (empty["total"], empty["items"]))
         self.assertEqual(4, empty["facets"]["type"][self.prefix + "typeA"])
 
+    def test_summary_projection_reads_only_current_page_relation_keys(self):
+        report_fields = (
+            "code name type purpose ownerDept status relatedTableCount relatedTableUnknownCount "
+            "relatedTablesStatus relatedIndicatorCount relatedIndicatorUnknownCount relatedIndicatorsStatus"
+        ).split()
+        indicator_fields = (
+            "id name meaning dimension caliber caliberFormula aggregation path status registrar registeredAt"
+        ).split()
+        for request, fields, count in (
+            (self.report.get_report_page, report_fields, 4),
+            (self.indicator.get_indicator_page, indicator_fields, 2),
+        ):
+            for size in (1, 7):
+                with self.subTest(module=request.__name__, size=size):
+                    params = dict(keyword=self.prefix, page_size=size, sort_key="name", sort_direction="desc")
+                    full = request(**params)
+                    self.assertEqual(len(full["items"]), size)
+                    self.executed_sql.clear()
+                    page = request(**params, summary=True)
+                    expected = [{key: item[key] for key in fields} for item in full["items"]]
+                    self.assertEqual(page, {**full, "items": expected})
+                    reads = [q.lower() for q, *_ in self.executed_sql if q.lstrip().upper().startswith("SELECT")]
+                    self.assertEqual(len(reads), count)
+                    # Keyword predicates may inspect related names. They must not hydrate source rows.
+                    self.assertIn("limit", reads[1])
+                    self.assertNotIn("caliber_sql", reads[1].split("from", 1)[0])
+                    self.assertNotIn("remark_desc", reads[1].split("from", 1)[0])
+                    for query in reads[2:]:
+                        self.assertNotIn("p_indicator_source", query)
+                        self.assertNotIn("p_asset_field", query)
+                        self.assertNotIn("path_desc", query)
+                        self.assertNotIn("qualified_name", query)
+                        self.assertIn(" in (", query)
+                    self.executed_sql.clear()
+                    self.assertEqual(request(**params, summary=True, page=10**20)["items"], [])
+                    self.assertEqual(2, len([q for q, *_ in self.executed_sql if q.lstrip().startswith("SELECT")]))
+
+        self.executed_sql.clear()
+        self.indicator.get_indicator_page(summary=True, page_size=2)
+        reads = " ".join(q.lower() for q, *_ in self.executed_sql)
+        for name in ("p_asset_table", "p_asset_field", "p_indicator_source", "caliber_sql"):
+            self.assertNotIn(name, reads)
+        matched = self.indicator.get_indicator_page(summary=True, keyword=self.live_name, page=2, page_size=5)
+        self.assertEqual(7, matched["total"])
+        self.assertEqual(self.indicator_codes[5:7], [item["id"] for item in matched["items"]])
+
+    def test_report_summary_preserves_unknown_and_duplicate_reference_counts(self):
+        metric = self.indicator_codes[0]
+        tables = [*self.related_table_snapshots, *self.related_table_snapshots,
+                  {"assetId": "invalid", "tableName": self.live_name}, {"tableName": self.live_name}]
+        indicators = [{"indicatorId": metric.lower()}, {"indicatorId": metric},
+                      {"indicatorId": self.indicator_codes[-1]}, {"indicatorName": "unbound"}]
+        execute_statements_core(self.profile, [
+            update(asset_table).where(asset_table.c.asset_id == self.asset_ids[1]).values(is_deleted="Y"),
+            update(report_asset).where(report_asset.c.report_pk == self.report_ids[0]).values(
+                related_tables_json=json.dumps(tables), related_indicators_json=json.dumps(indicators),
+            ),
+        ])
+        item, = self.report.get_report_page(keyword=self.report_codes[0], summary=True)["items"]
+        full = self.report.get_report_detail(self.report_codes[0])
+        self.assertEqual(item, {key: full[key] for key in item})
+        self.assertEqual((1, 2, "partial"), (
+            item["relatedTableCount"], item["relatedTableUnknownCount"], item["relatedTablesStatus"],
+        ))
+        self.assertEqual((1, 2, "partial"), (
+            item["relatedIndicatorCount"], item["relatedIndicatorUnknownCount"], item["relatedIndicatorsStatus"],
+        ))
+        self.assertNotIn("relatedTables", item)
+        self.assertNotIn("relatedIndicators", item)
+        self.assertEqual(3, len(full["relatedIndicators"]))
+        self.assertEqual(1, full["relatedIndicators"][0]["sourceCount"])
+
     def test_catalog_page_budget_keeps_global_counts_and_does_not_replay_keyword(self):
         for table, request in (
             ("p_indicator_item", self.indicator.get_indicator_page),
@@ -976,6 +1048,57 @@ class SQLiteCatalogPaginationTests(_CatalogPaginationContract, unittest.TestCase
             identity_resolver=lambda _request: None, indicator_service_instance=self.indicator,
             report_service_instance=self.report, authorization_service_instance=AuthorizationService(),
         ))
+
+    def test_explicit_detail_routes_disambiguate_editor_and_dimension_names(self):
+        # Only change reserved identifiers in this test's private SQLite database.
+        execute_statements_core(self.profile, [
+            update(indicator_item).where(indicator_item.c.indicator_pk == self.indicator_ids[0])
+            .values(indicator_id="dimensions"),
+            update(report_asset).where(report_asset.c.report_pk == self.report_ids[0]).values(report_code="OPTIONS"),
+        ])
+        self.indicator_codes[0], self.report_codes[0] = "dimensions", "OPTIONS"
+        with self._client() as client:
+            self.assertIn("items", client.get("/api/indicators/dimensions").json())
+            self.assertEqual(401, client.get("/api/reports/options").status_code)
+            metric = client.get("/api/indicators/dimensions/detail").json()["data"]
+            report = client.get("/api/reports/options/detail").json()["data"]
+            self.assertEqual("dimensions", metric["id"])
+            self.assertEqual("OPTIONS", report["code"])
+            self.assertIn("sources", metric)
+            self.assertIn("relatedTables", report)
+            for path in ("/api/reports/options/detail", "/api/indicators/dimensions/detail"):
+                self.assertEqual(405, client.put(path, json={}).status_code)
+                with patch.dict(os.environ, {"PUBLIC_CATALOG_PROFILE": "disabled"}):
+                    self.assertEqual(401, client.get(path).status_code)
+
+    def test_summary_http_is_opt_in_paged_and_uses_the_same_visibility_as_detail(self):
+        with self._client() as client:
+            for resource, key, selector, nested in (
+                ("reports", self.report_codes[0], "code", "relatedIndicators"),
+                ("indicators", self.indicator_codes[0], "id", "sources"),
+            ):
+                path = f"/api/{resource}"
+                params = {"keyword": self.prefix}
+                full = client.get(path, params=params).json()
+                self.assertNotIn("page", full)
+                self.assertIn(nested, full["items"][0])
+                self.assertEqual(full, client.get(path, params={**params, "summary": "false"}).json())
+                for policy in ("internal", "strict"):
+                    with self.subTest(module=resource, policy=policy), patch.dict(
+                        os.environ, {"PUBLIC_CATALOG_PROFILE": policy},
+                    ):
+                        detail = client.get(f"{path}/{key}").json()["data"]
+                        self.assertEqual(detail, client.get(f"{path}/{key}/detail").json()["data"])
+                        self.assertIn(nested, detail)
+                        page = client.get(path, params={**params, "summary": "true"}).json()
+                        self.assertEqual((1, 7), (page["page"], page["total"]))
+                        item = page["items"][0]
+                        self.assertEqual(key, item[selector])
+                        self.assertNotIn(nested, item)
+                        self.assertEqual(item, {field: detail[field] for field in item})
+                        if policy == "strict":
+                            self.assertNotIn(self.prefix + "person", json.dumps(item))
+            self.assertEqual(422, client.get("/api/indicators", params={"summary": "invalid"}).status_code)
 
     def test_malformed_header_field_keeps_only_the_visible_live_table_label(self):
         key = self.indicator_ids[0]
