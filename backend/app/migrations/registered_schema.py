@@ -35,10 +35,9 @@ def _identity_tables(db) -> frozenset[str]:
         (width + 1, maximum + 1),
     ).fetchall()
     installed = dict(rows)
-    if installed.keys() <= FENCES.keys():
-        # A prepared profile may have health bindings before metric enrollment.
-        return frozenset()
-    expected = dict(OBJECTS)
+    # A prepared profile may have governance bindings before metric enrollment.
+    # Check those protections independently, even if all triggers were dropped.
+    expected = {} if installed.keys() <= FENCES.keys() else dict(OBJECTS)
     for kind, definitions in optional.items():
         if f"p_machine_{kind}_id" in installed:
             expected.update(definitions)

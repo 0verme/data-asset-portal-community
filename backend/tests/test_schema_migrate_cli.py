@@ -580,6 +580,28 @@ class SchemaMigrateCliContractTests(unittest.TestCase):
                 )
                 self.assertEqual(before_verify, database.read_bytes())
 
+                # Enrollment installs an additional source index. It must not
+                # silently widen the historical exception for 0017.
+                from backend.app.db.metric_identity import enroll
+
+                registered = root / "registered.sqlite"
+                control = root / "control"
+                control.mkdir(mode=0o700)
+                with closing(sqlite3.connect(registered)) as copy:
+                    connection.backup(copy)
+                enroll(registered, control, "history")
+                profile = root / "registered.yaml"
+                profile.write_text(
+                    "profiles:\n  registered:\n    type: sqlite\n"
+                    f"    database: {registered.as_posix()}\n    metric_identity_dir: {control.as_posix()}\n",
+                    encoding="utf-8",
+                )
+                rejected = _run_cli(["verify", "--profile", "registered", "--config", str(profile)])
+                self.assertEqual(1, rejected.returncode, rejected.stderr)
+                self.assertIn("type drift", rejected.stderr)
+                self.assertNotIn("unexpected application table", rejected.stderr)
+                self.assertNotIn("compatibility=", rejected.stdout)
+
                 ddl, index, lookup = (
                     connection.execute("SELECT sql FROM sqlite_schema WHERE name = ?", (name,)).fetchone()[0]
                     for name in ("p_indicator_source", "idx_p_indicator_source_lookup", "idx_p_indicator_source_field")

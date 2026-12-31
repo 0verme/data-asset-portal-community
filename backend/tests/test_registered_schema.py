@@ -11,10 +11,12 @@ from pathlib import Path
 from unittest import TestCase
 from unittest.mock import patch
 
+from backend.app.contracts.open_health import HealthGrant
 from backend.app.contracts.typed_business import KINDS
 from backend.app.db.business_identity import enroll_business
 from backend.app.db.business_identity_schema import objects
-from backend.app.db.health_identity import FENCES
+from backend.app.db.health_identity import FENCES, enroll_bindings
+from backend.app.db.machine_catalog import MachineCatalog
 from backend.app.db.machine_lineage import prepare_lineage_index
 from backend.app.db.metric_identity import enroll, registered_generation
 from backend.app.db.sqlite_adapter import connect
@@ -40,12 +42,15 @@ class RegisteredSchemaTests(TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name).resolve()
-        self.path = self.root / "catalog.sqlite"
-        self.directory = self.root / "control"
+        self.prepare("catalog")
+        enroll(self.path, self.directory, "fixture")
+
+    def prepare(self, name):
+        self.path = self.root / f"{name}.sqlite"
+        self.directory = self.root / f"{name}-control"
         self.directory.mkdir(mode=0o700)
         shutil.copyfile(self.fresh, self.path)
         self.config = {"type": "sqlite", "database": str(self.path), "metric_identity_dir": str(self.directory)}
-        enroll(self.path, self.directory, "fixture")
 
     def run_cli(self, *args, success=False):
         profile = self.root / "profile.json"
@@ -88,12 +93,45 @@ class RegisteredSchemaTests(TestCase):
         self.run_cli("baseline")
 
     def test_prepared_control_directory_does_not_require_enrollment(self):
-        plain = self.root / "plain.sqlite"
-        shutil.copyfile(self.fresh, plain)
-        with patch.dict(self.config, {"database": str(plain)}):
-            self.verify()
         self.execute("DROP TABLE p_health_binding")
         with self.assertRaisesRegex(RuntimeError, "missing tables: p_health_binding"):
+            self.verify()
+        self.prepare("plain")
+        self.verify()
+
+    def test_governance_can_be_installed_before_metrics_but_requires_intact_fences(self):
+        self.prepare("governance")
+        self.execute("INSERT INTO p_asset_table(asset_id,table_name) VALUES (7,'orders')")
+        catalog = MachineCatalog(self.config)
+        self.addCleanup(catalog.engine.dispose)
+        grant = HealthGrant(module="dwm", ref="orders_7", recordId=7, key="orders")
+        enroll_bindings(catalog, self.directory, "fixture", [grant])
+        self.verify()
+        first = next(iter(FENCES))
+        self.execute(f"DROP TRIGGER {first}")
+        with self.assertRaisesRegex(RuntimeError, "registration"):
+            self.verify()
+        self.execute(f"CREATE TRIGGER {first} AFTER INSERT ON p_health_binding BEGIN SELECT 1; END")
+        with self.assertRaisesRegex(RuntimeError, "registration"):
+            self.verify()
+        self.execute(*(f"DROP TRIGGER {name}" for name in FENCES))
+        with self.assertRaisesRegex(RuntimeError, "registration"):
+            self.verify()
+
+    def test_exclusive_writer_and_rotation(self):
+        import fcntl
+
+        self.verify()
+        with (self.directory / "metric-writers.lock").open("rb") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            self.run_cli("verify")
+        self.run_cli("verify", success=True)
+        old = (self.directory / "catalog-fixture").read_text()
+        enroll(self.path, self.directory, rotate=True)
+        self.verify()
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("UPDATE p_machine_metric_generation SET generation=?", (old,))
+        with self.assertRaisesRegex(RuntimeError, "registration"):
             self.verify()
 
     def test_generation_must_be_unique_published_live_and_bound_to_the_same_file(self):
@@ -181,7 +219,6 @@ class RegisteredSchemaTests(TestCase):
         for kind in KINDS:
             enroll_business(self.config, "fixture", kind)
         prepare_lineage_index(self.path)
-        self.execute(*FENCES.values())
         self.verify()
         registration = SQLiteRegistration.capture(self.config)
         reads = set()
@@ -191,12 +228,19 @@ class RegisteredSchemaTests(TestCase):
                 reads.add((table, column))
             return sqlite3.SQLITE_OK
 
-        with closing(connect(self.config)) as db:
-            db.execute("BEGIN")
-            db.execute("CREATE TABLE main.p_machine_metric_generation (fake)")
-            db.set_authorizer(observe)
-            queries = []
-            db.set_trace_callback(queries.append)
-            self.assertEqual(len(registration.verified_tables(db)), 7)
-        self.assertEqual(reads, {("p_machine_metric_generation", "generation")})
-        self.assertEqual(sum(q.startswith("SELECT") for q in queries), 2)
+        for protected in (False, True):
+            if protected:
+                self.execute(*FENCES.values())
+            reads.clear()
+            with self.subTest(protected=protected), closing(connect(self.config)) as db:
+                db.execute("BEGIN")
+                db.execute("CREATE TABLE main.p_machine_metric_generation (fake)")
+                db.set_authorizer(observe)
+                queries = []
+                db.set_trace_callback(queries.append)
+                self.assertEqual(len(registration.verified_tables(db)), 7)
+                expected = {("p_machine_metric_generation", "generation")}
+                if not protected:
+                    expected.add(("p_health_binding", ""))
+                self.assertEqual(reads, expected)
+                self.assertEqual(sum(q.startswith("SELECT") for q in queries), 2 if protected else 3)
