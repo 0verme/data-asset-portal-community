@@ -136,6 +136,8 @@ def _register_indicator_routes(app: FastAPI, service: Any) -> None:
     )
     def get_indicator_dimensions(
         current_service: Any = Depends(get_service),
+        context: RequestContext = Depends(get_request_context),
+        authorization: Any = Depends(get_authorization_service),
     ):
         try:
             items = current_service.get_dimension_catalog()
@@ -143,7 +145,7 @@ def _register_indicator_routes(app: FastAPI, service: Any) -> None:
             return _service_error_response(error, 500)
         return JSONResponse(
             content=validate_contract(
-                {"items": items}, IndicatorDimensionListResponse
+                {"items": project_for_request(items, context, authorization)}, IndicatorDimensionListResponse
             )
         )
 

@@ -35,7 +35,7 @@ from ..db.tables import (
 )
 from ..db.catalog_labels import IndicatorDimensionCode
 from ..db.facade import database_read_snapshot, database_transaction
-from ..security.public_field_policy import FIELD_CLASS_PERSON, public_field_class_visible
+from ..security.public_field_policy import FIELD_CLASS_CONNECTION, FIELD_CLASS_PERSON, public_field_class_visible
 from ..utils.indicator_dimension import DIMENSION_CODE_RE, normalize_dimension_code
 from .catalog_page import catalog_page, visible_keyword, visible_value
 from ..utils.catalog_id import stored_catalog_id, stored_source_ids
@@ -100,6 +100,24 @@ def _source_values(payload, defaults):
         if normalize_reference_id(asset, "sourceAssetId")[0] != defaults.get("sourceAssetId"):
             field = None
     return payload.get("sources"), asset, field
+
+
+def _with_source(relation, owner, field_key):
+    """Resolve a field-only reference without overriding an explicit owner."""
+    a, f = asset_table.c, asset_field.c
+    return relation.outerjoin(asset_field, and_(
+        field_key == f.field_id, f.is_deleted == "N",
+        or_(owner == f.asset_id, and_(owner.is_(None), field_key > 0, f.asset_id > 0)),
+    )).outerjoin(asset_table, and_(
+        a.asset_id == func.coalesce(owner, f.asset_id), a.is_deleted == "N",
+    ))
+
+
+def _source_ids(asset, field, resolved):
+    asset_id, field_id = stored_source_ids(asset, field)
+    if asset is None and field_id is not None and field_id > 0:
+        asset_id = stored_catalog_id(resolved)
+    return asset_id, field_id
 
 
 def _source_available(asset_id, field_id, table_name, field_name):
@@ -522,26 +540,33 @@ class IndicatorService(AuditActorMixin):
             active = (s.indicator_pk == indicator_item.c.indicator_pk, s.is_deleted == "N")
             # Only the current relation set is authoritative. Legacy rows
             # without any active relation display the header's resolved names.
-            linked = indicator_source.join(
-                asset_table, and_(s.source_asset_id == a.asset_id, a.is_deleted == "N")
-            ).outerjoin(
-                asset_field, and_(s.source_field_id == f.field_id, f.asset_id == a.asset_id, f.is_deleted == "N")
-            )
-            labels = (a.table_name, a.qualified_name, f.field_name)
+            linked = _with_source(indicator_source, s.source_asset_id, s.source_field_id)
+            labels = [a.table_name, f.field_name]
+            if public_field_class_visible(FIELD_CLASS_CONNECTION, profile):
+                labels.append(a.qualified_name)
             current = exists(
                 select(1).select_from(linked).where(
-                    *active, visible_keyword((*labels, f.field_cn_name), keyword, profile),
+                    *active, a.asset_id.is_not(None),
+                    visible_keyword((*labels, f.field_cn_name), keyword, profile),
                 ).correlate(indicator_item)
             )
-            header = and_(
-                ~exists(select(1).select_from(indicator_source).where(*active).correlate(indicator_item)),
-                visible_keyword(labels, keyword, profile),
+            has_relation = exists(
+                select(1).select_from(indicator_source).where(*active).correlate(indicator_item)
             )
-            clauses.append(or_(visible_keyword(searchable, keyword, profile), current, header))
+            # Check for a superseding relation only when the header itself
+            # would match. The first two branches need no header lookup.
+            clauses.append(case(
+                (visible_keyword(searchable, keyword, profile), True),
+                (current, True),
+                (and_(a.asset_id.is_not(None), visible_keyword(labels, keyword, profile)), ~has_relation),
+                else_=False,
+            ))
         return clauses
 
     def _row_to_item(self, row):
-        source_asset_id, result_field_id = stored_source_ids(row.get("source_asset_id"), row.get("result_field_id"))
+        source_asset_id, result_field_id = _source_ids(
+            row.get("source_asset_id"), row.get("result_field_id"), row.get("resolved_source_asset_id"),
+        )
         result_table_name = row.get("result_table_name") or ""
         result_field_name = row.get("result_field_name") or ""
         source_asset_name = row.get("source_asset_name") or None
@@ -587,7 +612,7 @@ class IndicatorService(AuditActorMixin):
             "registeredAt": row["registered_date"],
         }
 
-    def _item_statement(self):
+    def _item_statement(self, base=indicator_item):
         return select(
             indicator_item.c.indicator_pk,
             indicator_item.c.indicator_id,
@@ -610,23 +635,11 @@ class IndicatorService(AuditActorMixin):
             asset_table.c.asset_id.label("resolved_source_asset_id"),
             asset_table.c.table_name.label("source_asset_name"),
             asset_table.c.qualified_name.label("source_asset_qualified_name"),
-            asset_field.c.field_name.label("resolved_result_field_name"),
+            case((asset_table.c.asset_id.is_not(None), asset_field.c.field_name))
+            .label("resolved_result_field_name"),
             asset_field.c.asset_id.label("resolved_result_field_asset_id"),
         ).select_from(
-            indicator_item.outerjoin(
-                asset_table,
-                and_(
-                    indicator_item.c.source_asset_id == asset_table.c.asset_id,
-                    asset_table.c.is_deleted == "N",
-                ),
-            ).outerjoin(
-                asset_field,
-                and_(
-                    indicator_item.c.result_field_id == asset_field.c.field_id,
-                    asset_field.c.asset_id == asset_table.c.asset_id,
-                    asset_field.c.is_deleted == "N",
-                ),
-            )
+            _with_source(base, indicator_item.c.source_asset_id, indicator_item.c.result_field_id)
         )
 
     def _resolve_item_sources(self, items):
@@ -641,28 +654,16 @@ class IndicatorService(AuditActorMixin):
                     indicator_source.c.source_asset_id,
                     indicator_source.c.source_field_id,
                     indicator_source.c.source_order,
+                    asset_table.c.asset_id.label("resolved_source_asset_id"),
                     asset_table.c.table_name.label("source_table_name"),
                     asset_table.c.qualified_name.label("source_qualified_name"),
                     asset_table.c.schema_name.label("source_schema_name"),
-                    asset_field.c.field_name.label("source_field_name"),
-                    asset_field.c.field_cn_name.label("source_field_cn"),
+                    case((asset_table.c.asset_id.is_not(None), asset_field.c.field_name)).label("source_field_name"),
+                    case((asset_table.c.asset_id.is_not(None), asset_field.c.field_cn_name)).label("source_field_cn"),
                 )
-                .select_from(
-                    indicator_source.outerjoin(
-                        asset_table,
-                        and_(
-                            indicator_source.c.source_asset_id == asset_table.c.asset_id,
-                            asset_table.c.is_deleted == "N",
-                        ),
-                    ).outerjoin(
-                        asset_field,
-                        and_(
-                            indicator_source.c.source_field_id == asset_field.c.field_id,
-                            asset_field.c.asset_id == asset_table.c.asset_id,
-                            asset_field.c.is_deleted == "N",
-                        ),
-                    )
-                )
+                .select_from(_with_source(
+                    indicator_source, indicator_source.c.source_asset_id, indicator_source.c.source_field_id,
+                ))
                 .where(indicator_source.c.is_deleted == "N")
                 .order_by(
                     indicator_source.c.indicator_pk,
@@ -685,7 +686,7 @@ class IndicatorService(AuditActorMixin):
             unknown_count = 0
             for row in grouped.get(indicator_pk, []):
                 raw = (row.get("source_asset_id"), row.get("source_field_id"))
-                asset_id, field_id = stored_source_ids(*raw)
+                asset_id, field_id = _source_ids(*raw, row.get("resolved_source_asset_id"))
                 table_name = row.get("source_table_name") or ""
                 field_name = row.get("source_field_name") or ""
                 available = _source_available(asset_id, field_id, table_name, field_name)
@@ -836,7 +837,7 @@ class IndicatorService(AuditActorMixin):
         column = columns.get(sort_key, indicator_item.c.indicator_id)
         order = column.desc() if str(sort_direction).lower() == "desc" else column.asc()
         ordering = [order, indicator_item.c.indicator_id.asc()]
-        if exact_first and keyword:
+        if exact_first and keyword and "\x00" not in str(keyword):
             term = str(keyword).strip().lower()
             ordering.insert(0, case(
                 (func.lower(indicator_item.c.indicator_id) == term, 0),
@@ -845,7 +846,7 @@ class IndicatorService(AuditActorMixin):
             ))
         i = indicator_item.c
         rows, matched, total, facets = catalog_page(
-            self._fetch_rows, self._item_statement(), i.indicator_pk,
+            self._fetch_rows, self._item_statement, i.indicator_pk,
             {"dimension": i.dimension_code, "status": i.status_code}, filters, ordering,
             page, page_size, keyword=keyword, profile=profile,
         )

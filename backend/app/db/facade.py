@@ -134,6 +134,24 @@ def database_transaction(*, existing=None):
                 LOGGER.exception("Failed to close database transaction")
 
 
+def _release_snapshot(connection, *, jdbc):
+    """Attempt every cleanup step without masking the real exception or logging driver secrets."""
+    if jdbc:
+        try:
+            connection.rollback()
+        except Exception:
+            LOGGER.error("Failed to roll back JDBC read snapshot")
+    try:
+        connection.close()
+    except Exception:
+        LOGGER.error("Failed to close read snapshot")
+        if not jdbc:
+            try:
+                connection.invalidate()
+            except Exception:
+                LOGGER.error("Failed to invalidate read snapshot connection")
+
+
 @contextmanager
 def _open_snapshot(profile, config):
     provider = get_provider(config["type"])
@@ -152,13 +170,14 @@ def _open_snapshot(profile, config):
             if engine is not None:
                 # The SQLAlchemy owner rolls back on close. Keep it for typed
                 # Core reads, also lending its DBAPI handle to facade callers.
-                owner = stack.enter_context(closing(engine.connect()))
+                owner = engine.connect()
+                stack.callback(_release_snapshot, owner, jdbc=False)
                 owner.exec_driver_sql(begin)
                 raw = owner.connection
             else:
                 owner = None
-                raw = stack.enter_context(closing(connect_with_profile(profile, config=config)))
-                stack.callback(raw.rollback)
+                raw = connect_with_profile(profile, config=config)
+                stack.callback(_release_snapshot, raw, jdbc=True)
                 with closing(raw.cursor()) as cursor:
                     cursor.execute(begin)
         except DatabaseConnectionError:

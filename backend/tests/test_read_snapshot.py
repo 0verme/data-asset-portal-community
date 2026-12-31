@@ -79,6 +79,41 @@ class ReadSnapshotTests(unittest.TestCase):
         ready.close.assert_called_once_with()
         ready.commit.assert_not_called()
 
+    def test_cleanup_failures_never_replace_the_original_error_or_expose_credentials(self):
+        secret = "synthetic-password"
+        config = {"type": "gaussdb", "password": secret}
+        conn = MagicMock()
+        conn.rollback.side_effect = RuntimeError(secret)
+        conn.close.side_effect = RuntimeError(secret)
+        with (
+            patch.object(facade, "get_engine", return_value=None),
+            patch.object(facade, "connect_with_profile", return_value=conn),
+            self.assertLogs(facade.LOGGER, "ERROR") as messages,
+        ):
+            conn.cursor.return_value.execute.side_effect = RuntimeError(secret)
+            with self.assertRaises(DatabaseConnectionError) as setup, facade.database_read_snapshot():
+                facade.active_transaction_connection("jdbc", config=config)
+            self.assertNotIn(secret, str(setup.exception))
+            conn.cursor.return_value.execute.side_effect = None
+            with self.assertRaisesRegex(ValueError, "business failure"), facade.database_read_snapshot():
+                facade.active_transaction_connection("jdbc", config=config)
+                raise ValueError("business failure")
+            self.assertEqual(2, conn.close.call_count)
+        self.assertNotIn(secret, str(messages.output))
+
+    def test_cleanup_failure_discards_the_engine_connection(self):
+        engine = MagicMock()
+        connection = engine.connect.return_value
+        connection.close.side_effect = RuntimeError("synthetic-password")
+        with (
+            patch.object(facade, "get_engine", return_value=engine),
+            self.assertLogs(facade.LOGGER, "ERROR") as messages,
+            facade.database_read_snapshot(),
+        ):
+            facade.active_transaction_connection("sample", config={"type": "postgres"})
+        connection.invalidate.assert_called_once_with()
+        self.assertNotIn("synthetic-password", str(messages.output))
+
     def test_jdbc_rolls_back_and_closes_even_when_the_consumer_fails(self):
         conn = MagicMock()
         with (

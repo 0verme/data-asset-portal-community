@@ -19,7 +19,7 @@ import os
 import re
 from copy import deepcopy
 
-from sqlalchemy import and_, case, func, insert, or_, select, update
+from sqlalchemy import String, and_, case, func, insert, or_, select, type_coerce, update
 
 from ..application import AuditActorMixin, actor_aware
 from .catalog_keys import bigint_keys, rows_by_key
@@ -776,11 +776,14 @@ class ReportService(AuditActorMixin):
                     missing = {**snapshot, "indicatorId": indicator_id, "availability": "unknown"}
                     # Preserve historical labels, but never advertise a live
                     # route from a removed indicator's embedded source list.
-                    if isinstance(snapshot.get("sources"), list):
+                    if any(key in snapshot for key in (
+                        "sources", "sourceCount", "sourceUnknownCount", "sourceRelationsStatus"
+                    )):
+                        previous = snapshot.get("sources")
                         sources = [
                             {**source, "availability": "unknown"}
-                            for source in snapshot["sources"] if isinstance(source, dict)
-                        ]
+                            for source in previous if isinstance(source, dict)
+                        ] if isinstance(previous, list) else []
                         missing.update(
                             sources=sources, sourceCount=0, sourceUnknownCount=len(sources),
                             sourceRelationsStatus="unknown" if sources else "unconfigured",
@@ -837,7 +840,14 @@ class ReportService(AuditActorMixin):
             item["relatedIndicatorsStatus"] = status(active_metrics, unknown_metrics, bool(metrics))
         return items
 
-    def _report_statement(self):
+    def _report_statement(self, *, page=False):
+        # Pages historically returned the DBAPI timestamp verbatim. In
+        # particular, SQLite permits old text with a T, trailing zeros or
+        # an empty value. Skip its DateTime result parser, without CASTing
+        # the stored column or changing timestamp ordering.
+        stamp = report_asset.c.updated_at
+        if page:
+            stamp = type_coerce(stamp, String).label("updated_at")
         columns = (
             report_asset.c.report_code,
             report_asset.c.report_name,
@@ -866,7 +876,7 @@ class ReportService(AuditActorMixin):
             report_asset.c.related_indicators_json,
             report_asset.c.remark_desc,
             report_asset.c.updated_by,
-            report_asset.c.updated_at,
+            stamp,
         )
         return select(*columns)
 
@@ -891,7 +901,7 @@ class ReportService(AuditActorMixin):
         order = column.desc() if str(sort_direction).lower() == "desc" else column.asc()
         r = report_asset.c
         rows, matched, total, facets = catalog_page(
-            self._fetch_rows, self._report_statement(), r.report_pk,
+            self._fetch_rows, lambda base: self._report_statement(page=True).select_from(base), r.report_pk,
             {"type": r.report_type, "status": r.status_code, "ownerDept": r.owner_dept_name},
             filters, [order, r.report_code.asc()], page, page_size, keyword=keyword, profile=profile,
         )

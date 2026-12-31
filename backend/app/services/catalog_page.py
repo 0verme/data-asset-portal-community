@@ -1,9 +1,10 @@
 """Shared SQL for report and indicator catalogs with global sidebar counts."""
 
-from sqlalchemy import and_, case, func, or_, select
+from sqlalchemy import and_, case, false, func, or_, select
 
 from ..db.catalog_labels import public_catalog_label
 from ..db.code_ownership import ExactCode
+from ..db.field_labels import CatalogSearchText
 from ..security.public_field_policy import redact_public_text
 from ..utils.indicator_dimension import normalize_dimension_code
 from ..utils.like_utils import LIKE_ESCAPE_CHAR, escape_like_keyword
@@ -11,11 +12,15 @@ from ..utils.like_utils import LIKE_ESCAPE_CHAR, escape_like_keyword
 
 def visible_keyword(columns, keyword, profile):
     """Use literal LIKE on the same labels that leave the API."""
-    pattern = "%" + escape_like_keyword(str(keyword).strip().lower()) + "%"
+    term = str(keyword).strip().lower()
+    # PostgreSQL text cannot contain NUL and SQLite LIKE silently truncates
+    # the pattern at the first NUL. Never treat a truncated term as a match.
+    if "\x00" in term:
+        return false()
+    pattern = "%" + escape_like_keyword(term) + "%"
     return or_(*(
-        func.lower(func.coalesce(public_catalog_label(column, profile), "")).like(
-            pattern, escape=LIKE_ESCAPE_CHAR
-        )
+        CatalogSearchText(func.coalesce(public_catalog_label(column, profile), ""), term)
+        .like(pattern, escape=LIKE_ESCAPE_CHAR)
         for column in columns
     ))
 
@@ -59,7 +64,39 @@ def _counts(fetch, fields, live, conditions, profile):
     return total, matched, facets
 
 
-def catalog_page(fetch, statement, key, fields, filters, ordering, page, size, *, keyword, profile):
+def _keyword_page(fetch, build, key, filters, ordering, offset, size, total):
+    filtered = build(key.table).where(*filters)
+    if not total:
+        return [], 0
+    if offset >= total:
+        # No possible page, and the caller's offset may not fit a database integer.
+        count = filtered.with_only_columns(func.count().label("total"), maintain_column_froms=True)
+        return [], int(fetch(count)[0]["total"])
+
+    hits = filtered.with_only_columns(
+        key.label("page_key"), func.count().over().label("matches"), maintain_column_froms=True,
+    )
+    if not offset:
+        keys = hits.order_by(*ordering).limit(size).subquery()
+        query = build(keys.join(key.table, key == keys.c.page_key)).add_columns(keys.c.matches).order_by(*ordering)
+    else:
+        # Keep a single count even when the last hit is before this page.
+        # A count-only row must never fetch the corresponding wide JSON.
+        ranked = hits.add_columns(func.row_number().over(order_by=ordering).label("position")).subquery()
+        keys = select(ranked).where(or_(
+            ranked.c.position.between(offset + 1, offset + size),
+            and_(ranked.c.matches <= offset, ranked.c.position == 1),
+        )).limit(size).subquery()
+        # Start at the page keys. Wrapping all payload joins in a derived
+        # table here makes SQLite materialize the entire indicator catalog.
+        page_key = case((keys.c.matches > offset, keys.c.page_key))
+        query = build(keys.outerjoin(key.table, key == page_key)).add_columns(keys.c.matches).order_by(keys.c.position)
+    rows = fetch(query)
+    matched = int(rows[0]["matches"]) if rows else 0
+    return (rows if offset < matched else []), matched
+
+
+def catalog_page(fetch, build, key, fields, filters, ordering, page, size, *, keyword, profile):
     """Return ordered rows, matching total, global total and global facets.
 
     The leading predicate is the catalog's live-row scope. Simple filters
@@ -71,25 +108,7 @@ def catalog_page(fetch, statement, key, fields, filters, ordering, page, size, *
     offset = (page - 1) * size
     rows = []
     if keyword:
-        filtered = statement.where(*filters)
-        if offset < total:
-            keys = filtered.with_only_columns(
-                key.label("page_key"), func.count().over().label("matches"),
-                maintain_column_froms=True,
-            ).order_by(*ordering).limit(size).offset(offset).subquery()
-            rows = fetch(
-                statement.add_columns(keys.c.matches).join(keys, key == keys.c.page_key)
-                .order_by(*ordering)
-            )
-        if rows:
-            matched = int(rows[0]["matches"])
-        elif offset and total:
-            # A non-first empty window carries no count. Never bind a caller's
-            # oversized offset when the global count already rules out rows.
-            count = filtered.with_only_columns(func.count().label("total"), maintain_column_froms=True)
-            matched = int(fetch(count)[0]["total"])
-        else:
-            matched = 0
+        rows, matched = _keyword_page(fetch, build, key, filters, ordering, offset, size, total)
     elif offset < matched:
-        rows = fetch(statement.where(*filters).order_by(*ordering).limit(size).offset(offset))
+        rows = fetch(build(key.table).where(*filters).order_by(*ordering).limit(size).offset(offset))
     return rows, matched, total, facets

@@ -145,6 +145,12 @@ class FieldSearchText(FunctionElement):
         super().__init__(value, "".join(pairs), "".join(pairs.values()))
 
 
+class CatalogSearchText(FieldSearchText):
+    """Keep the catalog's native MySQL collation for substring searches."""
+
+    inherit_cache = True
+
+
 @compiles(FieldSearchText, "sqlite")
 def _sqlite_lower(element, compiler, **kw):
     value, _, _ = element.clauses
@@ -154,7 +160,10 @@ def _sqlite_lower(element, compiler, **kw):
 @compiles(FieldSearchText, "mysql")
 def _mysql_lower(element, compiler, **kw):
     value, _, _ = element.clauses
-    return compiler.process(ExactCatalogLabel(func.lower(value)), **kw)
+    folded = func.lower(value)
+    if not isinstance(element, CatalogSearchText):
+        folded = ExactCatalogLabel(folded)
+    return compiler.process(folded, **kw)
 
 
 @compiles(FieldSearchText)

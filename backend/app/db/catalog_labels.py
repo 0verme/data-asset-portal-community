@@ -1,8 +1,9 @@
 """Bound reads that establish the identity of a catalog parent."""
 
 import re
+from functools import cache
 
-from sqlalchemy import String, Text, and_, any_, case, cast, false, func, literal_column, or_
+from sqlalchemy import String, Text, and_, any_, case, cast, false, func, literal, literal_column, or_
 from sqlalchemy.dialects.postgresql import array
 from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.sql.functions import FunctionElement
@@ -98,6 +99,14 @@ def _sql_reference_mask(pattern: str) -> str:
     return pattern.translate(str.maketrans({"i": "[iİı]", "s": "[sſ]", "k": "[kK]"}))
 
 
+@cache
+def _mask_bind(pattern):
+    # Only the fixed, server-defined policy patterns reach this function.
+    # Reuse one Core bind per rule across all searched columns so named
+    # drivers do not send the same long regex dozens of times.
+    return literal(pattern)
+
+
 class ReferenceLabel(FunctionElement):
     """Project the searchable label *before* filtering, deduplication and pagination."""
 
@@ -106,7 +115,7 @@ class ReferenceLabel(FunctionElement):
 
     def __init__(self, column, profile):
         replacement, masks = reference_text_masks(profile)
-        super().__init__(column, profile, replacement, *map(_sql_reference_mask, masks))
+        super().__init__(column, profile, replacement, *(_mask_bind(_sql_reference_mask(p)) for p in masks))
 
 
 def _policy_pattern(pattern, options):
@@ -114,7 +123,7 @@ def _policy_pattern(pattern, options):
     # provider can bind these constants once per scope in a single row.
     shared = options.get("catalog_patterns")
     if shared is None:
-        return pattern
+        return _mask_bind(pattern)
     slot = shared.setdefault(pattern, len(shared))
     return literal_column(f"catalog_masks.rx{slot}")
 

@@ -104,6 +104,20 @@ class LikeUtilsTests(unittest.TestCase):
         )
         return statements
 
+    def test_catalog_keyword_shares_fixed_policy_parameters_between_columns(self):
+        service = IndicatorService()
+        for profile in ("internal", "strict"):
+            with self.subTest(profile=profile):
+                clauses = service._build_indicator_filters(keyword="needle", profile=profile, paged=True)
+                statement = service._item_statement().where(*clauses)
+                compiled = statement.compile(dialect=postgresql.dialect())
+                # One copy of each policy regex, however many labels use it.
+                rules = [value for value in compiled.params.values() if isinstance(value, str) and len(value) > 80]
+                self.assertTrue(rules)
+                self.assertEqual(len(set(rules)), len(rules))
+                self.assertIn("%needle%", compiled.params.values())
+                self.assertNotIn("needle", str(compiled))
+
     def test_all_affected_service_filters_compile_portably_with_bound_patterns(self):
         dialects = (
             sqlite.dialect(),
