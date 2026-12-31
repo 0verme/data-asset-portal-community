@@ -1355,10 +1355,15 @@ def _reflection_metadata_queries(config: dict) -> tuple[ReflectionQuery, ...]:
                 "indexes reflection",
                 "SELECT t.relname, i.relname, ix.indisunique, ix.indkey, ix.indrelid, "
                 "CASE WHEN ix.indisvalid AND ix.indisready AND ix.indpred IS NULL "
-                "AND ix.indexprs IS NULL AND am.amname='btree' THEN 1 ELSE 0 END, ix.indoption "
+                "AND ix.indexprs IS NULL AND am.amname='btree' "
+                # All collatable lookup keys of the log are leading keys.
+                # An unrelated trailing column can use a different collation.
+                "AND (t.relname<>'p_operation_log' OR ix.indcollation[0]=a.attcollation) "
+                "THEN 1 ELSE 0 END, ix.indoption "
                 "FROM pg_class t JOIN pg_namespace n ON n.oid=t.relnamespace "
                 "JOIN pg_index ix ON t.oid=ix.indrelid JOIN pg_class i ON i.oid=ix.indexrelid "
                 "JOIN pg_am am ON am.oid=i.relam "
+                "LEFT JOIN pg_attribute a ON a.attrelid=t.oid AND a.attnum=ix.indkey[0] "
                 "WHERE n.nspname=" + placeholder + " AND t.relkind='r' "
                 "ORDER BY t.relname,i.relname",
                 (schema,),

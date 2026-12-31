@@ -137,3 +137,18 @@ GaussDB(DWS) 8.1.3 的 catalog reflection 查询直接返回 `pg_constraint.conk
 - 列表随系统行读取间隔规则，仅批量读取固定系统的时点。按[接口契约](../../docs/api-contract.md#7-上游卸数模块-upstreams)核对切换、回读和旧客户端请求。
 
 在隔离库对比升级前后的固定行数与具体时刻，验证重复 `apply` 无操作。回退应保留列和迁移账本或恢复已验证的完整备份，详见[部署手册](../../DEPLOYMENT.md#5-database-migration)和 [DWS 适配说明](../alembic/DWS_MIGRATION_COMPATIBILITY.md#0034_upstream_interval)。
+
+## 操作日志检索
+
+`0035_log_filters` 在 `0034_upstream_interval` 之后为 `p_operation_log` 补齐四个非唯一 B-tree 索引。新库基线与运行时元数据使用相同列顺序。表数据、主键和 DWS 分布方式保持原样。
+
+| 索引 | 键列 | 用途 |
+| --- | --- | --- |
+| `idx_p_operation_log_time` | `created_at, id` | 全站按时间、编号倒序翻页与时间范围检索 |
+| `idx_p_operation_log_user_time` | `user_id, created_at, id` | 在账号等值范围内取页，保留账号精确比较 |
+| `idx_p_operation_log_object` | `operation_object` | 按对象或批次编号等值查找 |
+| `idx_p_operation_log_remark` | `remark` | 按治理操作请求标识等值检查重放 |
+
+迁移和在线核验使用相同的判等逻辑。预检全部保留名称，遇到定义冲突时停止。已存在的异名索引需要是可用的非唯一普通索引，且完整前导键符合查询要求。按时间查找时，时间和编号要同向，账号等值键方向不限。PostgreSQL 和 DWS 同时核对默认空值次序。SQLite 行号或 InnoDB 二级索引末尾的单列主键只有在能证明等价时才能补足隐含的 `id`。保留名称必须有完整显式列，不能靠隐含列或额外尾列满足。
+
+旧版仅按时间、模块或状态建的索引可能仍对本地业务有用，迁移保留这些索引。精确总数、大偏移及跨多列的任意子串匹配仍可能扫描大量记录。升级前复核查询计划、建索引所需空间、锁等待和日志写入开销。按[部署手册](../../DEPLOYMENT.md#5-database-migration)在隔离副本演练升级、重复执行与回退。

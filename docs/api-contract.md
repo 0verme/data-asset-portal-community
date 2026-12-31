@@ -1435,16 +1435,15 @@ Base Path: `/api/operation-logs`
 
 `GET /api/operation-logs`
 
-- `keyword`：全局关键字
-- `module`：按模块过滤
-- `operationType`：操作类型，按日志中的原值匹配
-- `result`：`success` / `failure`
-- `startTime`、`endTime`：时间范围
-- `page`、`pageSize`：页码和每页数量
+- `keyword` 在用户名、模块、操作对象和操作描述中匹配子串。百分号与下划线按字面匹配。
+- `module`、`operationType` 按原值过滤，`result` 支持 `success`、`failure`。
+- `startTime`、`endTime` 均包含边界，按日志的本地日期时间比较。支持 `YYYY-MM-DD`、`YYYY-MM-DD HH:MM` 和带秒的格式，日期与时间可用 `T` 分隔，秒后可带 1 至 6 位小数。缺省时分秒按零补齐，不接受时区后缀。日期或格式无效时返回 `422`。门户按分钟筛选，结束分钟传到 `:59.999999`。
+- `page` 从 1 开始，`pageSize` 受服务端配置上限约束。
+- `summary=true` 只返回列表所需的 `id`、`userName`、`deptName`、`moduleName`、`operationType`、`operationObject`、`operationDesc`、`resultStatus`、`ipAddress`、`costTimeMs`、`createdAt`。省略或传 `false` 时仍返回完整日志。门户点开详情时才按编号读取完整记录，服务端重新检查读取权限。
 
 ### 10.4 分页返回
 
-列表按 `createdAt` 降序，同一时间按 `id` 降序。先在可见范围内统计并选取当前页编号，再读取这些日志的完整字段。越界时返回空列表，`total` 仍为符合条件的准确条数。
+列表按 `createdAt` 降序，同一时间按 `id` 降序。同一条查询在可见范围内统计并选取当前页编号，只读取该页需要的字段。越界时返回空列表，`total` 仍为符合条件的准确条数。不同请求之间新写入的日志可能改变页内记录。
 
 ```json
 {

@@ -76,6 +76,12 @@ Upgrade a restored 0032 instance with no provider credentials. Confirm the new t
 
 Use an isolated 0033 restore with fixed times. Capture their count and values. Review `plan`, then run `apply`, `verify` and a second `apply`. Verify the second apply makes no changes, the three optional columns are NULL and all original times remain intact. Switch a test system to 08:00–22:00 every 10 minutes. Confirm 84 planned times and no stored child times. Test legacy PUT, search, concurrent edits and an explicit return to fixed times. On separate copies check partial DDL recovery and rejection of an incompatible interval column. Rehearse restoration with the 0033 tools before rollout.
 
+## `0035_log_filters` preflight
+
+Use a disposable 0034 restore and the target DWS JDBC driver. Run the six metadata checks. Verify that the first key and collation use slot zero and that `indoption` identifies the order of both time and ID. Test ascending and descending keys, mixed directions, an incompatible collation, a covering alias, a partially installed set and a conflicting reserved name. A conflict must stop before any new index or ledger change.
+
+Review `plan`, apply the migration, run `verify` and repeat `apply`. Verify the original data and hash distribution. Exercise inserts with both 512-character keys filled with four-byte characters. Check query plans, lock time, storage, insert cost and driver bindings for time bounds. Compare exact totals and page IDs for site and personal scopes, including tied timestamps, empty pages and a sparse keyword. Check object and replay lookups. Rehearse backup restoration before rollout.
+
 ## GaussDB timestamp default normalization check
 
 1. Use a restorable non-production validation copy with a valid DWS baseline and ledger. Confirm the profile's physical schema is the intended `dap` schema; do not probe other business schemas.

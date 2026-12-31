@@ -31,11 +31,11 @@ export interface OperationLogListResult<T extends OperationLogSummary = Operatio
   pageSize?: number | undefined;
 }
 
-function normalizeList(payload: unknown): OperationLogListResult {
-  if (Array.isArray(payload)) return { items: payload as OperationLogItem[], total: payload.length };
+function normalizeList(payload: unknown): OperationLogListResult<OperationLogSummary> {
+  if (Array.isArray(payload)) return { items: payload as OperationLogSummary[], total: payload.length };
   const record = payload as Record<string, unknown> | null | undefined;
   if (record && Array.isArray(record['items'])) {
-    const items = record['items'] as OperationLogItem[];
+    const items = record['items'] as OperationLogSummary[];
     const total = Number(record['total'] ?? items.length);
     const page = Number(record['page']);
     const pageSize = Number(record['pageSize']);
@@ -73,10 +73,10 @@ export interface OperationLogFilterParams {
 // Mock audit entries use both wall-clock SQL strings and ISO timestamps.
 // Compare the displayed time without local timezone conversion or millisecond rounding.
 function logTime(value: string): string {
-  const fixed = value.trim().replace("T", " ").replace(/Z$/, "");
-  const seconds = fixed.slice(0, 19);
-  const fraction = fixed.slice(20, 26).padEnd(6, "0");
-  return seconds + "." + fraction;
+  const time = /^(\d{4}-\d{2}-\d{2})(?:[ T](\d{2}:\d{2})(?::(\d{2})(?:\.(\d{1,6}))?)?)?(?:Z|[+-]\d{2}:\d{2})?$/.exec(value.trim());
+  if (!time) return value;
+  const [, date, minute = "00:00", second = "00", fraction = ""] = time;
+  return date + " " + minute + ":" + second + "." + fraction.padEnd(6, "0");
 }
 
 function compareLogs(left: OperationLogItem, right: OperationLogItem): number {
@@ -111,7 +111,7 @@ function matchesFilter(log: OperationLogItem, filter: OperationLogFilterParams):
 async function mockLogs() {
   if (VITE_API_MODE !== "mock") return OPERATION_LOGS;
   const { listAudit } = await import("../mock/portalRecommendations.ts");
-  return [...listAudit(), ...OPERATION_LOGS];
+  return listAudit(OPERATION_LOGS);
 }
 
 /**

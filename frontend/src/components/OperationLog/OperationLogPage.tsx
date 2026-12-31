@@ -233,7 +233,7 @@ export function OperationLogPage({ query, canViewAll = true }: OperationLogPageP
             total={error !== null ? null : total}
             pageSizeOptions={PAGE_SIZE_OPTIONS}
             loading={loading}
-            disabled={error !== null}
+            disabled={error !== null || (loading && requestedSize !== pageSize)}
             onPageChange={(nextPage) => {
               setRequestedSize(pageSize);
               setListQuery((current) => ({ ...current, page: nextPage }));

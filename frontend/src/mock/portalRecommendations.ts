@@ -94,10 +94,12 @@ export function saveGroups(groups: RecommendationGroupSettings[]) {
   return state.groups;
 }
 
-export function listAudit() {
+export function listAudit(seed: readonly MockOperationLogItem[] = []) {
   const auth = getInitialAuth();
-  if (hasPermission(auth, "operation_log:all:read")) return read().logs;
-  return hasPermission(auth, "operation_log:read") ? read().logs.filter(row => row.userId === auth.user) : [];
+  const all = hasPermission(auth, "operation_log:all:read");
+  if (!all && !hasPermission(auth, "operation_log:read")) return [];
+  const logs = [...read().logs, ...seed];
+  return all ? logs : logs.filter(row => row.userId === auth.user);
 }
 
 export function save(input: Input, id?: number) {
