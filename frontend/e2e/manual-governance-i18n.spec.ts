@@ -339,7 +339,7 @@ test("Remote: revoking an uncertain write retires only its own retry ID", async 
   await expect(note).toHaveValue("");
 });
 
-for (const outcome of ["UNBOUND", "REVOKED"] as const) {
+for (const outcome of ["UNBOUND", "REVOKED", "MOVED"] as const) {
   test(`Remote: partial reference writes recheck a terminal ${outcome} row before retry`, async ({ page }) => {
     const { mapping } = await mockRegisteredMapping(page);
     const base = "/api/field-mappings/fields/17/references";
@@ -365,10 +365,13 @@ for (const outcome of ["UNBOUND", "REVOKED"] as const) {
         lostRead = false;
         return fail();
       }
-      const second = searchParams.get("page") === "2";
-      return route.fulfill({ json: { mapping, mappingRevision: "rev-1", hasMore: !second, items: second ? [{
-        id: puts[0], fieldPk: 17, mapping, mappingAvailable: true, assetId: 43, assetName: "wide_43",
-        sourceRole: "AUX_LOOKUP", status, processingNote: "check",
+      const number = Number(searchParams.get("page"));
+      const moved = outcome === "MOVED" && status === "REVOKED";
+      const other = moved && number === 2;
+      return route.fulfill({ json: { mapping, mappingRevision: "rev-1", hasMore: number < (moved ? 3 : 2), items: number > 1 ? [{
+        id: other ? "00000000-0000-0000-0000-000000000000" : puts[0],
+        fieldPk: 17, mapping, mappingAvailable: true, assetId: 43, assetName: "wide_43",
+        sourceRole: "AUX_LOOKUP", status: other ? "ACTIVE" : status, processingNote: other ? "other" : "check",
       }] : [] } });
     });
     await page.goto("/field-mapping?tab=field&tablePk=31");
@@ -382,13 +385,20 @@ for (const outcome of ["UNBOUND", "REVOKED"] as const) {
     await save.click();
     await expect(dialog.getByRole("alert")).toBeVisible();
     await dialog.getByRole("button", { name: "下一页" }).click();
-    if (outcome === "REVOKED") {
+    if (outcome !== "UNBOUND") {
       await dialog.getByRole("button", { name: "撤销引用" }).click();
       await page.getByRole("button", { name: "确认撤销" }).click();
       const retry = dialog.getByRole("button", { name: "重新加载辅助引用" });
       await expect(retry).toBeVisible();
       await expect(save).toBeDisabled();
       await retry.click();
+    }
+    if (outcome === "MOVED") {
+      await expect(dialog.getByRole("article")).toContainText("other");
+      await expect(dialog.getByRole("button", { name: "重试撤销" })).toBeVisible();
+      await expect(save).toBeDisabled();
+      await expect(note).toHaveValue("check");
+      await dialog.getByRole("button", { name: "下一页" }).click();
     }
     await expect(dialog.getByRole("article")).toContainText(outcome === "UNBOUND" ? "登记已解绑" : "已撤销");
     await expect(note).toHaveValue("check");

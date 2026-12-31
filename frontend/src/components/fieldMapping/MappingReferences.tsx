@@ -44,7 +44,7 @@ function ended(item: Reference) {
   return item.status === "REVOKED" || item.status === "UNBOUND";
 }
 
-function ReferenceRow({ item, onRevoke }: { item: Reference; onRevoke?: (r: Reference) => void }) {
+function ReferenceRow({ item, onRevoke }: { item: Reference; onRevoke?: (id: string) => void }) {
   const { t } = useTranslation("fieldMapping");
   const { mapping } = item;
   const asset = [item.sourceKey, item.schema, item.assetName, item.fieldName].filter(Boolean).join(" / ");
@@ -83,7 +83,7 @@ function ReferenceRow({ item, onRevoke }: { item: Reference; onRevoke?: (r: Refe
       )}
       <p>{t("references.processingNote", { note: item.processingNote })}</p>
       {onRevoke && !ended(item) && (
-        <Button onClick={() => onRevoke(item)}>{t("references.revoke")}</Button>
+        <Button onClick={() => onRevoke(item.id)}>{t("references.revoke")}</Button>
       )}
     </article>
   );
@@ -183,9 +183,13 @@ function AuxiliaryFields({ assetId, value, change, setReady }: {
   </>;
 }
 
-function ReferenceForm({ field, revision, enabled, writing, saved, setWriting, revokedId, references }: {
+function ReferenceForm({
+  field, revision, enabled, writing, saved, setWriting, revokedId, references, failedRevokeId, onRevoke,
+}: {
   field: CatalogId;
   revokedId: string | null;
+  failedRevokeId: string | null;
+  onRevoke: (id: string) => void;
   references: Reference[];
   revision: string;
   enabled: boolean;
@@ -205,16 +209,27 @@ function ReferenceForm({ field, revision, enabled, writing, saved, setWriting, r
   const [note, setNote] = useState("");
   const [error, setError] = useState<Error | null>(null);
   const attempt = useRef({ payload: "", id: "" });
+  const [pendingRevoke, setPendingRevoke] = useState<string | null>(null);
 
   // A lost PUT response can leave a saved row and a retryable draft. After
   // revocation or unbinding, its original receipt cannot register it again.
   useLayoutEffect(() => {
     const { id } = attempt.current;
-    if (id && (id === revokedId || references.some(row => row.id === id && ended(row)))) {
+    if (!id) return;
+    const row = references.find(item => item.id === id);
+    if (id === revokedId || (row && ended(row))) {
       attempt.current = { payload: "", id: "" };
+      setPendingRevoke(null);
+      setError(null);
+    } else if (row) {
+      setPendingRevoke(null);
+    } else if (failedRevokeId === id) {
+      // A concurrent insert can push the row onto another page. Neither
+      // success nor failure can be inferred from its absence on this page.
+      setPendingRevoke(id);
       setError(null);
     }
-  }, [revokedId, references]);
+  }, [revokedId, failedRevokeId, references]);
   function choose(registration: Registration | null) {
     if (registration === selected) return;
     setEdition(null);
@@ -226,7 +241,7 @@ function ReferenceForm({ field, revision, enabled, writing, saved, setWriting, r
 
   const items = versions.data?.items ?? [];
   const options = edition && !items.some(item => item.id === edition.id) ? [edition, ...items] : items;
-  const ready = enabled && !writing && fieldsReady && !!versions.data && !!selected?.identity
+  const ready = enabled && !writing && !pendingRevoke && fieldsReady && !!versions.data && !!selected?.identity
     && positiveCatalogId(selected.tableId) !== null && positiveCatalogId(selected.identity.assetId) !== null
     && (!edition || positiveCatalogId(edition.id) !== null)
     && (!column || (column.assetId === selected.identity.assetId && positiveCatalogId(column.fieldId) !== null));
@@ -377,6 +392,12 @@ function ReferenceForm({ field, revision, enabled, writing, saved, setWriting, r
         <Button type="button" size="sm" onClick={versions.retry}>{t("inspection.retryEditions")}</Button>
       </p>}
       {error && <p role="alert">{message(error)}</p>}
+      {pendingRevoke && <p role="alert">
+        {t("references.pendingRevoke", { id: pendingRevoke })}{" "}
+        <Button type="button" size="sm" disabled={!enabled || writing} onClick={() => onRevoke(pendingRevoke)}>
+          {t("references.retryRevoke")}
+        </Button>
+      </p>}
       <Button variant="primary" disabled={!ready || !note.trim()} onClick={save}>
         {t("references.save")}
       </Button>
@@ -399,7 +420,7 @@ export function MappingReferences({
     failedRevoke?: { id: string; cause: Error };
   }>({ page: 1 });
   const [result, setResult] = useState<{ request: typeof request; data: ForwardPage } | null>(null);
-  const [revokeTarget, setRevokeTarget] = useState<Reference | null>(null);
+  const [revokeTarget, setRevokeTarget] = useState<string | null>(null);
   const [revokedId, setRevokedId] = useState<string | null>(null);
   const [writing, setWriting] = useState(false);
   const [error, setError] = useState<Error | null>(null);
@@ -429,19 +450,19 @@ export function MappingReferences({
     });
     return () => controller.abort();
   }, [field, request]);
-  async function revoke(r: Reference) {
+  async function revoke(id: string) {
     if (!data || writing) return;
     setRevokeTarget(null);
     setWriting(true);
     try {
-      await revokeReference(field, r.id);
-      setRevokedId(r.id);
+      await revokeReference(field, id);
+      setRevokedId(id);
       load(request.page);
     } catch (err) {
       // A lost DELETE response may hide a successful revocation. Recheck
       // this page before accepting another write against the draft.
       setError(null);
-      setRequest({ page: request.page, failedRevoke: { id: r.id, cause: err instanceof Error ? err : new Error() } });
+      setRequest({ page: request.page, failedRevoke: { id, cause: err instanceof Error ? err : new Error() } });
     } finally {
       setWriting(false);
     }
@@ -472,6 +493,8 @@ export function MappingReferences({
           field={field}
           revision={result.data.mappingRevision}
           revokedId={revokedId}
+          failedRevokeId={data ? request.failedRevoke?.id ?? null : null}
+          onRevoke={setRevokeTarget}
           references={result.data.items}
           enabled={!!data}
           writing={writing}
