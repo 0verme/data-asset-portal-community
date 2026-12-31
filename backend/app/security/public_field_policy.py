@@ -276,32 +276,26 @@ _CREDENTIAL_KEY_PARTS = (
 
 # Query parameter / key=value names that carry credentials. ``user`` alone is
 # included because JDBC URLs commonly use ``?user=...``.
-_CREDENTIAL_PARAMETER = re.compile(
-    r"^(?:"
-    r"authorization|authentication|auth(?:[-_]?type)?|cookie|"
-    r"password|passwd|pwd|sslpassword|secret|token|credential|signature|"
-    r"api[-_]?key|access[-_]?key|private[-_]?key|"
-    r"user(?:[-_]?name)?|login[-_]?name|account(?:[-_]?name)?|"
-    r"service[-_]?account|db[-_]?user|database[-_]?user|"
-    r"truststorepassword|keystorepassword"
-    r")$",
-    re.IGNORECASE,
+_CREDENTIAL_PARAMETERS = (
+    "authorization", "authentication", "auth(?:[-_]?type)?", "cookie",
+    "password", "passwd", "pwd", "sslpassword", "secret", "token", "credential", "signature",
+    "api[-_]?key", "access[-_]?key", "private[-_]?key",
+    "user(?:[-_]?name)?", "login[-_]?name", "account(?:[-_]?name)?", "service[-_]?account",
+    "dbuser", "db-user", "db_user", "database[-_]?user", "truststorepassword", "keystorepassword",
 )
+_CREDENTIAL_PARAMETER = re.compile("^(?:" + "|".join(_CREDENTIAL_PARAMETERS) + ")$", re.IGNORECASE)
 
 _URI_SCHEMES = (
     r"(?:https?|ftp|postgres(?:ql)?|mysql|mariadb|oracle|sqlserver|"
     r"mongodb(?:\+srv)?|redis|amqp|kafka)"
 )
 _URI_DRIVER = r"[A-Za-z0-9._+-]"
-_CONNECTION_URI = re.compile(
-    rf"""(?:jdbc:{_URI_DRIVER}+:|{_URI_SCHEMES}://)[^\s'"<>]+""",
-    re.IGNORECASE,
-)
-
+_URI_START = re.compile(rf"(?:jdbc:{_URI_DRIVER}+:|{_URI_SCHEMES}://)", re.IGNORECASE)
+_CONNECTION_URI = re.compile(rf"""{_URI_START.pattern}[^\s'"<>]+""", re.IGNORECASE)
 _CREDENTIAL_TEXT = re.compile(
-    r"(?:authorization|authentication|cookie|password|passphrase|secret|token|"
-    r"credential|signature|api[-_]?key|access[-_]?key|private[-_]?key|"
-    r"account(?:name)?|user(?:name)?|database[-_]?user|db[-_]?user)"
+    r"(?:user(?:name)?|token|p(?:ass(?:word|phrase)|rivate[-_]?key)|"
+    r"a(?:uth(?:orization|entication)|pi[-_]?key|cc(?:ount(?:name)?|ess[-_]?key))|"
+    r"s(?:ecret|ignature)|c(?:ookie|redential)|d(?:atabase|b)[-_]?user)"
     r"\s*[:=]\s*[^\s,;]+",
     re.IGNORECASE,
 )
@@ -314,7 +308,7 @@ _PATH_TEXT = re.compile(
 )
 
 _CONNECTION_LOCATOR_TEXT = re.compile(
-    r"(?:schema|host|hostname|port|endpoint|dsn|url|uri|database|db)"
+    r"(?:d(?:b|sn|atabase)|host(?:name)?|port|endpoint|ur(?:l|i)|schema)"
     r"\s*[:=]\s*[^\s,;]+",
     re.IGNORECASE,
 )
@@ -392,8 +386,9 @@ def _is_credential_parameter(name: str) -> bool:
 
 def _strip_userinfo(uri: str) -> str:
     match = re.match(
-        r"^([A-Za-z][A-Za-z0-9+.-]*(?::[A-Za-z0-9+._-]+)?://)([^/@]*)@(.*)$",
+        r"^([A-Za-z][A-Za-z0-9+.-]*(?::[A-Za-z0-9+._-]+)?://)([^/@?#]*)@(.*)$",
         uri,
+        flags=re.IGNORECASE,
     )
     if not match:
         return uri
@@ -430,33 +425,121 @@ def sanitize_connection_uri(uri: str) -> str:
     return _strip_credential_query(_strip_userinfo(str(uri)))
 
 
+def _sanitize_connection_token(uri: str) -> str:
+    # Separate hash routes, including a route with its own query after
+    # an embedded URI. Ordinary fragment text is retained verbatim.
+    parts = re.sub(_URI_AUTHORITY, r"\1", uri, flags=re.IGNORECASE).split("#")
+    if len(parts) > 1 and not parts[-1] and "?" in parts[-2]:
+        parts.pop()
+
+    def clean(part: str) -> str:
+        # Remove every credential pair in the outer query first. Inside
+        # the remaining values, only the first key after a nested '?'
+        # can still need removal. All subsequent '&' pairs were checked.
+        outer = _strip_credential_query(part)
+        return _NESTED_QUERY.sub(lambda m: m[1] + ("?" if m[2] else ""), outer)
+
+    return "#".join(clean(part) for part in parts)
+
+
 def sanitize_connection_text(value: str) -> str:
     """Sanitize every connection URI embedded in a free-text value."""
-    return _CONNECTION_URI.sub(lambda match: sanitize_connection_uri(match.group(0)), value)
+    return _CONNECTION_URI.sub(lambda match: _sanitize_connection_token(match.group(0)), value)
 
 
-def catalog_uri_patterns(*, max_units: int | None = None) -> tuple[str, str, str, str, str]:
-    """Scope SQL replacements to the same URI fragments as the Python policy.
+_QUERY_CREDENTIAL = _CREDENTIAL_PARAMETER.pattern.removeprefix("^").removesuffix("$")
+_URI_AUTHORITY = rf"""((?:jdbc:{_URI_DRIVER}+|{_URI_SCHEMES})://)[^\s/@?#'"<>]*@"""
+_NESTED_QUERY = re.compile(
+    rf"({_URI_START.pattern}[^?]*)(?:\?(?:{_QUERY_CREDENTIAL}(?:=[^&]*)?)?(?:(&)|\Z))?",
+    re.IGNORECASE,
+)
 
-    Query separators can occur in ordinary text, paths and fragments. Verify
-    the preceding URI and the first '?' before replacing each run of pairs.
-    MySQL requires a finite lookbehind bound in UTF-16 units.
-    """
-    driver = _URI_DRIVER + (f"{{1,{max_units}}}" if max_units else "+")
-    any_length = f"{{0,{max_units}}}" if max_units else "*"
-    scheme = rf"(?:jdbc:{driver}:|{_URI_SCHEMES}://)"
-    authority = rf"""((?:jdbc:{driver}|{_URI_SCHEMES})://)[^\s/@'"<>]*@"""
-    base = rf"""{scheme}[^\s?'"<>]{any_length}"""
-    query = rf"""{base}\?[^\s#'"<>]{any_length}"""
+
+def catalog_uri_patterns() -> tuple[str, str, str, str, str]:
+    """Only remove separators belonging to a URI query, never ordinary text."""
+    base = rf"""{_URI_START.pattern}(?:[^\s'"<>]*#)?[^\s?#'"<>]*"""
+    query = rf"""{base}\?[^\s#'"<>]*"""
     separator = rf"(?:(?<={base})\?|(?<={query})&)"
-    names = _CREDENTIAL_PARAMETER.pattern.removeprefix("^").removesuffix("$")
-    pair = rf"""{names}(?:=[^\s&#'"<>]*)?"""
+    pair = rf"""{_QUERY_CREDENTIAL}(?:=[^\s&#'"<>]*)?"""
     followed = rf"({separator})(?:(?:{pair})?&)+"
     last = rf"""{separator}(?:{pair})?(?=[\s#'"<>]|$)"""
     # Only the query parser drops an empty fragment. A path ending in
     # '#' without a preceding '?' is returned verbatim.
     empty_fragment = rf"""(?<={query})#(?=[\s'"<>]|$)"""
-    return _CONNECTION_URI.pattern, authority, empty_fragment, followed, last
+    return _CONNECTION_URI.pattern, _URI_AUTHORITY, empty_fragment, followed, last
+
+
+def _prefix_guard(*groups: tuple[str, ...] | list[str]) -> str:
+    # ICU can exhaust its step budget trying every alternative at every
+    # character of a long SQL expression. Reject impossible prefixes with
+    # a few character classes. The full rules below still decide the match.
+    def classes(words):
+        return "".join("[" + re.escape("".join(sorted(set(chars)))) + "]" for chars in zip(*words))
+
+    return "(?=" + "|".join(classes(words) for words in groups) + ")"
+
+
+_ICU_SCHEME = _prefix_guard([
+    "jdbc:", "http:", "https", "ftp:/", "postgres", "mysql", "mariadb", "oracle", "sqlserver",
+    "mongodb", "redis", "amqp:", "kafka",
+])
+# Each parameter has at least three literal prefix characters.
+_ICU_PARAMETER = _prefix_guard(_CREDENTIAL_PARAMETERS)
+_ICU_CREDENTIAL = _prefix_guard(
+    ["authorization", "authentication", "secret", "signature", "api-key", "api_key", "apikey",
+     "access", "account", "user", "token", "database"],
+    ["cookie", "password", "passphrase", "credential", "private", "db-user", "db_user", "dbuser"],
+)
+_ICU_PATH = _prefix_guard(["path", "directory", "dir", "file", "source", "target", "config", "log", "work"])
+# The short keys "db" and "dsn" must be followed by whitespace or
+# a separator. Check that before trying each occurrence in long SQL.
+_ICU_LOCATOR = r"(?=d[bas](?:[nt][a\s:=]|[\s:=])|" + _prefix_guard(
+    ["schema", "host", "port", "endpoint", "url", "uri"]
+) + ")"
+
+
+def mysql_catalog_masks() -> tuple[str, str, str, str]:
+    """ICU patterns corresponding to reference_text_masks, including strict locators."""
+    return (
+        _ICU_SCHEME + _CONNECTION_URI.pattern,
+        _ICU_CREDENTIAL + _CREDENTIAL_TEXT.pattern,
+        _ICU_PATH + "(?:" + _PATH_TEXT.pattern + ")",
+        _ICU_LOCATOR + _CONNECTION_LOCATOR_TEXT.pattern,
+    )
+
+
+def mysql_catalog_uri_patterns() -> tuple[str, str, str, str, str]:
+    r"""Remove credentials without a bounded lookbehind or truncation.
+
+    Each pass consumes the path even when it has nothing to remove.
+    Otherwise ICU can retry the rest of a long path for every embedded
+    scheme. Process outer pairs first so a URL inside a credential
+    cannot consume a later visible pair. Then handle nested queries.
+    """
+    scheme = _ICU_SCHEME + rf"(?:jdbc:{_URI_DRIVER}++:|{_URI_SCHEMES}://)"
+    authority = _ICU_SCHEME + _URI_AUTHORITY.replace("*@", "*+@")
+    # Continue through a hash route only inside the same URI. \G can
+    # also match offset zero, so require an actual preceding character.
+    path = rf"""{scheme}[^\s?#'"<>]*+"""
+    base = rf"""(?:\G(?!\A)#|{scheme})[^\s?'"<>]*+"""
+    pair = rf"""(?:{_ICU_PARAMETER}{_QUERY_CREDENTIAL}(?:=[^\s&#'"<>]*+)?)?"""
+    end = r"""(?=[\s#'"<>]|\z)"""
+    # Only a path can introduce '?'. After '&', even a literal '?'
+    # belongs to the next parameter. Consume the final ordinary parameter
+    # too, so nested endpoints cannot cause repeated scans of the suffix.
+    # Match a new path after '#' or continue at the next pair. Empty
+    # fragment queries can be kept together until the final trim.
+    start = rf"""(?:\G(?!\A)(?:#(?:\?&?#+)*+[^\s?'"<>]*+\??|(?<=&))|{scheme}[^\s?'"<>]*+\??)"""
+    empty_fragment = rf"""({base})(?:\?(?=#[^\s'"<>])|(\?[^\s#'"<>]*+)(?:#(?=[\s'"<>]|\z))?)?"""
+    # All credential keys have at least three characters. Consume short
+    # ordinary pairs together without trying the full set of aliases.
+    short = r"""[^\s&#'"<>]{1,2}&"""
+    followed = rf"""({start}(?:{short})*+)(?:{pair}(?:&|{end})|([^\s&#'"<>]++&?))?&*+"""
+    # A deletion can leave '?' or '&' just before a fragment or the end.
+    # Nested URLs may still contain a credential in their first parameter.
+    last = rf"""({base})(?:\?&?{end}|(\?(?:[^\s&#'"<>]++&(?!{end}))*+[^\s&#'"<>]++)&?)?"""
+    leading = rf"({path})(?:\?{pair}{end}|(\?)(?:{pair}&)++)?"
+    return authority, empty_fragment, followed, last, leading
 
 
 def reference_text_masks(profile: PublicCatalogProfile | None) -> tuple[str, tuple[str, ...]]:

@@ -9,6 +9,7 @@ from unittest.mock import patch
 from sqlalchemy import Column, Integer, MetaData, Table, insert, text
 from sqlalchemy.dialects import mysql
 
+from backend.app.db import write_target
 from backend.app.db.core import (
     _compile_statement,
     _schema_translate_map,
@@ -162,6 +163,31 @@ class SchemaWriteTargetContractTests(unittest.TestCase):
                 "INSERT INTO __app__.p_report_asset (id) VALUES (1)", mysql
             ),
         )
+
+    def test_schema_free_select_still_checks_quoting_and_provider_syntax(self):
+        mysql = resolve_write_target({"type": "mysql", "database": "asset_db"})
+        pg = resolve_write_target({"type": "postgres", "schema": "dap"})
+        for source, error in (
+            ("SELECT 'broken", "Unterminated"),
+            ('SELECT "open', "Unterminated"),
+            ("SELECT [?, ?]]", "Unterminated"),
+            ("SELECT /*missing", "Unterminated"),
+            ("SELECT $body$missing", "Unterminated"),
+            ("SELECT 1 /*!50000 + 2 */", "Executable MySQL"),
+            (r"SELECT 'escaped \' still open'", "ambiguous"),
+        ):
+            with self.subTest(source=source), self.assertRaisesRegex(WriteTargetError, error):
+                rewrite_logical_schema(source, mysql)
+        source = """SELECT '__app__.literal', "__app__".x FROM __APP__.t"""
+        self.assertEqual(rewrite_logical_schema(source, pg), "SELECT '__app__.literal', dap.x FROM dap.t")
+        for source in ("SELECT 'a''b'", "SELECT ARRAY[?, ?]", "SELECT 1 # 'comment", "SELECT 1 -- 'comment"):
+            with self.subTest(source=source):
+                self.assertEqual(rewrite_logical_schema(source, mysql), source)
+        # Write validation still inspects targets without a logical schema.
+        with patch.object(write_target, "_lex_for_provider", wraps=write_target._lex_for_provider) as lex:
+            with self.assertRaises(WriteTargetError):
+                validate_write_sql("UPDATE other.p_asset_table SET id = 1", pg)
+            self.assertGreater(lex.call_count, 0)
 
     def test_gaussdb_mixed_case_targets_require_quoted_identifiers(self):
         target = resolve_write_target({"type": "gaussdb", "schema": "Dap"})

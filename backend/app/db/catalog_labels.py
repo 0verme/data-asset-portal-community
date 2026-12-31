@@ -2,13 +2,14 @@
 
 import re
 
-from sqlalchemy import String, and_, any_, case, cast, false, func, literal_column, or_, type_coerce
+from sqlalchemy import String, Text, and_, any_, case, cast, false, func, literal_column, or_
 from sqlalchemy.dialects.postgresql import array
 from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.sql.functions import FunctionElement
 
 from ..security.public_field_policy import (
-    FIELD_CLASS_CONNECTION, catalog_uri_patterns, public_field_class_visible, reference_text_masks,
+    FIELD_CLASS_CONNECTION, catalog_uri_patterns, mysql_catalog_masks, mysql_catalog_uri_patterns,
+    public_field_class_visible, reference_text_masks,
 )
 from ..utils.indicator_dimension import DIMENSION_CODE_RE
 from .catalog_text import fold_catalog_label, projected_catalog_label as projected_catalog_label
@@ -137,10 +138,7 @@ def _reference_label(element, compiler, **kw):
     for pattern in patterns:
         if kw.get("catalog_patterns") is not None:
             pattern = _policy_pattern(pattern.value, kw)
-        if compiler.dialect.name == "mysql":
-            masked = func.regexp_replace(masked, pattern, replacement, 1, 0, "i")
-        else:
-            masked = func.regexp_replace(masked, pattern, replacement, "gi")
+        masked = func.regexp_replace(masked, pattern, replacement, "gi")
     # Most labels cannot contain a URI, credential, path or locator. Avoid
     # running regexes for them, including when scanning for an exact total.
     return compiler.process(case((_needs_mask(value), masked), else_=value), **kw)
@@ -168,37 +166,55 @@ def _sqlite_internal_label(element, compiler, **kw):
 @compiles(_InternalLabel)
 def _internal_label(element, compiler, **kw):
     (value,) = element.clauses
-    mysql = compiler.dialect.name == "mysql"
 
     def replace(source, pattern, replacement):
-        return func.regexp_replace(source, _policy_pattern(_sql_reference_mask(pattern), kw), replacement,
-                                   *((1, 0, "i") if mysql else ("gi",)))
+        return func.regexp_replace(source, _policy_pattern(_sql_reference_mask(pattern), kw), replacement, "gi")
 
-    uri, authority, empty_fragment, followed, last = catalog_uri_patterns(
-        max_units=value.type.length * 2 if mysql else None,
-    )
-    keep = "$1" if mysql else r"\1"
-    sanitized = replace(value, authority, keep)
+    uri, authority, empty_fragment, followed, last = catalog_uri_patterns()
+    sanitized = replace(value, authority, r"\1")
     sanitized = replace(sanitized, empty_fragment, "")
-    sanitized = replace(sanitized, followed, keep)
+    sanitized = replace(sanitized, followed, r"\1")
     sanitized = replace(sanitized, last, "")
     uri_pattern = _policy_pattern(_sql_reference_mask(uri), kw)
-    is_uri = func.regexp_like(value, uri_pattern, "i") if mysql else value.regexp_match(uri_pattern, flags="i")
-    masked = case((is_uri, sanitized), else_=value)
+    masked = case((value.regexp_match(uri_pattern, flags="i"), sanitized), else_=value)
     replacement, (_, *patterns) = reference_text_masks("internal")
     for pattern in patterns:
         masked = replace(masked, pattern, replacement)
     return compiler.process(case((_needs_mask(value), masked), else_=value), **kw)
 
 
-def _asset_match_text(column, profile):
-    # MySQL asset labels are at most VARCHAR(2000), including field_desc
-    # (Text in the common model). Give ICU a finite bound without casting
-    # or shortening the source value on any database.
-    return public_catalog_label(type_coerce(column, String(2000)), profile)
+@compiles(ReferenceLabel, "mysql")
+@compiles(_InternalLabel, "mysql")
+def _mysql_label(element, compiler, **kw):
+    value, *options = element.clauses
+    uri, credentials, paths, locators = mysql_catalog_masks()
+
+    def bind(pattern):
+        return _policy_pattern(_sql_reference_mask(pattern), kw)
+
+    def replace(source, pattern, replacement):
+        return func.regexp_replace(source, bind(pattern), replacement, 1, 0, "i")
+
+    masked = value
+    if isinstance(element, _InternalLabel):
+        for pattern, keep in zip(mysql_catalog_uri_patterns(), ("$1", "$1$2", "$1$2", "$1$2", "$1$2"), strict=True):
+            masked = replace(masked, pattern, keep)
+        masked = case((func.regexp_like(value, bind(uri), "i"), masked), else_=value)
+        replacement, _ = reference_text_masks("internal")
+        patterns = (credentials, paths)
+    else:
+        _, replacement, *rules = options
+        patterns = (uri, credentials, paths, locators)[:len(rules)]
+    for pattern in patterns:
+        masked = replace(masked, pattern, replacement)
+    # Even plain SQL often includes ':' or '='. Check the suffixes of
+    # all policy keys next to those separators, plus URI and JDBC markers,
+    # before invoking ICU on long descriptions. Never truncate the input.
+    possible = func.regexp_like(func.reverse(value), bind(r"//:|:cbdj|[:=]\s*(?:[bdehlnrty]|am|ir)"), "i")
+    return compiler.process(case((and_(_needs_mask(value), possible), masked), else_=value), **kw)
 
 
-def asset_like(column, profile, patterns, dialect):
+def catalog_like(column, profile, patterns, dialect):
     # As in portal search, MySQL CAST AS CHAR follows the connection
     # collation, which may differ from the source column.
     def folded(expression):
@@ -211,8 +227,10 @@ def asset_like(column, profile, patterns, dialect):
     # Regex rules bound via a derived table have the connection collation.
     # Convert before REGEXP_REPLACE too, or MySQL can reject a source column
     # whose collation differs from the connection (error 1267).
-    source = cast(column, String) if dialect == "mysql" else column
-    projected = _asset_match_text(source, profile)
+    # Providers extending a built-in entity may also register numeric
+    # columns. SQL regexes must see text even on the first mask check.
+    source = cast(column, String if dialect == "mysql" else Text)
+    projected = public_catalog_label(source, profile)
     if dialect == "postgres" and len(patterns) > 1 and all(escape is None for _, escape in patterns):
         # LIKE ANY evaluates its left operand once. Patterns requiring an
         # explicit escape character must use separate LIKE clauses.

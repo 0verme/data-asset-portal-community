@@ -11,7 +11,7 @@ import json
 from sqlalchemy import bindparam, literal_column
 from sqlalchemy.dialects import mysql, postgresql, sqlite
 
-from ...db.catalog_labels import TrimCatalogLabel
+from ...db.catalog_labels import TrimCatalogLabel, catalog_like
 from ...security.public_field_policy import public_field_class_visible
 
 
@@ -38,18 +38,20 @@ class KeywordSQL:
                 self.parent_key = key
         self.escape = escape
         self.params = []
-        self.mask_patterns = None
+        self.mask_patterns = {} if dialect != "sqlite" and entity.get("match_predicate") else None
 
     def _projected_match(self, column, patterns):
-        # Compile the same predicate as the list, once per registered
-        # expression and pattern shape. Keep the driver's qmark order,
-        # including any policy constants introduced by the SQL compiler.
+        # Only the built-in predicate has a column-independent shape.
+        # Compile a template per pattern shape in this query. Substitute
+        # only trusted registered expressions, never a term or a key.
         expr = column["expr"]
+        template = self.entity["match_predicate"] is catalog_like
+        column_sql = "__dap_registered_value__" if template else expr
         escapes = tuple(
             self.escape if term is None or self.escape in term or "\\" in term else None
             for term in patterns
         )
-        key = expr, escapes, tuple(term is None for term in patterns)
+        key = column_sql, escapes, tuple(term is None for term in patterns)
         if key not in self.projections:
             provider = {"mysql": mysql, "sqlite": sqlite}.get(self.dialect, postgresql)
             terms = [
@@ -57,7 +59,7 @@ class KeywordSQL:
                 for i, term in enumerate(patterns)
             ]
             predicate = self.entity["match_predicate"](
-                literal_column(expr), self.profile, terms, self.dialect,
+                literal_column(column_sql), self.profile, terms, self.dialect,
             )
             compiled = predicate.compile(
                 dialect=provider.dialect(paramstyle="qmark"),
@@ -67,7 +69,7 @@ class KeywordSQL:
         sql, values, order = self.projections[key]
         args = {**values, **{f"word_{i}": term for i, term in enumerate(patterns)}}
         self.params.extend(args[k] for k in order)
-        return sql
+        return sql.replace(column_sql, expr) if template else sql
 
     def _text(self, column):
         # A registered expression can be numeric. MySQL supports CHAR here,
@@ -138,6 +140,32 @@ class KeywordSQL:
             branches.append(f"WHEN {hit} THEN -1")
         return "CASE " + " ".join(branches) + " ELSE 0 END" if branches else "0"
 
+    def _group_source(self, pattern, group_key):
+        # Evaluate mapping table and system columns once per table before
+        # joining its fields. Count rows (including duplicate table names)
+        # after filtering, retaining the original predicate for the page.
+        spec = self.entity.get("postgres_parent_hits")
+        if (
+            not spec or self.entity.get("match_predicate") is not catalog_like
+            or self.entity["from"] != spec["from"] or self.entity.get("base_where") != spec["scope"]
+            or self.fields or group_key != spec["group"]
+            or not {c["expr"] for c in self.columns} <= spec["parent_columns"] | spec["field_columns"]
+        ):
+            start = len(self.params)
+            where = self._where([pattern])
+            return self._with_masks(self.entity["from"], start), where
+        parents = [c for c in self.columns if c["expr"] in spec["parent_columns"]]
+        children = [c for c in self.columns if c["expr"] in spec["field_columns"]]
+        hit = " OR ".join(self._match(c, pattern) for c in parents) or "FALSE"
+        keys = f"{spec['parent_key']}, {group_key}"
+        tables = (
+            f"SELECT {keys}, BOOL_OR({hit}) AS table_hit "
+            f"FROM {self._with_masks(spec['parents'])} WHERE {spec['parent_scope']} GROUP BY {keys}"
+        )
+        source = self._with_masks(f"{spec['fields']} JOIN ({tables}) {spec['alias']} ON {spec['join']}")
+        fields = " OR ".join(self._match(c, pattern) for c in children) or "FALSE"
+        return source, f"{spec['field_scope']} AND ({spec['alias']}.table_hit OR {fields})"
+
     def page(self, pattern, limit):
         group_key = self.entity.get("postgres_page_group") if self.dialect == "postgres" else None
         select = self.entity["select"]
@@ -151,30 +179,36 @@ class KeywordSQL:
             # The first sort key is non-null. Each matching key contributes
             # at least one result, so the first N keys cover the first N rows,
             # including duplicate names. Keep the window off the wide rows.
+            grouped_source, grouped_where = self._group_source(pattern, group_key)
             groups = (
                 f"SELECT {group_key} AS sort_key, SUM(COUNT(*)) OVER () AS matched_total "
-                f"FROM {source} WHERE {self._where([pattern])} "
+                f"FROM {grouped_source} WHERE {grouped_where} "
                 f"GROUP BY {group_key} ORDER BY {group_key} LIMIT ?"
             )
             self.params.append(limit)
-            page = (
-                f"SELECT {projection}, grouped.matched_total "
-                f"FROM ({groups}) grouped JOIN {source} ON {group_key} = grouped.sort_key "
-            )
+            source = f"({groups}) grouped JOIN {source} ON {group_key} = grouped.sort_key"
+            total = "grouped.matched_total"
         else:
-            page = f"SELECT {projection}, COUNT(*) OVER () AS matched_total FROM {source} "
-        sql = f"{page}WHERE {self._where([pattern])} ORDER BY {order} LIMIT ?"
+            total = "COUNT(*) OVER () AS matched_total"
+        start = len(self.params)
+        where = self._where([pattern])
+        sql = (
+            f"SELECT {projection}, {total} FROM {self._with_masks(source, start)} "
+            f"WHERE {where} ORDER BY {order} LIMIT ?"
+        )
         self.params.append(limit)
         return sql, self.params
 
-    def _with_masks(self, source):
+    def _with_masks(self, source, start=None):
         if not self.mask_patterns:
             return source
         # One constant row per scope keeps bindings small without a
         # multiply-referenced CTE, which serializes the PG field scan.
         target = "CHAR" if self.dialect == "mysql" else "TEXT"
         masks = ", ".join(f"CAST(? AS {target}) AS rx{i}" for i in self.mask_patterns.values())
-        self.params.extend(self.mask_patterns)
+        if start is None:
+            start = len(self.params)
+        self.params[start:start] = self.mask_patterns
         return f"{source} CROSS JOIN (SELECT {masks}) catalog_masks"
 
     def _expanded_source(self, patterns):
@@ -195,10 +229,6 @@ class KeywordSQL:
         )
 
     def expanded_page(self, patterns, limit):
-        # Collect policy regexes while compiling the projected column hits.
-        # Each scope binds them in its FROM clause before any filters.
-        if self.parent_key and self.dialect != "sqlite" and self.entity.get("match_predicate"):
-            self.mask_patterns = {}
         # Aggregate all term flags in one pass over the active children.
         # Each matching parent occurs once, regardless of term overlap.
         hits = [
@@ -252,11 +282,13 @@ class KeywordSQL:
             for key in keys:
                 self.params.extend((key, pattern))
                 pairs.append("(CAST(? AS BIGINT), CAST(? AS TEXT))")
+        start = len(self.params)
+        conditions = self._field_conditions([None])
         sql = (
             f"SELECT page.* FROM (VALUES {', '.join(pairs)}) AS chosen(parent_key, term) "
             f"CROSS JOIN LATERAL (SELECT {', '.join(select)}, {page['select']} "
-            f"FROM {spec['table']} WHERE {spec['active_where']} "
-            f"AND {spec['field_key']} = chosen.parent_key AND ({self._field_conditions([None])}) "
+            f"FROM {self._with_masks(spec['table'], start)} WHERE {spec['active_where']} "
+            f"AND {spec['field_key']} = chosen.parent_key AND ({conditions}) "
             f"AND {self._displayable()} ORDER BY {spec['order']} LIMIT ?) AS page "
             f"ORDER BY chosen.parent_key, {page['order']}"
         )
@@ -339,7 +371,7 @@ class KeywordSQL:
                 f"({key} IN ({placeholders}) AND ({self._field_conditions([pattern])}))"
             )
         source = (
-            f"FROM {spec['table']} WHERE {spec['active_where']} AND ({' OR '.join(parts)})"
+            f"FROM {self._with_masks(spec['table'], 0)} WHERE {spec['active_where']} AND ({' OR '.join(parts)})"
         )
         if not self.parent_key:
             return self._custom_evidence(keys_by_pattern, source, limit, include_field_ids)

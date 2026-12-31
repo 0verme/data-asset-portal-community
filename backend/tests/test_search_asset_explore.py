@@ -16,6 +16,7 @@ from collections import Counter
 from pathlib import Path
 from unittest.mock import patch
 
+from backend.app.db import write_target
 from backend.app.db.facade import clear_engine_cache, connect_with_profile
 from backend.app.migrations.schema import initialize, verify_database
 from backend.app.services.asset_field_match import (
@@ -336,20 +337,44 @@ class AssetExploreSearchTestCase(unittest.TestCase):
 class AssetFieldMatchContractTestCase(unittest.TestCase):
     """Both asset read entries must share the same field-match declaration."""
 
-    def test_expanded_asset_query_binds_long_policy_values_once_per_scope(self):
-        asset = next(entity for entity in list_search_entities() if entity["type"] == "asset")
+    def test_keyword_queries_bind_long_policy_values_once_per_scope(self):
         provider = KeywordSearchProvider()
         patterns = [provider._like_pattern(term) for term in ("用户", "会员", "顾客", "member", "customer", "user")]
-        longest = max(map(len, patterns))
+        for entity in list_search_entities():
+            for dialect in ("sqlite", "mysql", "postgres", "gaussdb"):
+                for profile in ("strict", "internal"):
+                    with self.subTest(entity=entity["type"], dialect=dialect, profile=profile):
+                        def builder():
+                            return KeywordSQL(entity, profile, provider.LIKE_ESCAPE, dialect)
+
+                        def check(statement, scopes):
+                            sql, params = statement
+                            self.assertEqual(sql.count("?"), len(params))
+                            constants = Counter(item for item in params if isinstance(item, str) and len(item) > 40)
+                            if dialect != "sqlite":
+                                self.assertTrue(constants)
+                            self.assertLessEqual(max(constants.values(), default=0), scopes)
+
+                        grouped = dialect == "postgres" and entity.get("postgres_page_group")
+                        child = bool(entity.get("field_match"))
+                        check(builder().page(patterns[0], 5), 3 if grouped else 1)
+                        check(builder().expanded_page(patterns, 5), 2 if child else 1)
+                        if child:
+                            pairs = {pattern: [i] for i, pattern in enumerate(patterns)}
+                            check(builder().evidence(pairs, include_field_ids=True), 1)
+
+    def test_bound_keyword_pages_do_not_tokenize_each_repeated_policy(self):
+        provider = KeywordSearchProvider()
+        words = [provider._like_pattern(x) for x in ("a", "b", "c", "d", "e", "f")]
         for dialect in ("sqlite", "mysql", "postgres", "gaussdb"):
-            for profile in ("strict", "internal"):
-                with self.subTest(dialect=dialect, profile=profile):
-                    sql, params = KeywordSQL(asset, profile, provider.LIKE_ESCAPE, dialect).expanded_page(patterns, 5)
-                    self.assertEqual(sql.count("?"), len(params))
-                    # Only the policy binds long text in this fixture.
-                    # Its size must not multiply by every column and term.
-                    constants = Counter(item for item in params if isinstance(item, str) and len(item) > longest)
-                    self.assertLessEqual(max(constants.values(), default=0), 2)  # parent and field aggregate
+            target = write_target.EffectiveWriteTarget(provider=dialect, schema="dap")
+            for entity in list_search_entities():
+                with self.subTest(dialect=dialect, entity=entity["type"]):
+                    builder = KeywordSQL(entity, "internal", provider.LIKE_ESCAPE, dialect)
+                    sql, _ = builder.expanded_page(words, 5)
+                    with patch.object(write_target, "_lex_for_provider", wraps=write_target._lex_for_provider) as lex:
+                        self.assertEqual(write_target.rewrite_logical_schema(sql, target), sql)
+                        self.assertEqual(lex.call_count, 0)
 
     def _asset_field_match(self):
         config = next(

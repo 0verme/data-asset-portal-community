@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ...db.catalog_labels import asset_like
+from ...db.catalog_labels import catalog_like
 from ..asset_field_match import (
     ASSET_FIELD_ACTIVE_VALUE,
     ASSET_FIELD_MATCH_COLUMNS,
@@ -155,8 +155,8 @@ def _build_code_table(row: dict[str, Any], matched_fields: list[dict[str, str]])
 # --- Search entities (order = default result group order) -------------------
 
 register_search_entity({
+    "match_predicate": catalog_like,
     "type": "asset",
-    "match_predicate": asset_like,
     "label": "资产",
     "module": "dwm",
     "from": (
@@ -211,6 +211,7 @@ register_search_entity({
 })
 
 register_search_entity({
+    "match_predicate": catalog_like,
     "type": "system",
     "label": "系统",
     "module": "upstream",
@@ -235,36 +236,64 @@ register_search_entity({
     "build_item": _build_system,
 })
 
+_MAPPING_FIELDS = "p_field_mapping_field f"
+_MAPPING_TABLES = "p_field_mapping_table t JOIN p_data_source s ON t.data_source_id = s.source_id"
+_MAPPING_JOIN = "f.table_pk = t.table_pk"
+_LIVE_FIELDS = "f.is_deleted = 'N'"
+_LIVE_TABLES = "t.is_deleted = 'N' AND s.is_deleted = 'N'"
+_MAPPING_FROM = (
+    f"{_MAPPING_FIELDS} JOIN p_field_mapping_table t ON {_MAPPING_JOIN} "
+    "JOIN p_data_source s ON t.data_source_id = s.source_id"
+)
+_MAPPING_SCOPE = f"{_LIVE_FIELDS} AND {_LIVE_TABLES}"
+_MAPPING_GROUP = "t.source_table_name"
+_MAPPING_FIELD_MATCHERS = [
+    {"expr": "f.source_field_name", "label": "源字段"},
+    {"expr": "f.target_field_name", "label": "目标字段"},
+    {"expr": "f.source_field_comment", "label": "字段注释"},
+]
+_MAPPING_TABLE_MATCHERS = [
+    {"expr": "t.source_table_name", "label": "源表"},
+    {"expr": "t.target_table_name", "label": "目标表"},
+    {"expr": "s.source_name", "label": "源系统"},
+    {"expr": "s.source_code", "label": "源系统编码"},
+]
+
+
 register_search_entity({
+    "match_predicate": catalog_like,
     "type": "field",
     "label": "字段",
     "module": "mapping",
-    "from": (
-        "p_field_mapping_field f "
-        "JOIN p_field_mapping_table t ON f.table_pk = t.table_pk "
-        "JOIN p_data_source s ON t.data_source_id = s.source_id"
-    ),
-    "base_where": "f.is_deleted = 'N' AND t.is_deleted = 'N' AND s.is_deleted = 'N'",
-    "matchers": [
-        {"expr": "f.source_field_name", "label": "源字段"},
-        {"expr": "f.target_field_name", "label": "目标字段"},
-        {"expr": "f.source_field_comment", "label": "字段注释"},
-        {"expr": "t.source_table_name", "label": "源表"},
-        {"expr": "t.target_table_name", "label": "目标表"},
-        {"expr": "s.source_name", "label": "源系统"},
-        {"expr": "s.source_code", "label": "源系统编码"},
-    ],
+    "from": _MAPPING_FROM,
+    "base_where": _MAPPING_SCOPE,
+    "postgres_parent_hits": {
+        "from": _MAPPING_FROM,
+        "scope": _MAPPING_SCOPE,
+        "fields": _MAPPING_FIELDS,
+        "field_scope": _LIVE_FIELDS,
+        "parents": _MAPPING_TABLES,
+        "parent_scope": _LIVE_TABLES,
+        "join": _MAPPING_JOIN,
+        "parent_key": "t.table_pk",
+        "alias": "t",
+        "group": _MAPPING_GROUP,
+        "parent_columns": frozenset(c["expr"] for c in _MAPPING_TABLE_MATCHERS),
+        "field_columns": frozenset(c["expr"] for c in _MAPPING_FIELD_MATCHERS),
+    },
+    "matchers": [*_MAPPING_FIELD_MATCHERS, *_MAPPING_TABLE_MATCHERS],
     "select": (
         "f.source_field_name AS field_name, "
         "f.source_field_comment AS field_cn_name, "
         "t.source_table_name AS table_name"
     ),
-    "postgres_page_group": "t.source_table_name",
+    "postgres_page_group": _MAPPING_GROUP,
     "order": "t.source_table_name, f.source_field_name, f.field_pk",
     "build_item": _build_field,
 })
 
 register_search_entity({
+    "match_predicate": catalog_like,
     "type": "root",
     "label": "词根",
     "module": "root",
@@ -283,6 +312,7 @@ register_search_entity({
 })
 
 register_search_entity({
+    "match_predicate": catalog_like,
     "type": "indicator",
     "label": "指标",
     "module": "indicator",
@@ -342,6 +372,7 @@ register_search_entity({
 })
 
 register_search_entity({
+    "match_predicate": catalog_like,
     "type": "downstream",
     "label": "下游推送",
     "module": "push",
@@ -377,6 +408,7 @@ register_search_entity({
 })
 
 register_search_entity({
+    "match_predicate": catalog_like,
     "type": "report",
     "label": "报表",
     "module": "report",
@@ -407,6 +439,7 @@ register_search_entity({
 })
 
 register_search_entity({
+    "match_predicate": catalog_like,
     "type": "api",
     "label": "API",
     "module": "apiAsset",
@@ -434,6 +467,7 @@ register_search_entity({
 })
 
 register_search_entity({
+    "match_predicate": catalog_like,
     "type": "codeTable",
     "label": "手工码表管理",
     "module": "codeTable",

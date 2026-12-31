@@ -248,8 +248,31 @@ def _lex_for_provider(sql: str, provider: str | None) -> list[_Token]:
     return standard_tokens
 
 
+def _simple_select_without_schema(sql: str) -> bool:
+    """Prove the rewrite is a no-op for ordinary, parameterized SELECTs."""
+    if not sql.startswith("SELECT ") or not sql.isascii() or LOGICAL_SCHEMA in sql.lower():
+        return False
+    # No quoted identifiers, comments, dollar strings or backslashes.
+    # Both session modes then agree, and single quotes (including doubled
+    # ones) close exactly when their total count is even.
+    if any(marker in sql for marker in ('"', '`', "\\", "/*", "--", "#", "$", ";")) or sql.count("'") % 2:
+        return False
+    if "[" in sql:
+        # The lexer treats brackets as quoted identifiers. Only accept
+        # complete lists of placeholders, e.g. PostgreSQL LIKE ANY.
+        rest = re.sub(r"\[\?(?:, \?)*\]", "", sql)
+        if "[" in rest or "]" in rest:
+            return False
+    return True
+
+
 def rewrite_logical_schema(sql: str, target: EffectiveWriteTarget) -> str:
     """Rewrite only a lexical ``__app__.<identifier>`` schema qualifier."""
+    # Expanded keyword pages can be hundreds of kilobytes. Avoid
+    # constructing two token lists when there is nothing to translate.
+    # This never substitutes for validation of write statements.
+    if _simple_select_without_schema(sql):
+        return sql
     tokens = _lex_for_provider(sql, target.provider)
     replacements: list[tuple[int, int, str]] = []
     for index, token in enumerate(tokens[:-2]):
