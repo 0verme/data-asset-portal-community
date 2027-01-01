@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import fcntl
+import io
 import json
 import os
 import re
@@ -17,7 +18,7 @@ import sqlite3
 import stat
 import subprocess
 import sys
-from contextlib import closing
+from contextlib import closing, redirect_stdout
 from itertools import zip_longest
 from pathlib import Path
 
@@ -96,7 +97,21 @@ def cli(config, operation, lines):
     require(result.returncode == 0 and result.stdout.strip().splitlines() == lines)
 
 
-def transition(action, target, state):
+def runtime_config(target, config, ops_dir):
+    """Recompute the entire _demo_config record from trusted runtime paths."""
+    record = io.StringIO()
+    with redirect_stdout(record):
+        registration = update["validate_target"](target, report=True)
+    require(registration)
+    for path in (Path.cwd() / "backend/.env.local", ops_dir / "personal-overrides.json"):
+        database_identity(canonical(path))
+        require(not any(c in str(path) for c in "\n\r\\"))
+        record.write(f'{update["digest"](path)}  {path}\n')
+    require(config.read_bytes() == record.getvalue().encode())
+    return registration, record.getvalue().split("\n", 1)[0]
+
+
+def transition(action, target, state, ops_dir):
     marker = target.with_name(target.name + ".deploying")
     snapshot = canonical(state / "database.sqlite")
     metadata = canonical(state / "database.json")
@@ -121,32 +136,28 @@ def transition(action, target, state):
     require(tuple(proof["snapshot_identity"]) == database_identity(snapshot))
     require(proof["sha256"] == update["digest"](snapshot))
     baseline = update["stopped_database_state"](target)
-    registration = update["validate_target"](target)
-    require(registration and registration.proof == proof["registration"])
+    registration, profile = runtime_config(target, config, ops_dir)
+    require(registration.proof == proof["registration"])
     from backend.app.db.reviewed_admission import read_review
     from backend.app.services.indicator_admission import publication_status
 
     require(read_review(registration.search).get("mode") == "public-demo/1")
     publication_status(read_only=True)
-    lines = config.read_text().splitlines()
-    require([s for s in lines if s.startswith("registered-v1=")] == ["registered-v1=" + registration.proof])
-    require(lines[1] == "profile-config sha256=" + update["digest"](canonical(Path(lines[0]))))
     require(update["verified_ledger"](snapshot, registration) == OLD)
     require(update["verified_ledger"](target, registration) == (OLD if first else NEW))
     if first:
         require(not os.path.lexists(end) and not os.path.lexists(start))
         update["checkpoint"]("verify-old", target, state)
-        cli(lines[0], "status", ["dialect=sqlite revision=" + OLD])
-        cli(lines[0], "plan", PLAN)
+        cli(profile, "status", ["dialect=sqlite revision=" + OLD])
+        cli(profile, "plan", PLAN)
     else:
-        cli(lines[0], "verify", ["verify=ok revision=" + NEW])
-        cli(lines[0], "plan", ["up-to-date " + NEW])
+        cli(profile, "verify", ["verify=ok revision=" + NEW])
+        cli(profile, "plan", ["up-to-date " + NEW])
     compare(snapshot, target, not first)
     require(not sidecars(target) and update["stopped_database_state"](target) == baseline)
     require(not sidecars(snapshot) and update["digest"](snapshot) == proof["sha256"])
     require(tuple(proof["snapshot_identity"]) == database_identity(snapshot))
     require(tuple(proof["target_identity"]) == database_identity(target))
-    require(update["validate_target"](target) == registration)
     require(files == [[*database_identity(p), update["digest"](p)] for p in paths])
     require(pending == private(state.parent / "pending"))
     facts = dict(files=files, pending=list(pending), lock=list(file_identity(os.fstat(9))),
@@ -154,6 +165,7 @@ def transition(action, target, state):
     receipt(start, facts, first)
     if not first:
         receipt(end, dict(frozen=update["digest"](start), physical=baseline), action == "seal")
+    require(runtime_config(target, config, ops_dir) == (registration, profile))
     if action == "clear":
         require(database_identity(marker) == tuple(files[-1][:2]) and marker.read_text() == state.name)
         marker.unlink()
@@ -163,7 +175,7 @@ def transition(action, target, state):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("prepare", "seal", "check", "clear"))
-    for name in ("lock", "database", "state"):
+    for name in ("lock", "database", "state", "ops-dir"):
         parser.add_argument("--" + name, type=Path, required=True)
     args = parser.parse_args()
     try:
@@ -172,7 +184,7 @@ def main():
                 database_identity(args.lock.resolve(strict=True)) == file_identity(os.fstat(9)))
         fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB)
         private(args.state)
-        transition(args.action, canonical(args.database), args.state)
+        transition(args.action, canonical(args.database), args.state, canonical(args.ops_dir))
     except Exception as exc:
         print(f"0039 {args.action} refused: {type(exc).__name__}", file=sys.stderr)
         return 1

@@ -1,10 +1,14 @@
 """Frozen in-place upgrade tests. All data and service identities are synthetic."""
 
+import hashlib
+import os
+import shutil
 import sqlite3
 import subprocess
 import sys
 import unittest
 from contextlib import closing
+from pathlib import Path
 from unittest.mock import patch
 
 from backend.app.authorization.persistence import seed_rbac_for_profile
@@ -53,6 +57,14 @@ class FrozenMigrationTests(unittest.TestCase):
             self.fixture.setUp()
         self.demo = self.fixture.demo
         self.db = self.demo.database
+        self.repo = self.demo.root / "checkout"
+        backend = self.repo / "backend"
+        # Resolve the runtime files inside the disposable checkout only.
+        shutil.copytree(Path("backend/app"), backend / "app", ignore=shutil.ignore_patterns("__pycache__"))
+        (backend / "scripts").symlink_to(Path("backend/scripts").resolve(), target_is_directory=True)
+        (self.repo / "demo").symlink_to(Path("demo").resolve(), target_is_directory=True)
+        self.runtime = backend / ".env.local"
+        self.runtime.write_text("APP_ENV=production\n")
         self.inode = self.db.stat().st_ino
         self.state = self.demo.root / "update.test"
         self.state.mkdir(mode=0o700)
@@ -70,10 +82,13 @@ class FrozenMigrationTests(unittest.TestCase):
             "bash", "-c", 'exec 9>&"$1"; shift; exec "$@"', "bash", str(fd),
             sys.executable, str(tool), action, "--lock", str(lock or self.demo.lock.name),
             "--database", str(self.db), "--state", str(self.state),
-        ], pass_fds=(fd,), capture_output=True, text=True, timeout=45)
+            *([] if legacy else ["--ops-dir", str(self.demo.root)]),
+        ], cwd=self.repo, pass_fds=(fd,), capture_output=True, text=True, timeout=45)
         self.assertEqual(result.returncode, int(reject), result.stdout + result.stderr)
         if action == "target":
-            (self.state / "config.sha256").write_text(result.stdout)
+            extra = "".join(f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p}\n"
+                            for p in (self.runtime, self.demo.overrides))
+            (self.state / "config.sha256").write_text(result.stdout + extra)
         if reject:
             self.assertEqual(self.gate.read_text(), self.state.name)
             self.assertNotIn(str(self.demo.root), result.stderr)
@@ -109,6 +124,26 @@ class FrozenMigrationTests(unittest.TestCase):
         self.assertEqual(original_proof, (self.state / "database.json").read_bytes())
         self.assertEqual(self.publication, setup.control.publication_status(read_only=True))
         self.assertEqual(setup.run("refresh", self.db, self.fixture.options)["status"], "NO_CHANGE")
+
+    def test_every_step_requires_the_effective_profile_and_both_live_configuration_files(self):
+        self.freeze()
+        alias = self.demo.root / "other.yaml"
+        alias.write_bytes(self.demo.config.read_bytes())
+        for action in ("prepare", "seal", "check", "clear"):
+            with self.subTest(action=action):
+                with patch.dict(os.environ, {"ASSET_DB_CONFIG_PATH": str(alias)}):
+                    self.invoke(action, reject=True)
+                for file in (self.runtime, self.demo.overrides, self.demo.config):
+                    original_bytes = file.read_bytes()
+                    try:
+                        file.write_bytes(b"APP_ENV=development\n" if file == self.runtime else original_bytes + b"\n")
+                        self.invoke(action, reject=True)
+                    finally:
+                        file.write_bytes(original_bytes)
+                self.invoke(action)
+                if action == "prepare":
+                    self.migrate()
+        self.assertFalse(self.gate.exists())
 
     def test_preserve_frozen_checkpoint_on_old_content_or_physical_drift(self):
         self.freeze()
