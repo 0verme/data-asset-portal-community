@@ -34,11 +34,13 @@ def connect(config: dict):
         connection = sqlite3.connect(database, uri=True)
         connection.execute("ATTACH DATABASE ':memory:' AS dwp")
     else:
-        path = Path(database).expanduser().resolve()
-        path.parent.mkdir(parents=True, exist_ok=True)
+        read_only = config.get("_sqlite_verify_readonly") is True
+        path = Path(database).expanduser().resolve(strict=read_only)
+        if not read_only:
+            path.parent.mkdir(parents=True, exist_ok=True)
         enrolled = bool(config.get("metric_identity_dir"))
         factory = MetricWriterConnection if enrolled else sqlite3.Connection
-        connection = sqlite3.connect(":memory:", factory=factory)
+        connection = sqlite3.connect(":memory:", factory=factory, uri=read_only)
         try:
             if enrolled:
                 import fcntl
@@ -49,7 +51,8 @@ def connect(config: dict):
                 )
                 fcntl.flock(connection.identity_lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
                 register_functions(connection, config, path)
-            connection.execute("ATTACH DATABASE ? AS dwp", (str(path),))
+            target = path.as_uri() + "?mode=ro" if read_only else str(path)
+            connection.execute("ATTACH DATABASE ? AS dwp", (target,))
         except BaseException:
             connection.close()
             raise

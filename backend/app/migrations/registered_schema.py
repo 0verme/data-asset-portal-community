@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import sqlite3
+import stat
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -60,10 +61,13 @@ class _Target:
         resolved = path.resolve(strict=True)
         return cls(path, resolved, resolved.stat())
 
-    def check(self):
-        if self.configured.resolve(strict=True) != self.resolved or not os.path.samestat(
-            self.original, self.resolved.stat()
-        ):
+    def check(self, *, database=False):
+        current = self.resolved.stat()
+        if self.configured.resolve(strict=True) != self.resolved or not os.path.samestat(self.original, current):
+            raise MachineError()
+        # SQLite derives the WAL name from the path. Another hard link can
+        # expose an older checkpoint of exactly the same inode.
+        if database and (not stat.S_ISREG(current.st_mode) or current.st_nlink != 1):
             raise MachineError()
 
 
@@ -78,6 +82,7 @@ class SQLiteRegistration:
     def capture(cls, config: dict) -> SQLiteRegistration:
         try:
             database = _Target.capture(config["database"])
+            database.check(database=True)
             directory = _Target.capture(config["metric_identity_dir"])
             if not directory.configured.is_absolute():
                 raise MachineError()
@@ -87,7 +92,7 @@ class SQLiteRegistration:
             raise RuntimeError(_ERROR) from None
 
     def _check_targets(self, connection):
-        self.database.check()
+        self.database.check(database=True)
         self.directory.check()
         lock = self.directory.resolved / "metric-writers.lock"
         if not os.path.samestat(os.fstat(connection.identity_lock.fileno()), lock.lstat()):

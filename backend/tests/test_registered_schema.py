@@ -118,6 +118,59 @@ class RegisteredSchemaTests(TestCase):
         with self.assertRaisesRegex(RuntimeError, "registration"):
             self.verify()
 
+    def test_wal_alias_cannot_pass_with_a_stale_checkpoint(self):
+        alias = self.root / "alias.sqlite"
+        with closing(sqlite3.connect(self.path)) as db:
+            self.assertEqual(db.execute("PRAGMA journal_mode=WAL").fetchone()[0], "wal")
+            db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            alias.hardlink_to(self.path)
+            db.execute("DROP TRIGGER machine_metric_created")
+            db.commit()
+            with patch.dict(self.config, database=str(alias)):
+                self.run_cli("verify")
+            alias.unlink()
+            self.run_cli("verify")
+
+    def test_registered_verify_reads_pending_wal_without_checkpointing(self):
+        import subprocess
+        import sys
+
+        self.prepare("catalog #1%")
+        enroll(self.path, self.directory, "fixture")
+        wal = self.path.with_suffix(".sqlite-wal")
+        for sql, valid in (("INSERT INTO p_asset_table(asset_id,table_name) VALUES (7,'orders')", True),
+                           ("DROP TRIGGER machine_metric_created", False)):
+            with self.subTest(valid=valid):
+                # Leave a committed WAL behind, without SQLite's last-writer checkpoint.
+                subprocess.run([sys.executable, "-c", """
+import os, sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+db.execute("PRAGMA journal_mode=WAL")
+db.execute("PRAGMA wal_autocheckpoint=0")
+db.execute(sys.argv[2])
+db.commit()
+os._exit(0)
+""", str(self.path), sql], check=True, timeout=10)
+                before = wal.read_bytes()
+                self.assertTrue(before)
+                self.run_cli("verify", success=valid)
+                self.assertEqual(wal.read_bytes(), before)
+
+    def test_single_regular_file_is_required_before_and_during_verification(self):
+        with patch.dict(self.config, database=str(self.root)):
+            with self.assertRaisesRegex(RuntimeError, "registration"):
+                SQLiteRegistration.capture(self.config)
+
+        def add_link(*args):
+            registered_generation(*args)
+            (self.root / "second").hardlink_to(self.path)
+
+        with patch("backend.app.migrations.registered_schema.registered_generation", add_link):
+            with self.assertRaisesRegex(RuntimeError, "registration"):
+                self.verify()
+        with self.assertRaisesRegex(RuntimeError, "registration"):
+            SQLiteRegistration.capture(self.config)
+
     def test_exclusive_writer_and_rotation(self):
         import fcntl
 

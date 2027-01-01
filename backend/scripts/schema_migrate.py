@@ -152,7 +152,9 @@ def main(argv=None):
         from app.migrations.registered_schema import SQLiteRegistration
 
         registration = SQLiteRegistration.capture(config)
-        connection = connect_with_profile(args.profile, config=config)
+        # Keep the Provider's lock and catalog functions, but never checkpoint
+        # outstanding WAL frames on the last connection's exit.
+        connection = connect_with_profile(args.profile, config={**config, "_sqlite_verify_readonly": True})
     else:
         connection = connect_with_profile(args.profile)
     applied_results = []
