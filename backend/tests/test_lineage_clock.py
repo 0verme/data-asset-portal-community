@@ -58,21 +58,30 @@ class ClockUpgradeTests(unittest.TestCase):
                 self.assertEqual(([], False), missing_objects(reflect_schema(db, profile), "sqlite"))
 
     def test_sqlite_status_lookup_uses_the_column_collation(self):
-        with tempfile.TemporaryDirectory() as root:
-            path, config, profile = _prepare_database(Path(root))
-            with closing(sqlite3.connect(path)) as db:
-                ddl, = db.execute("SELECT sql FROM sqlite_master WHERE name=?", (SNAPSHOT,)).fetchone()
-                db.execute(f"DROP TABLE {SNAPSHOT}")
-                db.execute(ddl.replace("status_code TEXT", "status_code TEXT COLLATE NOCASE"))
-                db.execute(f"CREATE INDEX wrong_collation ON {SNAPSHOT}(status_code COLLATE BINARY)")
-                db.execute("UPDATE alembic_version SET version_num=?", (PREVIOUS,))
-                db.commit()
+        declarations = (
+            ("status_code TEXT COLLATE NOCASE", "NOCASE", "BINARY"),
+            ("status_code TEXT CHECK (status_code COLLATE NOCASE IN ('ACTIVE', 'INACTIVE'))", "BINARY", "NOCASE"),
+            ('[status_code] TEXT CHECK (\'a COLLATE RTRIM b\' IS NOT NULL) /* COLLATE BINARY */ COLLATE"NOCASE"', "NOCASE", None),
+            ('"STATUS_CODE" TEXT COLLATE RTRIM CHECK (length(status_code COLLATE NOCASE) > 0)', "RTRIM", "NOCASE"),
+        )
+        for declaration, expected, wrong in declarations:
+            with self.subTest(declaration=declaration), tempfile.TemporaryDirectory() as root:
+                path, config, profile = _prepare_database(Path(root))
+                with closing(sqlite3.connect(path)) as db:
+                    ddl, = db.execute("SELECT sql FROM sqlite_master WHERE name=?", (SNAPSHOT,)).fetchone()
+                    db.execute(f"DROP TABLE {SNAPSHOT}")
+                    db.execute(ddl.replace("status_code TEXT", declaration))
+                    if wrong:
+                        db.execute(f"CREATE INDEX wrong_collation ON {SNAPSHOT}(status_code COLLATE {wrong})")
+                    db.execute("UPDATE alembic_version SET version_num=?", (PREVIOUS,))
+                    db.commit()
                 result = _run_apply(config)
                 self.assertEqual(0, result.returncode, result.stderr)
-            with closing(connect(profile)) as db:
-                verify_schema(db, profile, "sqlite")
-                keys = db.execute(f"PRAGMA dwp.index_xinfo({LOOKUP.name})").fetchall()
-                self.assertEqual("NOCASE", keys[0][4])
+                with closing(connect(profile)) as db:
+                    verify_schema(db, profile, "sqlite")
+                    keys = db.execute(f"PRAGMA dwp.index_xinfo({LOOKUP.name})").fetchall()
+                    self.assertTrue(keys)
+                    self.assertEqual(expected, keys[0][4])
 
     def test_server_clocks_cannot_be_domains_or_other_case_sensitive_tables(self):
         pg = (EDGE, CLOCK, "timestamp without time zone", None, None, None, "YES", None, 6, "NEVER")

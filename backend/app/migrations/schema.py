@@ -1123,17 +1123,39 @@ def _reflected_index(
 
 
 def _sqlite_status_collation(ddl: str) -> str:
-    """index_xinfo exposes key collations but table_xinfo omits column collations."""
-    if "collate" in ddl.lower():
-        text = re.sub(r"/\*.*?\*/|--[^\n]*", " ", ddl, flags=re.DOTALL)
-        for column in _split_top_level(text[text.index("(") + 1:text.rindex(")")]):
-            parts = column.split()
-            if not parts or parts[0].strip("[]'\"`").lower() != "status_code":
-                continue
-            # Only the status column's own declaration governs WHERE status_code = ?.
-            for key, value in zip(parts, parts[1:]):
-                if key.lower() == "collate":
-                    return value.strip("[]'\"`").upper()
+    """Read only the column's own COLLATE. table_xinfo does not expose it."""
+    if "collate" not in ddl.lower():
+        return "BINARY"
+    # Quoted identifiers, literals and comments can contain commas, parentheses
+    # and keywords. A COLLATE inside a CHECK or DEFAULT is expression-local.
+    tokens = re.finditer(
+        r"""--[^\n]*|/\*.*?\*/|'(?:''|[^'])*'|"(?:""|[^"])*"|`(?:``|[^`])*`|\[[^]]*\]|[\w$]+|[(),]""",
+        ddl, flags=re.DOTALL,
+    )
+
+    def name(token):
+        return token[1:-1] if token[0] in "['\"`" else token
+
+    depth = 0
+    column = []
+    for match in tokens:
+        token = match.group()
+        if token.startswith(("--", "/*")):
+            continue
+        if depth == 1 and token in (",", ")"):
+            if column and name(column[0]).lower() == "status_code":
+                # SQLite uses the last column constraint if COLLATE is repeated.
+                for i in range(len(column) - 2, 0, -1):
+                    if column[i].lower() == "collate":
+                        return name(column[i + 1]).upper()
+                break
+            column = []
+        if token == "(":
+            depth += 1
+        elif token == ")":
+            depth -= 1
+        elif depth == 1 and token != ",":
+            column.append(token)
     return "BINARY"
 
 
