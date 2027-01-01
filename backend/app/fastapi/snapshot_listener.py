@@ -55,8 +55,10 @@ class SnapshotTLSProtocol(H11Protocol):
 
 
 class WorkloadChannel:
-    def __init__(self, app, *, fingerprint, workload_id, query_pin=None):
+    def __init__(self, app, *, fingerprint, workload_id, query_pin=None, build_pin=None, enrollment=None):
+        self.enrollment = enrollment
         self.query_pin = query_pin
+        self.build_pin = build_pin
         self.app = app
         self.fingerprint = fingerprint
         self.workload_id = workload_id
@@ -71,10 +73,28 @@ class WorkloadChannel:
                       and scope["method"] == "POST" and scope["path"] in (
                           indicator_listener.CHALLENGE, indicator_listener.VERIFY,
                       ))
-        if (scope.get("scheme") != "https" or not peer or (peer[0] != self.fingerprint and not query_peer)
+        # Pin each build credential to exactly one export family. Use the
+        # same content negotiation as the reader, including ambiguous Accept.
+        expected = self.fingerprint
+        if self.build_pin is not None and not query_peer:
+            try:
+                typed = typed_representation(request)
+            except SnapshotError:
+                return await snapshot_error_response("SNAPSHOT_UNSUPPORTED_VERSION", 406)(scope, receive, send)
+            if scope["path"] in (indicator_listener.PUBLISH, indicator_listener.VERIFY) or typed:
+                expected = self.build_pin
+        if (scope.get("scheme") != "https" or not peer or (peer[0] != expected and not query_peer)
                 or time.time() >= peer[1]):
             response = snapshot_error_response("SNAPSHOT_AUTH_REQUIRED", 401)
             return await response(scope, receive, send)
+        if self.enrollment and (expected == self.build_pin or query_peer or
+                                (self.build_pin is None and "x-dap-indicator-protocol" in request.headers)):
+            try:
+                active = indicator_listener.read_review(indicator_admission.directory()) == self.enrollment
+            except Exception:
+                active = False
+            if not active:
+                return await snapshot_error_response("SNAPSHOT_FORBIDDEN", 403)(scope, receive, send)
         headers = request.headers
         if ("cookie" in headers or "origin" in headers
                 or headers.getlist("x-dap-workload") not in ([], [self.workload_id])):
@@ -144,11 +164,12 @@ def create_snapshot_app(*, catalog_id, workload_id, fingerprint, projection, pag
     issuer = Identity(role="", user=workload_id)
     subject = issuer if projection == "workload" else None
     app = FastAPI(openapi_url=None, docs_url=None, redoc_url=None, redirect_slashes=False)
-    pin = None
+    pin = build_pin = enrollment = None
     if typed_service and get_indicator_search_dir() and indicator_admission.managed(indicator_admission.directory()):
-        pin = indicator_listener.install(app, typed_service, typed_policy, fingerprint)
+        pin, build_pin, enrollment = indicator_listener.install(app, typed_service, typed_policy, fingerprint)
         typed_service.managed = True
-    app.add_middleware(WorkloadChannel, workload_id=workload_id, fingerprint=fingerprint, query_pin=pin)
+    app.add_middleware(WorkloadChannel, workload_id=workload_id, fingerprint=fingerprint,
+                       query_pin=pin, build_pin=build_pin, enrollment=enrollment)
     _register_catalog_snapshot_routes(app, service, typed_service=typed_service)
 
     @app.post("/api/assets/snapshots/grants")

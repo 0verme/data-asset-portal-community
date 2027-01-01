@@ -487,13 +487,18 @@ In **System Administration → Homepage Recommendations**, select a group to fil
 
 ### 指标标准授权与引用
 
-仅适用于已获独立安全批准、完成[标准授权部署](../DEPLOYMENT.md#启用受信指标候选)的 External 指标服务。门户管理路由使用会话权限，快照导出、发布回执和逐阶段回查仅在[专用监听](catalog-snapshot.md#指标标准授权协议)开放。
+仅适用于已按[合成演示决策](adr/004-standard-demo-indicators.md)或原独立评审流程完成[标准授权部署](../DEPLOYMENT.md#启用受信指标候选)的 External 指标服务。门户管理路由使用会话权限，快照导出、发布回执和逐阶段回查仅在[专用监听](catalog-snapshot.md#指标标准授权协议)开放。
+
+**管理诊断**　新增字段向后兼容。缺失表示未核验。问答诊断不会发送模型请求或占用额度。
+
+- `GET /api/system/rag-search-config/diagnostics` 的 `modelStatus` 区分问答模型配置、停用、配置不全和不可用。`catalogAsk` 给出当前账号的目录问答预检结果。表字段的 `indexConsistency` 可返回 `published`、`modelVerified` 和服务报告的 `builtAt`。后者是构建时间，`verifiedAt` 仅表示核验时间。
+- 指标授权响应的 `accountListed` 表示当前账号在授权名单中。`purposeStatus.ask` 和 `purposeStatus.development` 分别给出 `configured`、`disabled`、`unauthorized`、`not_published`、`not_configured`、`stale`、`unsupported`、`unavailable` 或 `model_unavailable`。具备发布及用途授权时还要在线核对服务。发布记录可附 `entityCount`、`chunkCount` 和历史中该代真实的 `publishedAt`。失效代次不报告为已发布，可返回 `indexReason=stale`。最终权限仍逐请求判定。
 
 **查看范围**　`GET /api/system/indicator-authorization` 要求 `system:param:read`、`indicator:read`、`metadata:read` 和 `asset:read`。成功返回 200，响应位于 `data`，禁止共享缓存。基础字段为 `status`、`users`、`purposes`、`metrics`、`tables`。可核实时还返回 `preview`、`serviceUrl` 和 `catalogId`。指标仅列 `code`、`name` 与允许使用的 `attributes` 名称。依赖只列获准的表名及 `fields` 字段名。
 
 | `status` | 含义与可用操作 |
 | --- | --- |
-| `unconfigured` / `review_required` | 未配置目录或缺少已审扩展。由运维核对部署条件。 |
+| `unconfigured` / `review_required` | 未配置目录或尚未登记。由运维核对部署条件。 |
 | `pending` | 已有可核实范围，等待管理员确认账号和用途。 |
 | `authorized` | 已授权，须完成发布才能检索。 |
 | `published` | 已有接收回执。另含 `indexGeneration` 及 `availability.ask`、`availability.development`。两个布尔值针对查看者的当前能力，不推断其他用户的权限。 |

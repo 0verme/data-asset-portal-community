@@ -1,6 +1,6 @@
-"""Opt-in, online admission for one reviewed file-backed demonstration partition.
+"""Opt-in, online admission for one registered file-backed demonstration partition.
 
-The independent review record and projection are private operator inputs. The
+The deployment binding and projection are private operator inputs. The
 portal owns scope decisions, one-use tickets and publication history outside
 the replaceable application database. Neither a session nor a service token
 can authorize an export or revive a retired generation.
@@ -21,17 +21,21 @@ from typing import Literal
 from pydantic import Field
 
 from ..application.identity import Identity
+from ..contracts.open_catalog import MAX_METRIC_SOURCES
 from ..contracts.catalog_snapshot import canonical_bytes, content_hash
 from ..contracts.typed_indicator_search import Publication, chunk_parts, decode_wire
 from ..contracts.typed_indicator_snapshot import Digest, Wire, data_revision
 from ..db.facade import get_db_profile, resolve_db_profile_name
-from ..db.reviewed_admission import read_review
+from ..db.reviewed_admission import DEMO_FILE, LEGACY_FILE, read_review
 from ..security.machine_policy import private_fd, private_read
 from ..settings import get_indicator_search_dir
 from .typed_indicator_projection import ReviewedProjection, TypedIndicatorProjection, policy_binding
 from .catalog_snapshot_service import SnapshotError
 
 PROTOCOL = "indicator-admission/1"
+# All admitted demo indicators require at least one source. This is also
+# bounded by the total grant budget, the live capture deadline and byte size.
+MAX_LIVE_BYTES = 1024 * 1024
 
 
 class Denied(Exception):
@@ -66,8 +70,8 @@ def directory():
 
 def managed(root):
     # A missing review can never downgrade an already managed installation.
-    return (any(os.path.lexists(root / name) for name in ("reviewed-admission.json", "admission.sqlite3"))
-            or any(root.glob("admission-[0-9]*")))
+    markers = DEMO_FILE, LEGACY_FILE, "admission.sqlite3", "setup.pending", "setup.completed"
+    return any(os.path.lexists(root / name) for name in markers) or any(root.glob("admission-[0-9]*"))
 
 
 @contextmanager
@@ -154,9 +158,9 @@ def _config():
     return current()
 
 
-def verify_demo_projection(db, directory, policy):
+def verify_demo_projection(db, directory, policy, *, standard=False):
     from ..db.reviewed_admission import verify_demo_projection as verify
-    verify(db, directory, policy)
+    verify(db, directory, policy, standard=standard)
 
 
 def _account(config, username):
@@ -166,6 +170,14 @@ def _account(config, username):
     if len(rows) != 1 or rows[0][1] != username:
         raise Denied()
     return rows[0]
+
+
+def grant_scope(policy):
+    scope = policy.model_dump(mode="json", exclude={"revision"})
+    for metric in scope["metrics"]:
+        for attribute in metric["attributes"].values():
+            del attribute["digest"]
+    return scope
 
 
 @dataclass
@@ -191,29 +203,32 @@ class Partition:
         if not service.typed_external_enabled:
             raise Stale()
         url = service.service_url.rstrip("/")
+        if review.get("mode") and (service.retrieval_mode != "external" or review["serviceUrl"] != url):
+            raise Stale()
         projection = TypedIndicatorProjection(config, catalog_id=review["catalogId"],
                                               policy_file=root / "projection.json")
         policy = projection.policy(review["workloadId"])
-        if not 1 <= len(policy.metrics) <= 16 or any(
+        if len(policy.metrics) > MAX_METRIC_SOURCES:
+            raise SnapshotError("SNAPSHOT_LIMIT")
+        if not policy.metrics or any(
             not {"code", "name"} <= set(item.attributes) for item in policy.metrics
         ):
             raise Stale()
         with closing(sqlite3.connect(Path(config["database"]).as_uri() + "?mode=ro", uri=True)) as db:
             db.execute("BEGIN")
-            verify_demo_projection(db, Path(config["metric_identity_dir"]), policy)
+            verify_demo_projection(db, Path(config["metric_identity_dir"]), policy,
+                                   standard=review.get("mode") == "public-demo/1")
         issuer = Identity(user=policy.workloadId, role="")
         subject = projection.subject(issuer, 5)
         records, coverage = projection.capture_with_sources(
-            policy, issuer=issuer, subject=subject, timeout=5, max_documents=16, max_bytes=2**20,
+            policy, issuer=issuer, subject=subject, timeout=5,
+            max_documents=MAX_METRIC_SOURCES, max_bytes=MAX_LIVE_BYTES,
         )
         if coverage != "complete" or len(records) != len(policy.metrics):
             raise Stale()
         # Scope includes stable identities and dependency edges. Reviewed value
         # digests and registration revisions bind each publication separately.
-        scope = policy.model_dump(mode="json", exclude={"revision"})
-        for metric in scope["metrics"]:
-            for attribute in metric["attributes"].values():
-                del attribute["digest"]
+        scope = grant_scope(policy)
         binding = content_hash([review, url, subject, scope, _account(config, issuer.user)])
         return cls(root, review, config, url, projection, policy, subject, tuple(records), binding)
 
@@ -226,7 +241,8 @@ class Partition:
         identity = Identity(user=username, role=account[2])
         subject = self.projection.subject(identity, 5)
         records, coverage = self.projection.capture_with_sources(
-            self.policy, issuer=identity, subject=subject, timeout=5, max_documents=16, max_bytes=2**20,
+            self.policy, issuer=identity, subject=subject, timeout=5,
+            max_documents=MAX_METRIC_SOURCES, max_bytes=MAX_LIVE_BYTES,
         )
         if (coverage != "complete" or tuple(records) != self.observations
                 or self.projection.subject(identity, 5) != subject or account != _account(self.config, username)):
@@ -249,6 +265,19 @@ def _preview_id(sequence, partition):
     return content_hash([sequence, partition.binding if partition else None])
 
 
+def _published_at(db, receipt):
+    from datetime import UTC, datetime
+
+    if not receipt:
+        return {}
+    row = db.execute("SELECT at FROM history WHERE action='publish' AND generation=?",
+                     (receipt.indexGeneration,)).fetchone()
+    if not row:
+        raise Stale()
+    return dict(publishedAt=datetime.fromtimestamp(row[0], UTC).isoformat(),
+                entityCount=receipt.entityCount, chunkCount=receipt.chunkCount)
+
+
 def preview():
     empty = dict(users=[], purposes=[], metrics=[], tables=[])
     try:
@@ -259,6 +288,7 @@ def preview():
         return dict(status="review_required", **empty)
     with _transaction(root) as db:
         sequence, _, grant, receipt = _state(db)
+        publication = _published_at(db, receipt)
     try:
         part = Partition.read(root)
         if grant and grant["binding"] != part.binding:
@@ -268,7 +298,7 @@ def preview():
                 part.check(receipt)
             except Stale:
                 _withdraw(root, sequence)
-                return preview()
+                return {**preview(), "indexReason": "stale"}
     except Exception:
         # Offer revocation even if the origin is offline or the target changed.
         # This token cannot authorize a new binding or update any live grant.
@@ -284,7 +314,7 @@ def preview():
         metrics=[dict(code=row.entity.code, name=row.entity.name, attributes=attributes[row.entity.ref.entityId])
                  for row in part.observations],
         tables=[dict(name=table.name, fields=[field.name for field in table.fields]) for table in part.policy.tables],
-        **({"indexGeneration": receipt.indexGeneration} if receipt else {}),
+        **({"indexGeneration": receipt.indexGeneration, **publication} if receipt else {}),
     )
 
 
@@ -433,12 +463,10 @@ def publication_status(*, read_only=False):
     return dict(protocol=PROTOCOL, indexGeneration=receipt.indexGeneration, authorizationRevision=revision)
 
 
-def authorized(identity, purpose):
-    part, sequence, revision, grant, receipt = current()
-    if purpose not in grant["purposes"] or identity.user not in grant["users"]:
-        raise Denied()
+def verify_user(part, sequence, revision, grant, receipt, username):
+    """Retire an observed invalid subject in both reads and maintenance."""
     try:
-        if part.user(identity.user) != grant["users"][identity.user]:
+        if part.user(username) != grant["users"][username]:
             raise Denied()
     except (sqlite3.OperationalError, OSError):
         raise
@@ -448,10 +476,17 @@ def authorized(identity, purpose):
         # Observed account revocation cannot be undone by restoring old values.
         with _transaction(part.root) as db:
             if _state(db)[0] == sequence:
-                del grant["users"][identity.user]
+                del grant["users"][username]
                 _record(db, "system", "subject_revoked", revision, grant if grant["users"] else {},
                         receipt if grant["users"] else None)
         raise Denied() from None
+
+
+def authorized(identity, purpose):
+    part, sequence, revision, grant, receipt = current()
+    if purpose not in grant["purposes"] or identity.user not in grant["users"]:
+        raise Denied()
+    verify_user(part, sequence, revision, grant, receipt, identity.user)
     if identity.role and _account(part.config, identity.user)[2] != identity.role:
         raise Denied()
     with _transaction(part.root) as db:

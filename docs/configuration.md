@@ -237,20 +237,24 @@ Use **System management → AI management** to save both switches and the non-se
 
 在后端配置 `DAP_INDICATOR_SEARCH_DIR`，使用规范绝对路径。仅使用由后端账户独占的持久目录（0700）、普通文件（0600）和支持持久化写入的本机文件系统。仅支持具备 `metric_identity_dir` 和[稳定身份登记](#指标身份登记和恢复)的文件型 SQLite。PostgreSQL 的表字段投影继续可用，指标类型返回不支持。
 
-**标准授权的先决条件**　[服务间协议](catalog-snapshot.md#指标标准授权协议)默认关闭。只有在独立安全批准覆盖目标版本、信任边界及恢复流程后，受信运维流程才能交付评审记录。现阶段仅支持 `public_demo` 固定模拟数据。对照当前发布的种子，检查全部 16 个指标的稳定身份、编码、名称、含义、登记公式、业务口径、来源和逐属性依赖。禁止自动纳入新指标、任意敏感值或未审依赖。依赖不授予独立表字段搜索权。账号或用途可以收窄，实际使用者仍需具备整个已审范围的读取权限。
+**标准授权的先决条件**　[服务间协议](catalog-snapshot.md#指标标准授权协议)默认关闭。[合成演示模式](adr/004-standard-demo-indicators.md)仅适用于维护者指定、使用随版本交付的公开合成数据的 `public_demo`。受管流程核对每个指标的稳定身份、编码、名称、含义、登记公式、业务口径、来源及[逐属性依赖](../demo/indicator-dependencies.json)。清单长度由当前种子和[容量预算](catalog-snapshot.md#授权与容量)共同决定。禁止自动纳入新增范围、任意敏感值或未知依赖。依赖不授予独立表字段搜索权。实际使用者须具备整个登记范围的读取权限。真实数据及其他环境不能使用此例外。
 
 | 文件 | 来源与校验 |
 | --- | --- |
 | `projection.json` | 受信流程核实的完整投影清单。专用快照监听的 `--typed-indicator-policy` 必须指向同一文件。 |
 | `service.token` | 指标服务独立 Secret，1 至 4096 个可打印、非空格 ASCII 字符。不可与表字段服务 Token 共用。 |
-| `reviewed-admission.json` | 独立批准后提供，最大 4096 字节。仅允许下述七个字段。不得由业务授权界面或维护任务生成。 |
+| `demo-admission.json` | 标准演示登记，最多 4096 字节。维护者的部署决定及自动核验结果，不能与旧评审记录并存。 |
+| `setup.lock`、`setup.pending`、`setup.completed` | 互斥及初次登记的连续性标记。中断后以完全相同的输入重试。保留标记，已完成的初始化不重授权限。 |
+| `reviewed-admission.json` | 仅兼容原独立批准流程，最大 4096 字节。仅允许下述七个字段。不得由业务授权界面或维护任务生成。 |
 | `admission.sqlite3` 与 `admission-<序号>` | DAP 在应用库之外持久化授权、撤销、发布记录及独立的顺序校验标记。保留全部历史，禁止编辑、删除或用备份覆盖。 |
 
-评审记录中的 `protocol` 固定为 `indicator-admission/1`，`profile` 固定为 `public_demo`。`catalogId` 和 `workloadId` 必须与目录及受信构建主体一致。`review` 是可追溯的评审材料摘要，`queryCertificate` 是查询叶证书 DER 字节的 SHA-256 摘要，`modelRevision` 是已核验的目标模型修订。三个摘要均为 64 位小写十六进制值。记录仅用于校验已批准的绑定。测试材料、代码复审或摘要本身不能替代独立安全批准。
+两种登记只选一种。演示登记含 `mode=public-demo/1`、`decisionRef`（可追溯的维护者决定编号）、`serviceUrl`（已保存的 External 根地址）、`buildCertificate`（指标构建叶证书指纹）和下述六个公共字段，不接收 `review`。构建、查询与表字段叶证书必须互异。更换证书、服务或模型须按部署变更处理，禁止修改旧材料冒充原绑定。
 
-**授权与诊断**　管理员在[指标授权与索引](ai-indicator-development.md#确认标准授权)中确认受众及用途。使用者不需要手工计算摘要或搬运回执。每次真实发布由服务提交回执，门户核验后记录代次和授权版本。同范围的正常发布、兼容升级或重启无需逐次人工签收。标准授权的能力检查会对符合条件的用途执行在线探测，实际查询另行核验。问答总开关、研发子开关、表字段健康状态、指标发布状态和当前账号两个用途的可用性须分别检查。
+旧评审记录中的 `protocol` 固定为 `indicator-admission/1`，`profile` 固定为 `public_demo`。`catalogId` 和 `workloadId` 必须与目录及受信构建主体一致。`review` 是可追溯的评审材料摘要，`queryCertificate` 是查询叶证书 DER 字节的 SHA-256 摘要，`modelRevision` 是已核验的目标模型修订。三个摘要均为 64 位小写十六进制值。记录仅用于校验已批准的绑定。测试材料、代码复审或摘要本身不能替代独立安全批准。
 
-**现有部署兼容**　尚未登记标准授权的旧实例继续识别 `approval.json`，其中包含 `profile`、`serviceUrl`、`purposes` 和独立核实的 [`publication`](../examples/typed_indicator_v1/README.md)。旧实例的 `last-approval.json` 与 `retired-<代次摘要>` 必须保留。旧配置本地预检继续绑定同一工作负载账号。发现评审文件、标准授权数据库或顺序标记后不得退回旧回执。配置损坏、停用历史不连续或凭据缺失时保持拒绝，按[部署手册](../DEPLOYMENT.md#启用受信指标候选)处理。
+**授权与诊断**　维护者明确指定演示账号和用途后可[首次登记](../deploy/demo/README.md#合成演示初始化)，管理员在[指标授权与索引](ai-indicator-development.md#确认标准授权)中确认受众及用途。使用者不需要手工计算摘要或搬运回执。每次真实发布由服务提交回执，门户核验后记录代次和授权版本。同范围的正常发布、兼容升级或重启无需逐次人工签收。标准授权的能力检查会对符合条件的用途执行在线探测，实际查询另行核验。问答总开关、研发子开关、表字段健康状态、指标发布状态和当前账号两个用途的可用性须分别检查。
+
+**现有部署兼容**　尚未登记标准授权的旧实例继续识别 `approval.json`，其中包含 `profile`、`serviceUrl`、`purposes` 和独立核实的 [`publication`](../examples/typed_indicator_v1/README.md)。旧实例的 `last-approval.json` 与 `retired-<代次摘要>` 必须保留。旧配置本地预检继续绑定同一工作负载账号。发现演示登记、初始化标记、评审文件、标准授权数据库或顺序标记后不得退回旧回执。配置损坏、停用历史不连续或凭据缺失时保持拒绝，按[部署手册](../DEPLOYMENT.md#启用受信指标候选)处理。
 
 每个隔离进程按题复核。凭据、证书、完整回执和票据不传给浏览器或模型。已选 External 时，指标未配置、服务失败或授权失效均不会转为本地检索。保留 Local 的基础目录能力。已启用的旧 Hybrid 行在管理员完成迁移前不能启动类型化指标检索。显式保存 External 后仍需按用途授权。本设置不改变普通门户搜索、COUNT 或匿名权限。
 

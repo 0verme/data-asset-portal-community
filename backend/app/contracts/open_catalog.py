@@ -13,6 +13,7 @@ from .open_governance import GOVERNANCE_SCOPES, RESULTS, SUBMIT, TODOS, Source, 
 from .open_health import HEALTH, HealthEvidence, HealthGrant, HealthIssues, HealthSummary
 from .open_lineage import Alias, Direction, Generator, LineageRootGrant, LineageSnapshotGrant, Timestamp
 
+MAX_METRIC_SOURCES = 256
 METRIC = "catalog.metric.definition"
 LINEAGE = "catalog.lineage"
 SCOPES = ("catalog.search", "catalog.table.schema", METRIC, LINEAGE, HEALTH)
@@ -101,7 +102,7 @@ class Account(Wire):
         allowed = {(t.assetId, 0) for t in self.tables} | {
             (t.assetId, f.fieldId) for t in self.tables for f in t.fields
         }
-        if len(metric_ids) != len(self.metrics) or len(sources) != len(set(sources)) or len(sources) > 256:
+        if len(metric_ids) != len(self.metrics) or len(sources) != len(set(sources)) or len(sources) > MAX_METRIC_SOURCES:
             raise ValueError("invalid metric grant set")
         for metric in self.metrics:
             refs = [source.key() for source in metric.sources]

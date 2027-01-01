@@ -237,6 +237,7 @@ class IndexVerificationTests(CatalogSnapshotFixture):
         system = Mock()
         system.get_rag_search_config.return_value = self.config
         self.status["secretExtra"] = "raw-private-diagnostic"
+        self.status["builtAt"] = self.now.isoformat()
         self._sql("INSERT INTO dwp.p_role_permission VALUES ('maintainer', 'system:param:read')")
         path = "/api/system/rag-search-config/diagnostics"
         for identity, code in [(None, 401), (self.viewer, 403), (self.issuer, 200)]:
@@ -253,6 +254,13 @@ class IndexVerificationTests(CatalogSnapshotFixture):
         self.assertEqual(["external"], data["eligibleBranches"])
         self.assertEqual(GEN, data["indexConsistency"]["indexGeneration"])
         self.assertIsNotNone(data["indexConsistency"]["verifiedAt"])
+        self.assertTrue(data["indexConsistency"]["published"])
+        self.assertTrue(data["indexConsistency"]["modelVerified"])
+        self.assertEqual(data["indexConsistency"]["builtAt"], self.now.isoformat())
+        self.assertEqual((data["indexConsistency"]["indexedTables"], data["indexConsistency"]["indexedFields"]), (1, 2))
+        self.assertNotEqual(data["catalogAsk"], "configured")
+        self.assertNotEqual(data["modelStatus"], "configured")
+        self.assertFalse(any(r.method == "POST" for r in self.requests))
         for secret in [self.issuer.user, "raw-private-diagnostic", "fixture-only", "rag.invalid", "synthetic-catalog"]:
             self.assertNotIn(secret, json.dumps(data))
         guest = self.router.for_question("strict", None)

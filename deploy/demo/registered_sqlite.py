@@ -42,7 +42,7 @@ class RegisteredDemo:
         if not config.get("metric_identity_dir"):
             location = get_indicator_search_dir()
             if location and any(os.path.lexists(Path(location) / name)
-                                for name in ("reviewed-admission.json", "admission.sqlite3")):
+                                for name in ("demo-admission.json", "reviewed-admission.json", "admission.sqlite3")):
                 raise Refused(IDENTITY_ERROR)
             return None
         try:
@@ -87,7 +87,7 @@ class RegisteredDemo:
         projection = TypedIndicatorProjection(config, catalog_id=catalog, policy_file=self.search / "projection.json")
         policy = projection.policy(workload)
         try:
-            verify_demo_projection(db, self.identities, policy)
+            verify_demo_projection(db, self.identities, policy, standard=review.get("mode") == "public-demo/1")
         except MachineError:
             raise Refused("reviewed metric projection changed or retired") from None
         user_id, role, version, created = db.execute(

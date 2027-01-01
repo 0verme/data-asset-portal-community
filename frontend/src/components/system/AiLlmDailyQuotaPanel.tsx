@@ -40,7 +40,7 @@ function editableValues(quota: AiLlmDailyQuota) {
   };
 }
 
-export function AiLlmDailyQuotaPanel({ canEdit }: { canEdit: boolean }) {
+export function AiLlmDailyQuotaPanel({ canEdit, onSaved }: { canEdit: boolean; onSaved?: () => void }) {
   const { t } = useTranslation("common");
   const { t: c } = useTranslation("common", { keyPrefix: "aiManagement.connection" });
   const [quota, setQuota] = useState(DEFAULT_AI_LLM_DAILY_QUOTA);
@@ -119,6 +119,7 @@ export function AiLlmDailyQuotaPanel({ canEdit }: { canEdit: boolean }) {
     try {
       const value = await updateAiLlmDailyQuota(changes);
       refreshAiAvailability();
+      onSaved?.();
       if (split && changes.enabled === false && dirty) {
         // Stopping an active service must never submit or discard unsaved fields.
         setQuota(value);

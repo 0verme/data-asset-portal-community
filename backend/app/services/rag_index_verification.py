@@ -71,6 +71,7 @@ class _PublishedIndex(BaseModel):
     indexedCounts: _Counts
     embedding: _Embedding
     lastVerifiedAt: AwareDatetime
+    builtAt: AwareDatetime | None = None
     comparedBinding: SnapshotBinding | None = None
 
     def coverage_complete(self):
@@ -180,6 +181,8 @@ def verify_index(assets, load_status, profile, subject) -> IndexDecision:
         coverage = index.source.coverage
         details = {
             "indexGeneration": index.indexGeneration, "sourceRevision": binding.dataRevision,
+            "published": status.get("releaseState") == "published",
+            **({"builtAt": index.builtAt.isoformat()} if index.builtAt else {}),
             "indexedTables": coverage.indexed.table, "sourceTables": coverage.source.table,
             "indexedFields": coverage.indexed.field, "sourceFields": coverage.source.field,
             "modelBackend": index.embedding.backend, "modelDimension": index.embedding.dimension,
@@ -210,6 +213,7 @@ def verify_index(assets, load_status, profile, subject) -> IndexDecision:
         if not model_ok:
             return IndexDecision("model_mismatch", details)
         details["modelId"] = embedding.model_id
+        details["modelVerified"] = True
         if index.comparedBinding:
             compared = index.comparedBinding
             if (compared.catalogId, compared.scopeId, compared.projectionVersion, compared.policyRevision,

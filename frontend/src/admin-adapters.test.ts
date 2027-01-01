@@ -65,8 +65,9 @@ test("system pages use the frozen DAP adapters with documented native exceptions
 });
 
 test("AI management is an independent system page and reuses the existing panels", () => {
-  assert.match(aiManagementPage, /<AiLlmDailyQuotaPanel canEdit=\{canEdit\} \/>/);
-  assert.match(aiManagementPage, /<RagSearchConfigPanel canEdit=\{canEdit\} \/>/);
+  assert.match(aiManagementPage, /<AiLlmDailyQuotaPanel canEdit=\{canEdit\} onSaved=/);
+  assert.match(aiManagementPage, /<RagSearchConfigPanel canEdit=\{canEdit\} onDiagnostic=\{setCatalog\}/);
+  assert.match(aiManagementPage, /<AiReadiness catalog=\{catalog\} indicators=\{indicators\}/);
   assert.match(aiManagementPage, /aiManagement\.title/);
   assert.match(systemView, /<AiManagementPage canEdit=\{canManageParams\} \/>/);
   assert.match(systemSidebar, /page: "ai", label: t\("systemManagement\.ai"\), visible: canViewParams/);
