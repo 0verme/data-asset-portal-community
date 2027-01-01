@@ -1086,6 +1086,29 @@ class DevelopmentExecutionTests(unittest.TestCase):
         self.assertFalse(b["operands"]["a"]["match"]["candidates"])
         self.assertEqual(b["operands"]["b"]["match"]["status"], "REGISTERED")
 
+    def test_local_pair_is_exact_without_treating_parenthesized_years_or_initials_as_codes(self):
+        names = {"A.12": "单笔均价", "B-13": "单笔均价（AOV）", "C_14": "单笔均价 (2026)"}
+        self.add_rows([
+            dict(id=code, name=name, caliber="按交易日统计。", meaning="测试口径。",
+                 caliberFormula="SUM(paid) / COUNT(id)", aggregation="SUM", status="enabled",
+                 semanticState="certified")
+            for code, name in names.items()
+        ])
+        for code, name in names.items():
+            label = f"{name}（{code}）" if code == "A.12" else name
+            with self.subTest(label=label):
+                plan = {
+                    "target": label, "expressions": ["a/b"],
+                    "operands": {k: {"label": v, "sourceQuote": v}
+                                 for k, v in zip("ab", ("销售额", "有效订单数"))},
+                }
+                response = self.execute(f"研发{label}，用销售额除以有效订单数。", plan)
+                target = response["development"]["branches"][0]["target"]
+                self.assertEqual(target["status"], "REGISTERED")
+                candidate, = target["candidates"]
+                self.assertEqual(candidate["registration"]["citation"]["assetId"], code)
+                self.assertEqual(candidate["advice"]["kind"], "confirm_conditions")
+
     def test_named_operand_codes_keep_registrations_without_accepting_comparison_keys(self):
         labels = {"a": "销售额（编码 ORD00001）", "b": "有效订单数 (编号: ORD00003)"}
         query = f"平均客单价，用{labels['a']}除以{labels['b']}。"
@@ -1150,6 +1173,25 @@ class DevelopmentExecutionTests(unittest.TestCase):
                         self.assertNotEqual(match["coverage"], "complete")
                         self.assertIsNone(match["suggestion"])
                     self.assertEqual(b["operands"]["b"]["match"]["status"], "REGISTERED")
+
+    def test_shorter_qualified_name_is_not_an_exact_target_or_operand(self):
+        for marker in ("编码 ORD00001", "ORD00001"):
+            label = f"销售额（{marker}）"
+            for target, numerator in (("净" + label, "销售额"), ("均价", "净" + label)):
+                with self.subTest(target=target, numerator=numerator):
+                    clipped_target = numerator == "销售额"
+                    plan = {
+                        "target": label if clipped_target else target, "expressions": ["a/b"],
+                        "operands": {k: {"label": v, "sourceQuote": v} for k, v in zip(
+                            "ab", (numerator if clipped_target else label, "有效订单数"),
+                        )},
+                    }
+                    branch = self.execute(
+                        f"研发{target}，用{numerator}除以有效订单数。", plan,
+                    )["development"]["branches"][0]
+                    match = branch["target"] if clipped_target else branch["operands"]["a"]["match"]
+                    self.assertEqual((match["status"], match["candidates"], match["suggestion"]), ("UNKNOWN", [], None))
+                    self.assertEqual(branch["operands"]["b"]["match"]["status"], "REGISTERED")
 
     def test_planner_must_not_clip_a_user_qualified_registration_to_just_one_key(self):
         pair = "净销售额（编码 ORD00001）"

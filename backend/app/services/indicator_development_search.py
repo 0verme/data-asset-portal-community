@@ -102,7 +102,7 @@ class Pool:
             if row is None:
                 continue
             exact = self.label.casefold() in {row.name.casefold(), code.casefold()} or (
-                operand and quotes_registration_pair(row, self.label, source)
+                quotes_registration_pair(row, self.label, source if operand else self.label)
             )
             if (
                 operand

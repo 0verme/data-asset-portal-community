@@ -198,7 +198,9 @@ class IndicatorDevelopmentExecution:
                 return _failure("asset_verification_unavailable", started)
             try:
                 authority = indicator_authority(self.typed_search_factory, *self.access)
-                typed = TypedDevelopmentSearch(authority, self.context.identity, check, cancel_event)
+                typed = TypedDevelopmentSearch(
+                    authority, self.context.identity, check, cancel_event, request.query,
+                )
             except IndicatorUnavailable as error:
                 if not isinstance(self.typed_search_factory, IndicatorChannel):
                     return _failure("asset_verification_unavailable", started)
