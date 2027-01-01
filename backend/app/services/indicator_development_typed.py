@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 
 from ..db.facade import resolve_db_profile_name
-from .indicator_development import registration_pair
+from .indicator_development import clipped_qualification, registration_pair
 from .indicator_development_search import Pool, _ROLE_LIMIT
 from .indicator_retrieval import discovery_state
 from .typed_indicator_search import EvidenceRequirements, IndicatorDiscovery, TypedIndicatorSearch, VerifiedIndicator
@@ -37,7 +37,8 @@ class TypedPool(Pool):
 class TypedDevelopmentSearch:
     """One approved generation per request. Never enumerate the ordinary directory."""
 
-    def __init__(self, authority: TypedIndicatorSearch, identity, check_cancelled, cancel_event):
+    def __init__(self, authority: TypedIndicatorSearch, identity, check_cancelled, cancel_event, query: str):
+        self.query = query
         self.authority = authority
         self.identity = identity
         self.profile = resolve_db_profile_name()
@@ -53,6 +54,7 @@ class TypedDevelopmentSearch:
         # Keep the full query on the wire. DAP verifies the code against the
         # entire approved projection and the name against that same returned hit.
         pair = registration_pair(label)
+        intact = pair is None or not clipped_qualification(self.query, label, qualified=True)
         discovery: IndicatorDiscovery = self.authority.discover(
             label, identity=self.identity, profile=self.profile, cancel_event=self.cancel_event,
             requirements=EvidenceRequirements(literal_subject=pair[1] if pair else label),
@@ -64,7 +66,8 @@ class TypedDevelopmentSearch:
         if discovery.status in {"ok", "truncated"}:
             for item in discovery.candidates[:_ROLE_LIMIT]:
                 code = item.entity.code
-                if item.requirements_match and (pair is None or pair == (item.entity.name.rstrip(), code)):
+                if (intact and item.requirements_match
+                        and (pair is None or pair == (item.entity.name.rstrip(), code))):
                     literal = code
                 # Literal binding is role-specific. Only compare registration facts across pools.
                 fact = replace(item, requirements_match=False)

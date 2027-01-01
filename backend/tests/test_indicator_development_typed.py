@@ -221,6 +221,21 @@ class TypedDevelopmentTests(fixture.TypedSnapshotFixture):
                 self.assertEqual(row["registration"]["caliberFormula"], fixture.ENTITY["formula"])
                 self.assertEqual(row["advice"]["kind"], "confirm_conditions")
 
+    def test_a_qualified_target_cannot_discard_a_chinese_name_prefix(self):
+        self.enroll()
+        for suffix in ("（SYN-2）", "（编码 SYN-2）"):
+            label = fixture.ENTITY["name"] + suffix
+            for advise in (False, True):
+                with self.subTest(label=label, advise=advise):
+                    states, target = self.paired_target("净" + label, planned=label, advise=advise)
+                    self.assertEqual(states, ["insufficient_evidence"])
+                    self.assertEqual((target["status"], target["candidates"], target["suggestion"]), ("UNKNOWN", [], None))
+            # 目标 can itself be part of a registered name, even at a clause boundary.
+            states, target = self.paired_target("一个指标，目标" + label, planned=label)
+            self.assertEqual((states, target["status"]), (["insufficient_evidence"], "UNKNOWN"))
+            states, target = self.paired_target("一个指标，计算" + label, planned=label)
+            self.assertEqual((states, target["status"]), (["partial"], "REGISTERED"))
+
     def test_a_name_outside_top_k_can_make_the_code_ambiguous(self):
         # SYN-2 is also an approved name outside this role's returned hits.
         with fixture.writer(self.database) as db:
