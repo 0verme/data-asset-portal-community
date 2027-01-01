@@ -78,7 +78,7 @@ Pages 按最近目录的 `404.html` 提供真正的 HTTP 404：`/en/` 下使用 
 | 目录关键区域 | `catalog-detail.png`，原图x278/y179/w842/h548 | 原图入口保留 |
 | 映射关键区域 | `package-mapping-detail.png`，原图x775/y862/w1478/h410 | 原图实际字节为JPEG，历史扩展名保留，浏览器已验证；不篡改字段 |
 | AI回答 | `ask-field.webp`与 [ask-field.json](evidence/ask-field.json)，2026-12-01公开站v0.2.7，精确构建未知；局部图 `ask-field-detail.png` | 检索/模型配置未记录，不能证明当前外部RAG质量，也不能与次日目录拼成一次执行 |
-| 表级血缘 | `lineage-table.png`，来自[官方产品图](../docs/images/readme/lineage-table.png)及[截图说明](../docs/screenshots.md) | 隔离Remote/SQLite、虚构零售、ACTIVE快照 `demo-lineage-20261202-001`，不是实时生产血缘 |
+| 表级血缘 | `lineage-table.png`，来自[当时的产品图](https://github.com/0verme/data-asset-portal-community/blob/8b88818916087408ba0642b8fc913af53ffe6647/docs/images/readme/lineage-table.png)及[截图说明](https://github.com/0verme/data-asset-portal-community/blob/8b88818916087408ba0642b8fc913af53ffe6647/docs/screenshots.md) | 隔离Remote/SQLite、虚构零售、ACTIVE快照 `demo-lineage-20261202-001`，不是实时生产血缘 |
 | 元数据接入 | 原始截图及 [ingestion.json](evidence/ingestion.json) | 保留固定提交 `50009cd` 的三表例子、dryRun/写入/重放/变更记录，不冒充新运行 |
 | 历史搜索录屏 | 仅目录文章保留 `01-asset-search.mp4` 和WebP海报，来源 [17501e84](https://github.com/0verme/data-asset-portal-community/commit/17501e84ff4339ad2ae464d5506c6fedd8fca7b7) | 当时产品构建未记录；折叠立即暂停，展开不自动续播。首页不再有视频卡片，也不作为RAG验收 |
 

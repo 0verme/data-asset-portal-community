@@ -15,7 +15,7 @@
 
 </div>
 
-![DAP 门户首页：统一跨资产检索、AI 目录问答、指标研发入口与资产概览](./docs/images/readme/portal-home.png)
+![DAP 访客首页，左侧为模块导航，中间为统一搜索与资产概览](./docs/images/readme/portal-home.png)
 
 ## 为什么使用 DAP
 
@@ -43,30 +43,30 @@ DAP 专注于**元数据目录、血缘关系治理与基于目录证据的智�
 
 ## 产品界面预览
 
-截图来自隔离的 Remote 实例。AI 截图使用本地模型替身和合成数据。[取图环境与案例](./docs/screenshots.md#本轮-remote-取图说明)
+以下图片取自 [DAP 在线演示](https://data.overme.cn/) 的访客界面，使用虚构的零售数据。[查看截图说明](./docs/screenshots.md#本轮-remote-取图说明)
 
-**端到端数据血缘与下游影响追踪** — 从源系统表追踪加工任务至汇总表、核心指标、经营报表与下游推送目标，清晰区分物理加工链路与目录登记引用关系。
+**追溯销售数据来源** — 从全渠道销售汇总日表向上游追踪，查看线上订单和门店小票如何汇入同一张表。
 
-![全渠道销售汇总日表的表级血缘：从订单数据源经明细层和中间层汇入汇总表](./docs/images/readme/lineage-table.png)
+![表级血缘图，展示从两个订单来源经明细表和中间表到汇总表的三层路径](./docs/images/readme/lineage-table.png)
 
-**基于目录核验的 AI 问答** — 结合当前可见目录核验候选表、字段与指标口径；遇到同名字段或条件待确认时返回部分回答与消歧提示，点击引用卡片可直接打开对应资产详情。
+**跨资产搜索** — 搜索「销售额」，按资产、指标和报表筛选结果，查看每一项命中的字段或描述。
 
-![AI 目录问答界面：回答销售总额对应字段，并展示经目录核验的引用卡片](./docs/images/readme/ai-ask.png)
+![销售额的搜索结果，包含 4 张表、3 个指标和 1 张报表](./docs/images/readme/asset-search.png)
 
 <details>
-<summary>展开查看：指标研发、数据表字段字典与 API 关联台账</summary>
+<summary>展开查看销售额口径、字段字典与 API 关联资产</summary>
 
-**指标研发** — 对比公式分支，核对已登记指标和适用条件。
+**核对指标口径** — 打开交易维度的「销售额」，查看 GMV 的计算方式、来源字段和 SQL。
 
-![指标研发结果展示两种分母、已登记指标和复用条件](./docs/images/readme/indicator-development.png)
+![销售额指标详情，按优惠前应付金额汇总 gross_sales_amount](./docs/images/readme/indicator-detail.png)
 
-**数据表资产与字段字典** — 并列呈现业务粒度、更新周期、负责人、字段主键/类型/释义及 DDL 视图。
+**对照字段字典** — 在全渠道销售汇总日表中，区分销售总额 `gross_sales_amount` 和净销售额 `sales_amount`。
 
-![数据表详情页：表级元数据、字段字典与查看 DDL 入口](./docs/images/readme/table-fields.png)
+![销售汇总表的字段名、中文注释与数据类型，突出显示销售总额](./docs/images/readme/table-fields.png)
 
-**API 资产与跨模块关联** — 记录接口路径、调用方与参数契约，并关联底层支撑表与业务指标。
+**查看 API 关联资产** — 在订单详情查询 API 中查看请求路径、调用系统、两张关联表和有效订单数指标。
 
-![API 台账详情页：接口契约信息、关联数据表与关联指标](./docs/images/readme/api-asset.png)
+![订单详情查询 API 及其关联的表与指标](./docs/images/readme/api-asset.png)
 
 </details>
 
