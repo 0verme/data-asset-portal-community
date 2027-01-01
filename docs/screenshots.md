@@ -1,20 +1,23 @@
 # 📸 界面截图画廊
 
-本页展示当前 Remote 产品图，也保留其他模块的历史界面对照。所有数据均为合成演示数据。
+中英文 README 使用下列在线演示截图。画廊也保留了早期版本的界面和本地 AI 示例。所有场景均使用合成数据。
 
 ## 本轮 Remote 取图说明
 
-本轮产品图来自隔离 Remote 实例的生产前端、FastAPI 与 SQLite，使用虚构零售 Demo 数据、简体中文、浅色和访客 `strict` 投影。问答为 1440 × 1000，作业详图为 1920 × 1200，其余为 2560 × 1334，DPR 均为 1。
+在 [在线演示](https://data.overme.cn/)（v1.0.1）以访客身份访问，使用简体中文和浅色主题。首页和上游卸数的浏览器视口为 1728 × 972，其余在线截图为 1728 × 1080，设备像素比均为 2。目录内容更新后，统计和搜索结果可能变化。
 
-| 页面 | 验证场景 |
+| 页面 | 操作 |
 | --- | --- |
-| 首页 | 加载零售目录统计和三个推荐入口。 |
-| 血缘 | 在 ACTIVE 快照 `demo-lineage-20261202-001`，查看全渠道销售汇总日表的三层表级简图。[作业详图](#血缘分析)使用同一快照，作业卡显示业务名称。 |
-| AI 问答 | 走真实 FastAPI、Local 元数据检索、后端引用核验和 SSE，引用表 ID 22 的 `gross_sales_amount`（字段 ID 180）。 |
-| 表详情与 API | 表详情读取已核验字段及 DDL 入口。API 详情读取合成 `ORDER_QUERY` 的请求和关联表、指标。 |
-| 指标研发 | 使用独立合成的借阅指标 `MIV6279` 和底层登记 `LNX4107`、`BRW9502`、`RAL8530`，比较按日与按周去重读者数的两个分母。结果显示登记口径、复用评估及分母为零时的条件。 |
+| [首页](#资产门户总览)与[上游卸数](#上游卸数) | 查看资产概览，再从左侧导航打开上游系统卡片。 |
+| [统一搜索](#统一搜索) | 输入「销售额」，点击「搜索」，查看分类和匹配理由。 |
+| [指标维护](#指标维护) | 在交易维度查看销售额（`ORD00001`），将详情滚动到口径信息。 |
+| [表资产详情](#表资产详情) | 打开全渠道销售汇总日表（`DWS_TRADE_SALES_STAT_1D`），将指针移到 `gross_sales_amount`。 |
+| [血缘分析](#血缘分析) | 在快照 `demo-lineage-20261202-001` 中查看同一张表的作业详图。切换到表级简图，选上游三层，刷新并适应全部。 |
+| [API 资产](#api-资产) | 打开订单详情查询 API（`ORDER_QUERY`），查看关联表和指标。 |
 
-问答与研发通过 HTTP 接入本地模型替身。检索、权限、公式证据校验和浏览器交互由 DAP 实际执行。
+### 历史 AI 示例
+
+下方的 AI 问答和指标研发图保留自隔离的 Remote 实例。该实例通过 HTTP 接入本地模型替身，使用 FastAPI 和 SQLite，检索、权限和引用核验由 DAP 执行。问答引用表 ID 22 的 `gross_sales_amount`（字段 ID 180）。研发示例使用独立合成的借阅指标 `MIV6279` 和底层登记 `LNX4107`、`BRW9502`、`RAL8530`，比较按日与按周去重读者数的两个分母。
 
 ### 复现指标研发图
 
@@ -34,13 +37,13 @@ python -m scripts.retail_eval.capture_metric_development --database .demo/commun
 
 ## 数据资产（主题表）
 
-30 张主题表按 DWD / DWM / DWS 分层，覆盖 8 个主题域，含中文名、负责人与字段数。
+这张历史截图中的 30 张主题表按 DWD / DWM / DWS 分层，覆盖 8 个主题域，含中文名、负责人与字段数。
 
 ![数据资产列表](./images/demo-data-assets.png)
 
 ## 表资产详情
 
-表基本信息、字段元数据（中文名 / 类型 / 主键 / 分区 / 枚举说明）与资产风险一目了然。
+查看表基本信息、字段元数据（中文名 / 类型 / 主键 / 分区 / 枚举说明）与资产风险。
 
 ![表资产详情及命中的销售总额字段](./images/readme/table-fields.png)
 
@@ -54,7 +57,7 @@ python -m scripts.retail_eval.capture_metric_development --database .demo/commun
 
 一个关键词可跨 **资产 / 字段 / 词根 / 指标 / API** 统一发现，并标注命中位置。
 
-![统一搜索](./images/demo-global-search.png)
+![销售额的跨资产搜索结果](./images/readme/asset-search.png)
 
 ## AI 问答
 
@@ -86,13 +89,13 @@ python -m scripts.retail_eval.capture_metric_development --database .demo/commun
 维度目录不是前端静态清单：侧边栏由 `GET /api/indicators/dimensions` 从真实指标数据自动发现，
 所以同一套页面在内网接入客户 / 员工 / 借据 / 合同 / 机构等真实业务维度时无需改代码。
 
-![指标维护](./images/demo-indicators.png)
+![销售额指标的来源字段、计算口径和 SQL](./images/readme/indicator-detail.png)
 
 ## 上游卸数
 
-8 个源系统接入卡片，含连接状态、卸数周期与最近运行结果。
+9 个源系统中有 8 个已启用。卡片展示数据库类型、卸数计划和负责团队。
 
-![上游卸数](./images/demo-source-ingestion.png)
+![上游卸数系统卡片](./images/readme/upstream.png)
 
 ## 血缘分析
 
@@ -100,7 +103,7 @@ python -m scripts.retail_eval.capture_metric_development --database .demo/commun
 
 ![全渠道销售汇总日表的三层表级血缘](./images/readme/lineage-table.png)
 
-同一销售根切换到作业详图后，可以查看上游加工程序及下游消费。此图来自隔离 SQLite 的 Public Demo 合成种子、生产前端 Remote 和未登录浏览器。作业卡显示业务名称，技术键可在节点详情查看。
+同一销售根切换到作业详图后，可以查看上游加工程序及下游消费。作业卡显示业务名称，技术键可在节点详情查看。
 
 ![全渠道销售汇总日表的作业详图，显示加工程序的业务名称](./images/readme/lineage-jobs.png)
 

@@ -15,7 +15,7 @@ An open-source data asset portal for metadata discovery, lineage governance, AI 
 
 </div>
 
-![DAP Portal Home: unified catalog search, catalog-grounded Ask AI, metric development entry, and asset overview](./docs/images/readme/portal-home.png)
+![DAP guest homepage with sidebar navigation, catalog search, and an asset overview](./docs/images/readme/portal-home.png)
 
 ## Why DAP
 
@@ -43,30 +43,30 @@ Who it is built for:
 
 ## Product Highlights
 
-Screenshots use an isolated Remote instance. The AI examples use a local model stand-in and synthetic data. [Capture setup and scenarios](./docs/screenshots.md#本轮-remote-取图说明)
+These screenshots show the guest view of the [public demo](https://data.overme.cn/) with synthetic retail data. [Capture notes](./docs/screenshots.md#本轮-remote-取图说明)
 
-**End-to-End Lineage & Impact Analysis** — Trace data flows from source tables and ETL jobs to summary tables, metrics, reports, and downstream deliveries while distinguishing physical transformation edges from catalog reference links.
+**Trace sales back to their sources** — Follow the daily sales summary upstream to see how online orders and in-store receipts feed the same table.
 
-![Table-level sales lineage from order sources through detail and intermediate tables to the daily summary](./docs/images/readme/lineage-table.png)
+![Three upstream levels from the daily sales summary to online orders and point-of-sale receipts](./docs/images/readme/lineage-table.png)
 
-**Catalog-Verified AI Q&A** — Candidate tables, columns, and metrics are checked against the current user's visible catalog; ambiguous matches return explicit partial-answer guidance and clickable citation cards.
+**Search across the catalog** — Search for “销售额” (sales), filter by asset type, and see which column or description matched.
 
-![Ask AI identifying the gross sales column and showing its verified catalog citation](./docs/images/readme/ai-ask.png)
+![Search results for sales with four tables, three metrics, and one report](./docs/images/readme/asset-search.png)
 
 <details>
-<summary>More screenshots: Metric Development, Table Column Dictionary & Data API Registry</summary>
+<summary>Explore the sales metric, column dictionary, and API dependencies</summary>
 
-**Metric Development** — Compare formula branches, registered metrics, and reuse conditions.
+**Check a metric definition** — Open the sales metric to see how the team calculates GMV, including the source column and SQL.
 
-![Metric development results comparing two denominators against the registered metric and its reuse conditions](./docs/images/readme/indicator-development.png)
+![Sales metric details showing how gross_sales_amount is summed before discounts](./docs/images/readme/indicator-detail.png)
 
-**Table Metadata & Column Dictionary** — Inspect table grain, refresh cadence, ownership, primary keys, data types, descriptions, and DDL in a single view.
+**Compare columns** — Distinguish gross sales (`gross_sales_amount`) from net sales (`sales_amount`) in the daily sales summary.
 
-![Table detail view showing table metadata, column dictionary, and DDL entry](./docs/images/readme/table-fields.png)
+![Column names, descriptions, and data types with gross sales highlighted](./docs/images/readme/table-fields.png)
 
-**Data API Registry & Cross-Asset Links** — Document API endpoints, consumers, parameters, and the underlying warehouse tables and metrics they depend on.
+**Inspect API dependencies** — Check the order detail endpoint, its consumer, two linked tables, and the valid order count metric.
 
-![API asset detail view showing request contract and linked tables and metrics](./docs/images/readme/api-asset.png)
+![Order detail API with its linked warehouse tables and metric](./docs/images/readme/api-asset.png)
 
 </details>
 
