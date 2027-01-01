@@ -135,6 +135,50 @@ class MySQLIntegrationTests(unittest.TestCase):
         clear_engine_cache()
         self.environment.stop()
 
+    def test_source_directory_joins_historical_lineage_collations(self):
+        from sqlalchemy import Column, MetaData, Table, true
+        from backend.app.services import reference_candidate_evidence as evidence
+
+        # 0003 could inherit the database collation. Use the real evidence
+        # query and session-local relations with the two different defaults.
+        with get_engine(self.profile).begin() as db:
+            tables = {}
+            try:
+                for key in ("pair", "lineage_snapshot", "lineage_edge", "lineage_node"):
+                    model = getattr(evidence, key)
+                    temp = Table(
+                        "test_" + model.name, MetaData(), *(Column(c.name, c.type) for c in model.c),
+                        prefixes=["TEMPORARY"], mysql_charset="utf8mb4",
+                        mysql_collate="utf8mb4_0900_ai_ci" if key == "pair" else "utf8mb4_unicode_ci",
+                    )
+                    temp.create(db)
+                    tables[key] = temp
+                # The final byte distinguishes these 256-character endpoints.
+                snapshot = "metadata-" + "a" * 56
+                src = "table:" + "x" * 249 + "a"
+                dst = src[:-1] + "b"
+                keys = dict(snapshot_id=snapshot, source_node_id=src, target_node_id=dst)
+                collector, version = evidence.lineage.PAIRED_TOOLKIT_COLLECTOR
+                db.execute(tables["lineage_snapshot"].insert(), {
+                    "snapshot_id": snapshot, "generator_name": collector, "generator_version": version,
+                })
+                db.execute(tables["pair"].insert(), dict(keys, fact_count=1, program_count=1))
+                edge = dict(keys, source_record_id="task1", kind_code=evidence.lineage.BUSINESS_FACT_KIND,
+                            evidence_type=evidence.lineage.BUSINESS_PROGRAM_EVIDENCE)
+                db.execute(tables["lineage_edge"].insert(), [
+                    dict(edge, edge_id="match"), dict(edge, edge_id="case", source_node_id=src.upper()),
+                    dict(edge, edge_id="reversed", source_node_id=dst, target_node_id=src),
+                ])
+                db.execute(tables["lineage_node"].insert(), {
+                    "snapshot_id": snapshot, "node_id": "task1", "kind_code": "task", "node_name": "program",
+                })
+                with patch.multiple(evidence, **tables):
+                    row = db.execute(evidence._fact_rows(true(), true(), True)).mappings().one()
+                    self.assertEqual(("match", "program"), (row["edge_id"], row["program_name"]))
+            finally:
+                for temp in tables.values():
+                    db.exec_driver_sql(f"DROP TEMPORARY TABLE {temp.name}")
+
     def test_lineage_clock_cannot_come_from_a_different_physical_table(self):
         config = get_db_profile(self.profile)
         with get_engine(self.profile).begin() as db:

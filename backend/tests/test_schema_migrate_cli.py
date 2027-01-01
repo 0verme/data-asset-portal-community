@@ -309,7 +309,7 @@ class SchemaMigrateCliContractTests(unittest.TestCase):
                 result = _run_cli([command, *options])
                 self.assertEqual(0, result.returncode, result.stderr)
             with closing(sqlite3.connect(database)) as db:
-                self.assertEqual(("0036_lineage_clock",), db.execute(
+                self.assertEqual(("0039_ref_source_page",), db.execute(
                     "SELECT version_num FROM alembic_version"
                 ).fetchone())
                 self.assertEqual([(3,), (0,)], db.execute(
@@ -1106,7 +1106,7 @@ class SchemaMigrateCliContractTests(unittest.TestCase):
         self.assertEqual(0, proc.returncode, proc.stderr)
         self.assertIn("verify=ok", proc.stdout)
         self.assertIn("0001_baseline", proc.stdout)
-        self.assertIn("tables=66", proc.stdout)
+        self.assertIn("tables=69", proc.stdout)
 
     def test_offline_verify_includes_mysql_baseline(self):
         proc = _run_cli(["verify", "--offline", "--dialect", "mysql"])

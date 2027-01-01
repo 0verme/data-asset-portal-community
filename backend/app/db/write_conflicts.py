@@ -51,6 +51,11 @@ def is_unique_violation(error: Exception) -> bool:
     return False
 
 
+def is_serialization_failure(error: Exception) -> bool:
+    """An explicit serialization abort, not a timeout or an unknown commit result."""
+    return any(_sqlstate(cause) == "40001" for cause in _causes(error))
+
+
 def is_deadlock(error: Exception) -> bool:
     """Only an explicit deadlock abort, never a generic lock wait or timeout."""
     for cause in _causes(error):

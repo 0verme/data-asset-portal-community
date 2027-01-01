@@ -58,10 +58,25 @@ _ENGINE_CACHE = {}
 _LEGACY_AUTH_PROFILE_WARNING_EMITTED = False
 
 
+def _begin_repeatable_write(connection, config):
+    """Set only this transaction. The pool's defaults must remain unchanged."""
+    dialect = get_provider(config["type"]).migration_dialect
+    if dialect == "sqlite":
+        # Reserve the writer before any dependent reads.
+        begin = "BEGIN IMMEDIATE"
+    elif dialect in ("postgresql", "mysql", "dws"):
+        begin = "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"
+    else:
+        raise DatabaseTransactionError("Repeatable writes are unavailable for this dialect")
+    with closing(connection.cursor()) as cursor:
+        cursor.execute(begin)
+
+
 class _DatabaseTransaction:
     """A lazily-connected transaction owned by the outer service operation."""
 
-    def __init__(self, *, read_stack=None):
+    def __init__(self, *, read_stack=None, repeatable_write=False):
+        self.repeatable_write = repeatable_write
         self.read_stack = read_stack
         self.engine_connection = None
         self.profile = None
@@ -69,7 +84,7 @@ class _DatabaseTransaction:
         self.config_fingerprint = None
 
     def connection_for(self, profile: str, config: dict | None = None):
-        if self.read_stack is not None and config is None:
+        if (self.read_stack is not None or self.repeatable_write) and config is None:
             config = get_db_profile(profile)
         if self.connection is None:
             if self.read_stack is not None:
@@ -80,6 +95,8 @@ class _DatabaseTransaction:
                 self.connection = connect_with_profile(profile, config=config)
             else:
                 self.connection = connect_with_profile(profile)
+            if self.repeatable_write:
+                _begin_repeatable_write(self.connection, config)
             self.profile = profile
             if config is not None:
                 self.config_fingerprint = _config_fingerprint(config)
@@ -99,20 +116,24 @@ class _DatabaseTransaction:
 
 
 @contextmanager
-def database_transaction(*, existing=None):
+def database_transaction(*, existing=None, repeatable_read=False):
     """Share one connection until the enclosing operation succeeds or fails.
 
     The first database call selects the profile.  Nested scopes are rejected so
     an inner operation cannot silently commit an outer operation.
+    Request repeatable reads on the outer writer when several queries
+    must validate a single version before committing a change.
     """
     if existing is not None:
         if existing is not _ACTIVE_TRANSACTION.get():
             raise DatabaseTransactionError("Transaction is not active in this context")
+        if repeatable_read and not existing.repeatable_write:
+            raise DatabaseTransactionError("Cannot change isolation inside an existing transaction")
         yield existing
         return
     if _ACTIVE_TRANSACTION.get() is not None:
         raise DatabaseTransactionError("Nested database transactions are not supported")
-    transaction = _DatabaseTransaction()
+    transaction = _DatabaseTransaction(repeatable_write=repeatable_read)
     token = _ACTIVE_TRANSACTION.set(transaction)
     try:
         yield transaction

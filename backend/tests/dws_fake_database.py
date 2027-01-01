@@ -58,6 +58,9 @@ REVISION_ORDER = (
     "0034_upstream_interval",
     "0035_log_filters",
     "0036_lineage_clock",
+    "0037_lineage_pair",
+    "0038_ref_directory",
+    "0039_ref_source_page",
 )
 
 OPEN_MODULE_TABLES = (
@@ -499,6 +502,12 @@ class FakeDwsDatabase:
     # -- data selects ---------------------------------------------------
 
     def _handle_data_select(self, sql: str) -> bool:
+        if "p_ref_candidate_scope.slot" in sql and "p_ref_directory" in sql and "actual_pairs" in sql:
+            # The empty pilot has no rows. Populated directory checks run on real providers.
+            if self.table("p_ref_candidate_scope").rows:
+                raise AssertionError("the DWS fake has no configured pilot evaluator")
+            self._pending_result = []
+            return True
         match = re.match(
             r"SELECT\s+(?P<columns>.+?)\s+FROM\s+(?P<table>[\w\".]+)\s*(?P<tail>.*)$",
             sql,
@@ -834,7 +843,14 @@ def downgrade_to_prefix(database: FakeDwsDatabase, satisfied: Iterable[str]) -> 
 def _reverse_revision(
     database: FakeDwsDatabase, revision: str, satisfied: set[str]
 ) -> None:
-    if revision == "0036_lineage_clock":
+    if revision == "0039_ref_source_page":
+        database.remove_index("p_ref_source", "idx_ref_source_page")
+    elif revision == "0038_ref_directory":
+        for table in ("p_ref_pair", "p_ref_source", "p_ref_directory"):
+            database.remove_table(table)
+    elif revision == "0037_lineage_pair":
+        database.remove_index("p_lineage_edge", "idx_p_lineage_edge_pair")
+    elif revision == "0036_lineage_clock":
         database.remove_index("p_lineage_snapshot", "idx_p_lineage_status")
         for table in ("p_lineage_snapshot", "p_lineage_edge"):
             database.remove_column(table, "generated_at_utc")

@@ -1749,6 +1749,8 @@ Base Path: `/api/lineage`
 | PUT `/{key}/decision` | 另需 `code_table:write` 和 `Idempotency-Key`。confirm 提交 classification、expectedVersion、evidenceRevision、reason。revoke 提交 expectedVersion、reason。重复同键同载返回原决策，同键异载、版本过期、证据变化及重复决策返回 409。 |
 | GET `/{key}/history` 和 `/{key}/history/{version}/evidence` | 按操作日志权限分页返回决策与历史关系、程序和事实引用。权限不足返回 403，当前主体无法读取的历史项返回 404。 |
 
+列表的 `total` 包含本试点已决策且已失去关系的来源，按 `sourceTable` 升序。详情的 `relationCount`、`canConfirm` 和 `evidenceRevision` 覆盖整个来源，翻页不改变计算范围。每次读取使用一个快照。目录与准入记录失配时，列表、详情和新确认返回 `503`，需[恢复目录](reference-candidates.md#数据库和回退)。
+
 未登录返回 401。输入不符返回 422。现有 reconciliation V1 导入端点支持按原内容和权限等值重放，匹配已配置试点的发布进入 P4 选择范围。 [试点配置、权限及覆盖规则](reference-candidates.md)
 
 ## 治理待办

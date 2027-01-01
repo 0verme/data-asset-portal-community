@@ -14,7 +14,7 @@ from ..db.reconciliation_v1 import batch, row, target
 from ..db.service import CoreAccess
 from ..db.tables import asset_table
 from .lineage_impact_catalog import ImpactReader
-from .reference_candidate_evidence import admit, read_scope
+from .reference_candidate_index import admit, read_scope
 
 
 class Unavailable(ApplicationError):
@@ -72,7 +72,7 @@ def publish(publication: Publication, *, transaction=None):
             replay = _replay(key, checksum)
             if replay:
                 if admitted:
-                    admit(publication, key, scope_key)
+                    admit(publication, key, scope_key, config)
                 return replay
             db.execute(
                 batch.insert().values(
@@ -127,15 +127,20 @@ def publish(publication: Publication, *, transaction=None):
                     )
                 db.execute_many(row.insert(), records)
             if admitted:
-                admit(publication, key, scope_key)
+                admit(publication, key, scope_key, config)
     except Unavailable:
         if transaction is not None:
             raise
-        # Concurrent writers may race on the immutable publication key.
-        replay = _replay(key, checksum)
-        if replay:
+        # The winner may have read the empty slot before the first scope
+        # was configured. Verify the replay and admit it together under lock.
+        with database_transaction():
+            scope_key, config = read_scope(lock=True)
+            replay = _replay(key, checksum)
+            if replay is None:
+                raise
+            if config is not None and config.matches(package):
+                admit(publication, key, scope_key, config)
             return replay
-        raise
     return {"status": "published", "batch": key}
 
 

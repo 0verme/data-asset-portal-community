@@ -73,6 +73,48 @@ class ReadSnapshotTests(unittest.TestCase):
                     finally:
                         engine.dispose()
 
+    def test_repeatable_writer_sets_isolation_once_and_reuses_the_owner(self):
+        for provider in ("sqlite", "postgres", "mysql", "gaussdb"):
+            with self.subTest(provider=provider):
+                conn = MagicMock()
+                conn.jconn.getAutoCommit.return_value = False
+                config = {"type": provider}
+                with (
+                    patch.object(facade, "connect_with_profile", return_value=conn),
+                    facade.database_transaction(repeatable_read=True) as owner,
+                ):
+                    self.assertIsNone(owner.connection)
+                    self.assertIs(conn, facade.active_transaction_connection("sample", config=config))
+                    with facade.database_transaction(existing=owner):
+                        self.assertIs(conn, facade.active_transaction_connection("sample", config=config))
+                    conn.commit.assert_not_called()
+                expected = (
+                    "BEGIN IMMEDIATE" if provider == "sqlite"
+                    else "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"
+                )
+                conn.cursor.return_value.execute.assert_called_once_with(expected)
+                conn.cursor.return_value.close.assert_called_once_with()
+                conn.commit.assert_called_once_with()
+                conn.close.assert_called_once_with()
+
+    def test_repeatable_writer_rejects_an_existing_weaker_scope_and_rolls_back_on_failure(self):
+        with facade.database_transaction() as owner:
+            with self.assertRaises(DatabaseTransactionError):
+                with facade.database_transaction(existing=owner, repeatable_read=True):
+                    self.fail("Cannot upgrade isolation after the owner has started")
+
+        conn = MagicMock()
+        conn.jconn.getAutoCommit.return_value = False
+        conn.cursor.return_value.execute.side_effect = RuntimeError("isolation unavailable")
+        with patch.object(facade, "connect_with_profile", return_value=conn):
+            with self.assertRaisesRegex(RuntimeError, "isolation unavailable"):
+                with facade.database_transaction(repeatable_read=True):
+                    facade.active_transaction_connection("sample", config={"type": "postgres"})
+        conn.cursor.return_value.close.assert_called_once_with()
+        conn.rollback.assert_called_once_with()
+        conn.commit.assert_not_called()
+        conn.close.assert_called_once_with()
+
     def test_read_after_write_does_not_change_or_end_the_outer_transaction(self):
         conn = MagicMock()
         conn.jconn.getAutoCommit.return_value = False

@@ -47,6 +47,7 @@ from .rag_search_config_seed import plan_rag_search_config_seed
 from .ai_llm_quota_seed import plan_ai_llm_quota_seed
 from .schema import (
     CANONICAL_BASELINE_SCHEMAS,
+    LOOKUP_INDEXES,
     SCHEMA_ROOT,
     ColumnSpec,
     IndexSpec,
@@ -2145,6 +2146,9 @@ class ManualGovernance(DwsRevisionAdapter):
                 return RevisionInspection(self.revision, RevisionState.CONFLICT, f"Incompatible {name}")
             else:
                 for key, index in expected.indexes.items():
+                    # The table install defers ordered lookups to their own revisions.
+                    if (name, key) in LOOKUP_INDEXES:
+                        continue
                     if key not in observed.indexes:
                         missing.append(key)
                     elif not _non_unique_index(observed, key, index.columns):
@@ -2404,6 +2408,25 @@ class LineageClock(DwsRevisionAdapter):
             )
 
 
+class LineagePair(OrderedLookupIndex):
+    revision = "0037_lineage_pair"
+    table = "p_lineage_edge"
+    index = "idx_p_lineage_edge_pair"
+    columns = ("snapshot_id", "source_node_id", "target_node_id")
+
+
+class ReferenceDirectory(ManualGovernance):
+    revision = "0038_ref_directory"
+    tables = ("p_ref_directory", "p_ref_source", "p_ref_pair")
+
+
+class ReferenceSourcePage(OrderedLookupIndex):
+    revision = "0039_ref_source_page"
+    table = "p_ref_source"
+    index = "idx_ref_source_page"
+    columns = ("scope_key", "position_no")
+
+
 # Registry
 # ---------------------------------------------------------------------------
 
@@ -2443,6 +2466,9 @@ ADAPTERS: tuple[DwsRevisionAdapter, ...] = (
     UpstreamInterval(),
     OperationLogLookups(),
     LineageClock(),
+    LineagePair(),
+    ReferenceDirectory(),
+    ReferenceSourcePage(),
 )
 
 _ADAPTERS_BY_REVISION: dict[str, DwsRevisionAdapter] = {

@@ -616,6 +616,8 @@ CREATE INDEX IF NOT EXISTS dwp.idx_p_lineage_edge_source
     ON p_lineage_edge (snapshot_id, source_node_id);
 CREATE INDEX IF NOT EXISTS dwp.idx_p_lineage_impact_source
     ON p_lineage_edge (snapshot_id, kind_code, source_node_id, edge_id);
+CREATE INDEX IF NOT EXISTS dwp.idx_p_lineage_edge_pair
+    ON p_lineage_edge (snapshot_id, source_node_id, target_node_id);
 CREATE INDEX IF NOT EXISTS dwp.idx_p_lineage_edge_target
     ON p_lineage_edge (snapshot_id, target_node_id);
 
@@ -712,6 +714,52 @@ CREATE TABLE IF NOT EXISTS dwp.p_ref_candidate_binding (
     table_key VARCHAR(250) NOT NULL,
     asset_id INTEGER NOT NULL,
     PRIMARY KEY (batch_key, table_key)
+);
+
+CREATE TABLE IF NOT EXISTS dwp.p_ref_directory (
+    scope_key VARCHAR(64) NOT NULL,
+    format_version INTEGER NOT NULL,
+    release_count INTEGER NOT NULL,
+    source_count INTEGER NOT NULL,
+    pair_count INTEGER NOT NULL,
+    latest_error_json TEXT,
+    PRIMARY KEY (scope_key)
+);
+
+CREATE TABLE IF NOT EXISTS dwp.p_ref_source (
+    candidate_key VARCHAR(64) NOT NULL,
+    scope_key VARCHAR(64) NOT NULL,
+    position_no INTEGER NOT NULL,
+    source_schema VARCHAR(250) NOT NULL,
+    source_name VARCHAR(250) NOT NULL,
+    has_unbound VARCHAR(1) NOT NULL,
+    relation_count INTEGER NOT NULL,
+    PRIMARY KEY (candidate_key)
+);
+CREATE INDEX IF NOT EXISTS dwp.idx_ref_source_page
+    ON p_ref_source (scope_key, position_no);
+
+CREATE TABLE IF NOT EXISTS dwp.p_ref_pair (
+    candidate_key VARCHAR(64) NOT NULL,
+    position_no INTEGER NOT NULL,
+    scope_key VARCHAR(64) NOT NULL,
+    batch_key VARCHAR(64) NOT NULL,
+    relation_id VARCHAR(64) NOT NULL,
+    target_schema VARCHAR(250) NOT NULL,
+    target_name VARCHAR(250) NOT NULL,
+    has_conflict VARCHAR(1) NOT NULL,
+    source_binding INTEGER,
+    target_binding INTEGER,
+    snapshot_id VARCHAR(128) NOT NULL,
+    source_node_id VARCHAR(256) NOT NULL,
+    target_node_id VARCHAR(256) NOT NULL,
+    sql_batch VARCHAR(128) NOT NULL,
+    schedule_batch VARCHAR(128) NOT NULL,
+    sql_observed VARCHAR(32) NOT NULL,
+    schedule_observed VARCHAR(32) NOT NULL,
+    program_count INTEGER NOT NULL,
+    fact_count INTEGER NOT NULL,
+    PRIMARY KEY (candidate_key, position_no)
 );
 
 CREATE TABLE IF NOT EXISTS dwp.p_ref_candidate_decision (
