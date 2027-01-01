@@ -26,6 +26,8 @@ from backend.app.db.facade import (
 )
 from backend.app.db.mysql_adapter import connect as connect_mysql
 from backend.app.db.tables import admin_user
+from backend.app.migrations.lineage_clock import missing_objects
+from backend.app.migrations.schema import reflect_schema
 from backend.scripts.schema_migrate import repository_alembic_head
 from backend.tests.health_capture_mysql import MySQLHealthCaptureContract
 from backend.tests.test_catalog_list_pagination import _CatalogPaginationContract
@@ -132,6 +134,20 @@ class MySQLIntegrationTests(unittest.TestCase):
     def tearDown(self):
         clear_engine_cache()
         self.environment.stop()
+
+    def test_lineage_clock_cannot_come_from_a_different_physical_table(self):
+        config = get_db_profile(self.profile)
+        with get_engine(self.profile).begin() as db:
+            model = reflect_schema(db.connection, config)
+            self.assertEqual(([], False), missing_objects(model, "mysql"))
+            if db.exec_driver_sql("SELECT @@lower_case_table_names").scalar_one() == 0:
+                # Only a case-sensitive server can hold both names at once.
+                db.exec_driver_sql("CREATE TABLE P_LINEAGE_EDGE (generated_at_utc DATETIME(6))")
+                try:
+                    with self.assertRaisesRegex(ValueError, "Conflicting definition"):
+                        reflect_schema(db.connection, config)
+                finally:
+                    db.exec_driver_sql("DROP TABLE P_LINEAGE_EDGE")
 
     def test_catalog_capacity_preflights_every_table_and_resumes_partial_upgrades(self):
         revision = import_module("backend.alembic.versions.0030_catalog_write_capacity")

@@ -15,7 +15,7 @@ from backend.app.db.tables import lineage_edge, lineage_snapshot
 from backend.app.migrations.dws_revisions import DwsMigrationError, RevisionState
 from backend.app.migrations.dws_runner import apply_revisions, inspect_revision
 from backend.app.migrations.lineage_clock import CLOCK, LOOKUP, SNAPSHOT, missing_objects
-from backend.app.migrations.schema import baseline_schema, verify_schema
+from backend.app.migrations.schema import _lineage_clock_type, baseline_schema, reflect_schema, verify_schema
 from backend.app.services.lineage_database_reader import LineageDatabaseReader
 from backend.tests.dws_fake_database import FakeDwsDatabase
 from backend.tests.test_field_mapping_filter_index_migration import _prepare_database, _run_apply
@@ -42,6 +42,46 @@ class ClockUpgradeTests(unittest.TestCase):
         index = next(i for i in lineage_snapshot.indexes if i.name == LOOKUP.name)
         self.assertFalse(index.unique)
         self.assertEqual(["status_code"], list(index.columns.keys()))
+
+    def test_existing_sqlite_clock_must_be_the_actual_column(self):
+        with tempfile.TemporaryDirectory() as root:
+            _, _, profile = _prepare_database(Path(root))
+            with closing(connect(profile)) as db:
+                db.execute(f"ALTER TABLE dwp.{EDGE} DROP COLUMN {CLOCK}")
+                for name in (CLOCK + " ", "`" + CLOCK + "`"):
+                    with self.subTest(name=name):
+                        db.execute(f'ALTER TABLE dwp.{EDGE} ADD COLUMN "{name}" TIMESTAMP')
+                        with self.assertRaisesRegex(ValueError, "Conflicting definition"):
+                            reflect_schema(db, profile)
+                        db.execute(f'ALTER TABLE dwp.{EDGE} DROP COLUMN "{name}"')
+                db.execute(f"ALTER TABLE dwp.{EDGE} ADD COLUMN {CLOCK.upper()} TIMESTAMP")
+                self.assertEqual(([], False), missing_objects(reflect_schema(db, profile), "sqlite"))
+
+    def test_sqlite_status_lookup_uses_the_column_collation(self):
+        with tempfile.TemporaryDirectory() as root:
+            path, config, profile = _prepare_database(Path(root))
+            with closing(sqlite3.connect(path)) as db:
+                ddl, = db.execute("SELECT sql FROM sqlite_master WHERE name=?", (SNAPSHOT,)).fetchone()
+                db.execute(f"DROP TABLE {SNAPSHOT}")
+                db.execute(ddl.replace("status_code TEXT", "status_code TEXT COLLATE NOCASE"))
+                db.execute(f"CREATE INDEX wrong_collation ON {SNAPSHOT}(status_code COLLATE BINARY)")
+                db.execute("UPDATE alembic_version SET version_num=?", (PREVIOUS,))
+                db.commit()
+                result = _run_apply(config)
+                self.assertEqual(0, result.returncode, result.stderr)
+            with closing(connect(profile)) as db:
+                verify_schema(db, profile, "sqlite")
+                keys = db.execute(f"PRAGMA dwp.index_xinfo({LOOKUP.name})").fetchall()
+                self.assertEqual("NOCASE", keys[0][4])
+
+    def test_server_clocks_cannot_be_domains_or_other_case_sensitive_tables(self):
+        pg = (EDGE, CLOCK, "timestamp without time zone", None, None, None, "YES", None, 6, "NEVER")
+        self.assertEqual("TIMESTAMP", _lineage_clock_type("postgres", (*pg, None)))
+        self.assertNotEqual("TIMESTAMP", _lineage_clock_type("postgres", (*pg, "whole_seconds")))
+        mysql = (CLOCK, "datetime", None, None, None, "YES", None, 6, "")
+        self.assertEqual("DATETIME(6)", _lineage_clock_type("mysql", (EDGE, *mysql)))
+        with self.assertRaisesRegex(ValueError, "Conflicting definition"):
+            _lineage_clock_type("mysql", (EDGE.upper(), *mysql))
 
     def test_conflict_before_first_ddl_then_adopt_covering_key_and_retry(self):
         with tempfile.TemporaryDirectory() as root:
