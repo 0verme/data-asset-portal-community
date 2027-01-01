@@ -254,6 +254,39 @@ class OnlineAdmissionTests(fixture.TypedSnapshotFixture):
         revoked = admin.put(path, json=dict(preview=approved.json()["data"]["preview"], users=[], purposes=[]))
         self.assertEqual(revoked.json()["data"]["status"], "pending")
 
+    def test_management_distinguishes_grant_publication_live_probe_and_model(self):
+        from types import SimpleNamespace
+
+        path = "/api/system/indicator-authorization"
+        client = self._client({"system:param:read", "indicator:read", "asset:read", "metadata:read"})
+        config = SimpleNamespace(enabled=True, configured=True, indicator_development_enabled=True)
+        settings = SimpleNamespace(availability="enabled", runtime=config)
+        with patch("backend.app.services.ai_llm_settings.resolve_llm_settings", return_value=settings), \
+                patch.object(retrieval.IndicatorChannel, "capability", return_value="configured") as probe:
+            self.approve("ask")
+            waiting = client.get(path).json()["data"]
+            self.assertTrue(waiting["accountListed"])
+            self.assertEqual(waiting["purposeStatus"], {"ask": "not_published", "development": "unauthorized"})
+            self.assertNotIn("publishedAt", waiting)
+            probe.assert_not_called()
+            self.publish()
+            live = client.get(path).json()["data"]
+            self.assertEqual(live["entityCount"], len(live["metrics"]))
+            self.assertGreaterEqual(live["chunkCount"], live["entityCount"])
+            self.assertEqual(live["purposeStatus"], {"ask": "configured", "development": "unauthorized"})
+            self.assertEqual(live["availability"], {"ask": True, "development": False})
+            self.assertEqual(probe.call_count, 1)
+            probe.return_value = "unavailable"
+            failed = client.get(path).json()["data"]
+            self.assertEqual(failed["publishedAt"], live["publishedAt"])
+            self.assertEqual(failed["purposeStatus"]["ask"], "unavailable")
+            self.assertFalse(failed["availability"]["ask"])
+            probe.return_value = "configured"
+            config.configured = False
+            self.assertEqual(client.get(path).json()["data"]["purposeStatus"]["ask"], "model_unavailable")
+            self.approve()
+            self.assertFalse(client.get(path).json()["data"]["accountListed"])
+
     def test_reference_route_revalidates_logged_in_session_and_revocation(self):
         from backend.app.application import SESSION_COOKIE_NAME
         self.publish()

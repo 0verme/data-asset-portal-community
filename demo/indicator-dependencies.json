@@ -1,0 +1,234 @@
+{
+  "PRD00001": {
+    "meaning": [
+      "DWS_PRODUCT_LISTING_STATUS_DD.listing_status",
+      "DWS_PRODUCT_LISTING_STATUS_DD.on_sale_count"
+    ],
+    "formula": [
+      "DWS_PRODUCT_LISTING_STATUS_DD.on_sale_count",
+      "DWS_PRODUCT_LISTING_STATUS_DD.listing_status"
+    ],
+    "caliber": [
+      "DWS_PRODUCT_LISTING_STATUS_DD.category_code",
+      "DWS_PRODUCT_LISTING_STATUS_DD.on_sale_count"
+    ]
+  },
+  "PRD00002": {
+    "meaning": [
+      "DWS_PRODUCT_SKU_DETAIL_DI.sales_qty",
+      "DWS_PRODUCT_SKU_DETAIL_DI.listing_status",
+      "DWS_PRODUCT_LISTING_STATUS_DD.on_sale_count"
+    ],
+    "formula": [
+      "DWS_PRODUCT_SKU_DETAIL_DI.sku_id",
+      "DWS_PRODUCT_SKU_DETAIL_DI.sales_qty",
+      "DWS_PRODUCT_SKU_DETAIL_DI.listing_status",
+      "DWS_PRODUCT_LISTING_STATUS_DD.on_sale_count"
+    ],
+    "caliber": [
+      "DWS_PRODUCT_SKU_DETAIL_DI.sku_id",
+      "DWS_PRODUCT_SKU_DETAIL_DI.sales_qty",
+      "DWS_PRODUCT_SKU_DETAIL_DI.listing_status",
+      "DWS_PRODUCT_LISTING_STATUS_DD.on_sale_count"
+    ]
+  },
+  "MEM00001": {
+    "meaning": [
+      "DWS_MEMBER_PROFILE_FULL_DD.member_id",
+      "DWS_MEMBER_PROFILE_FULL_DD.join_date"
+    ],
+    "formula": [
+      "DWS_MEMBER_PROFILE_FULL_DD.member_id",
+      "DWS_MEMBER_PROFILE_FULL_DD.join_date",
+      "DWS_MEMBER_PROFILE_FULL_DD.dt"
+    ],
+    "caliber": [
+      "DWS_MEMBER_PROFILE_FULL_DD.member_id",
+      "DWS_MEMBER_PROFILE_FULL_DD.join_date"
+    ]
+  },
+  "MEM00002": {
+    "meaning": [
+      "DWS_MEMBER_ACTIVITY_STAT_1D.active_member_count"
+    ],
+    "formula": [
+      "DWS_MEMBER_ACTIVITY_STAT_1D.active_member_count"
+    ],
+    "caliber": [
+      "DWS_MEMBER_ACTIVITY_STAT_1D.member_level",
+      "DWS_MEMBER_ACTIVITY_STAT_1D.active_member_count"
+    ]
+  },
+  "MEM00003": {
+    "meaning": [
+      "DWS_MEMBER_ACTIVITY_STAT_1D.repurchase_count",
+      "DWS_MEMBER_ACTIVITY_STAT_1D.active_member_count"
+    ],
+    "formula": [
+      "DWS_MEMBER_ACTIVITY_STAT_1D.repurchase_count",
+      "DWS_MEMBER_ACTIVITY_STAT_1D.active_member_count"
+    ],
+    "caliber": [
+      "DWS_MEMBER_ACTIVITY_STAT_1D.repurchase_count",
+      "DWS_MEMBER_ACTIVITY_STAT_1D.active_member_count"
+    ]
+  },
+  "ORD00001": {
+    "meaning": [
+      "DWS_TRADE_SALES_STAT_1D.gross_sales_amount",
+      "DWS_TRADE_SALES_STAT_1D.sales_amount"
+    ],
+    "formula": [
+      "DWS_TRADE_SALES_STAT_1D.gross_sales_amount"
+    ],
+    "caliber": [
+      "DWS_TRADE_SALES_STAT_1D.gross_sales_amount"
+    ]
+  },
+  "ORD00003": {
+    "meaning": [
+      "DWS_TRADE_SALES_STAT_1D.order_count"
+    ],
+    "formula": [
+      "DWS_TRADE_SALES_STAT_1D.order_count"
+    ],
+    "caliber": [
+      "DWS_TRADE_SALES_STAT_1D.channel_code",
+      "DWS_TRADE_SALES_STAT_1D.order_count"
+    ]
+  },
+  "ORD00004": {
+    "meaning": [
+      "DWS_TRADE_ORDER_DETAIL_DI.paid_amount",
+      "DWS_TRADE_SALES_STAT_1D.order_count"
+    ],
+    "formula": [
+      "DWS_TRADE_ORDER_DETAIL_DI.paid_amount",
+      "DWS_TRADE_ORDER_DETAIL_DI.order_id"
+    ],
+    "caliber": [
+      "DWS_TRADE_ORDER_DETAIL_DI.paid_amount",
+      "DWS_TRADE_SALES_STAT_1D.sales_amount",
+      "DWS_TRADE_SALES_STAT_1D.order_count"
+    ]
+  },
+  "STR00002": {
+    "meaning": [
+      "DWS_STORE_TARGET_PROGRESS_1D.actual_amount",
+      "DWS_STORE_TARGET_PROGRESS_1D.target_amount"
+    ],
+    "formula": [
+      "DWS_STORE_TARGET_PROGRESS_1D.actual_amount",
+      "DWS_STORE_TARGET_PROGRESS_1D.target_amount"
+    ],
+    "caliber": [
+      "DWS_STORE_TARGET_PROGRESS_1D.actual_amount",
+      "DWS_STORE_TARGET_PROGRESS_1D.target_amount"
+    ]
+  },
+  "INV00001": {
+    "meaning": [
+      "DWS_INVENTORY_STOCK_SNAP_DD.available_qty",
+      "DWS_INVENTORY_STOCK_SNAP_DD.locked_qty"
+    ],
+    "formula": [
+      "DWS_INVENTORY_STOCK_SNAP_DD.available_qty"
+    ],
+    "caliber": [
+      "DWS_INVENTORY_STOCK_SNAP_DD.store_code",
+      "DWS_INVENTORY_STOCK_SNAP_DD.warehouse_code",
+      "DWS_INVENTORY_STOCK_SNAP_DD.available_qty"
+    ]
+  },
+  "INV00002": {
+    "meaning": [
+      "DWS_INVENTORY_STOCK_SNAP_DD.available_qty",
+      "DWS_INVENTORY_STOCK_SNAP_DD.listing_status"
+    ],
+    "formula": [
+      "DWS_INVENTORY_STOCK_SNAP_DD.sku_id",
+      "DWS_INVENTORY_STOCK_SNAP_DD.available_qty",
+      "DWS_INVENTORY_STOCK_SNAP_DD.listing_status"
+    ],
+    "caliber": [
+      "DWS_INVENTORY_STOCK_SNAP_DD.sku_id",
+      "DWS_INVENTORY_STOCK_SNAP_DD.store_code",
+      "DWS_INVENTORY_STOCK_SNAP_DD.warehouse_code",
+      "DWS_INVENTORY_STOCK_SNAP_DD.available_qty",
+      "DWS_INVENTORY_STOCK_SNAP_DD.listing_status"
+    ]
+  },
+  "MKT00003": {
+    "meaning": [
+      "DWS_MARKETING_CONVERSION_STAT_1D.order_count",
+      "DWS_MARKETING_CONVERSION_STAT_1D.click_count"
+    ],
+    "formula": [
+      "DWS_MARKETING_CONVERSION_STAT_1D.order_count",
+      "DWS_MARKETING_CONVERSION_STAT_1D.click_count"
+    ],
+    "caliber": [
+      "DWS_MARKETING_CONVERSION_STAT_1D.campaign_code",
+      "DWS_MARKETING_CONVERSION_STAT_1D.order_count",
+      "DWS_MARKETING_CONVERSION_STAT_1D.click_count"
+    ]
+  },
+  "FUL00002": {
+    "meaning": [
+      "DWS_FULFILLMENT_DELIVERY_STAT_1D.on_time_count",
+      "DWS_FULFILLMENT_DELIVERY_STAT_1D.delivered_package_count"
+    ],
+    "formula": [
+      "DWS_FULFILLMENT_DELIVERY_STAT_1D.on_time_count",
+      "DWS_FULFILLMENT_DELIVERY_STAT_1D.delivered_package_count"
+    ],
+    "caliber": [
+      "DWS_FULFILLMENT_DELIVERY_STAT_1D.on_time_count",
+      "DWS_FULFILLMENT_DELIVERY_STAT_1D.delivered_package_count",
+      "DWS_FULFILLMENT_DELIVERY_STAT_1D.package_count"
+    ]
+  },
+  "FUL00004": {
+    "meaning": [
+      "DWS_FULFILLMENT_ROUTE_EVENT_DI.package_id",
+      "DWS_FULFILLMENT_ROUTE_EVENT_DI.exception_flag"
+    ],
+    "formula": [
+      "DWS_FULFILLMENT_ROUTE_EVENT_DI.exception_flag",
+      "DWS_FULFILLMENT_ROUTE_EVENT_DI.package_id"
+    ],
+    "caliber": [
+      "DWS_FULFILLMENT_ROUTE_EVENT_DI.exception_flag",
+      "DWS_FULFILLMENT_ROUTE_EVENT_DI.package_id"
+    ]
+  },
+  "SVC00002": {
+    "meaning": [
+      "DWS_SERVICE_RETURN_REQUEST_DI.return_qty",
+      "DWS_PRODUCT_SKU_DETAIL_DI.sales_qty"
+    ],
+    "formula": [
+      "DWS_SERVICE_RETURN_REQUEST_DI.return_qty",
+      "DWS_SERVICE_RETURN_REQUEST_DI.return_status",
+      "DWS_PRODUCT_SKU_DETAIL_DI.sales_qty"
+    ],
+    "caliber": [
+      "DWS_SERVICE_RETURN_REQUEST_DI.return_qty",
+      "DWS_SERVICE_RETURN_REQUEST_DI.return_status",
+      "DWS_PRODUCT_SKU_DETAIL_DI.sales_qty"
+    ]
+  },
+  "SVC00005": {
+    "meaning": [
+      "DWS_SERVICE_REVIEW_DI.rating_score"
+    ],
+    "formula": [
+      "DWS_SERVICE_REVIEW_DI.rating_score",
+      "DWS_SERVICE_REVIEW_DI.valid_review"
+    ],
+    "caliber": [
+      "DWS_SERVICE_REVIEW_DI.rating_score",
+      "DWS_SERVICE_REVIEW_DI.valid_review"
+    ]
+  }
+}

@@ -767,6 +767,20 @@ def _register_system_management_routes(
             )
         )
 
+    def model_status():
+        from ...services.ai_llm_settings import resolve_llm_settings
+
+        try:
+            settings = resolve_llm_settings()
+            if settings.availability in ("disabled", "forced_off"):
+                return "disabled", False
+            runtime = settings.runtime
+            if not runtime or not runtime.enabled or not runtime.configured:
+                return "not_configured", False
+            return "configured", runtime.indicator_development_enabled
+        except Exception:
+            return "unavailable", False
+
     @router.get("/rag-search-config/diagnostics", response_model=None)
     def get_rag_search_diagnostics(
         context: RequestContext = Depends(require_permission("system:param:read")),
@@ -803,7 +817,14 @@ def _register_system_management_routes(
         branches = ["local"] if mode == "local" else []
         if mode == "external" and not reason and parsed.enabled and diagnostics.get("ready"):
             branches.append("external")
+        model, _ = model_status()
+        # This is a routing preflight, never a model request or reservation.
+        permitted = authorization.authorize(context.identity, "asset:read").allowed
+        catalog_ask = ("unauthorized" if not permitted else "disabled" if model == "disabled"
+                       else "model_unavailable" if model != "configured"
+                       else "configured" if branches else "retrieval_unavailable")
         diagnostics = {**diagnostics, "dapMode": mode, "externalStrategy": parsed.strategy,
+                       "modelStatus": model, "catalogAsk": catalog_ask,
                        "eligibleBranches": branches, "externalBlockReason": reason}
         return JSONResponse(content=validate_contract({"data": diagnostics}, SystemResponse),
                             headers={"Cache-Control": "no-store"})
@@ -841,17 +862,33 @@ def _register_system_management_routes(
         return probe("rag", payload)
 
     def indicator_status(data, context, authorization):
-        if data["status"] == "published":
-            from ...services.indicator_retrieval import IndicatorChannel
-            from ...services.ai_llm_settings import get_effective_ai_llm_config
-            profile, subject = catalog_access_for_request(context, authorization)
-            config = get_effective_ai_llm_config()
-            data["availability"] = {
-                purpose: bool(config and config.enabled and config.configured
-                              and (purpose == "ask" or config.indicator_development_enabled)
-                              and IndicatorChannel(purpose).capability(profile, subject) == "configured")
-                for purpose in ("ask", "development")
-            }
+        from ...services.indicator_retrieval import IndicatorChannel
+
+        model, development = model_status()
+        profile, subject = catalog_access_for_request(context, authorization)
+        published = data["status"] == "published"
+        listed = bool(subject and subject.username in data["users"])
+        states = {}
+        for purpose in ("ask", "development"):
+            if data["status"] == "unavailable":
+                state = "unavailable"
+            elif data["status"] in ("unconfigured", "review_required"):
+                state = "not_configured"
+            elif not listed or purpose not in data["purposes"]:
+                state = "unauthorized"
+            elif not published:
+                state = data.get("indexReason", "not_published")
+            else:
+                state = IndicatorChannel(purpose).capability(profile, subject)
+                if state == "configured":
+                    if model == "disabled" or (model == "configured" and purpose == "development" and not development):
+                        state = "disabled"
+                    elif model != "configured":
+                        state = "model_unavailable"
+            states[purpose] = state
+        data.update(purposeStatus=states, accountListed=listed)
+        if published:
+            data["availability"] = {purpose: state == "configured" for purpose, state in states.items()}
         return JSONResponse({"data": data}, headers={"Cache-Control": "private, no-store"})
 
     @router.get("/indicator-authorization", response_model=None)

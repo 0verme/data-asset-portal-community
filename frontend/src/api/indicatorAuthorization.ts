@@ -12,6 +12,11 @@ const subjects = z.array(label.refine(value => Array.from(value).length <= 128))
 const purposes = z.array(z.enum(indicatorPurposes)).max(2).refine(unique);
 const preview = z.string().regex(/^[a-f0-9]{64}$/);
 
+const capability = z.enum(["configured", "disabled", "unauthorized", "not_published", "not_configured",
+  "stale", "unsupported", "unavailable", "model_unavailable"]);
+// A demo metric must have a registered source. Multiple sources consume
+// multiple slots in the backend's aggregate 256-relation grant budget.
+const maxMetricSources = 256;
 const authorization = z.object({
   status: z.enum(["unconfigured", "review_required", "pending", "authorized", "published", "unavailable"]),
   preview: preview.optional(),
@@ -29,19 +34,31 @@ const authorization = z.object({
   metrics: z.array(z.object({
     code: label, name: label, attributes: z.array(attribute).refine(keys =>
       unique(keys) && keys.includes("code") && keys.includes("name")),
-  })).max(16),
+  })).max(maxMetricSources),
   tables: z.array(z.object({ name: label, fields: z.array(label) })),
   indexGeneration: label.optional(),
+  publishedAt: z.iso.datetime({ offset: true }).optional(),
+  entityCount: z.number().int().positive().max(maxMetricSources).optional(),
+  chunkCount: z.number().int().positive().optional(),
+  accountListed: z.boolean().optional(),
+  indexReason: z.literal("stale").optional(),
+  purposeStatus: z.object({ ask: capability, development: capability }).optional(),
   availability: z.object({ ask: z.boolean(), development: z.boolean() }).optional(),
 }).refine(data => {
   if (!!data.users.length !== !!data.purposes.length) return false;
   if (data.status === "pending" && data.users.length) return false;
   if (["authorized", "published"].includes(data.status) && !data.users.length) return false;
   if (data.status === "published") {
-    if (!data.indexGeneration) return false;
+    if (!data.indexGeneration || data.indexReason) return false;
+    if (data.entityCount !== undefined && data.entityCount !== data.metrics.length) return false;
+    if (data.chunkCount !== undefined && data.chunkCount < data.metrics.length) return false;
+    if (data.purposeStatus && indicatorPurposes.some(purpose =>
+      (data.purposeStatus?.[purpose] === "configured") !== !!data.availability?.[purpose])) return false;
+    if (data.accountListed === false && indicatorPurposes.some(purpose => data.availability?.[purpose])) return false;
     return indicatorPurposes.every(purpose => !data.availability?.[purpose] || data.purposes.includes(purpose));
   }
-  return !data.indexGeneration && !data.availability;
+  return !data.indexGeneration && !data.availability && !data.entityCount && !data.chunkCount && !data.publishedAt
+    && indicatorPurposes.every(purpose => data.purposeStatus?.[purpose] !== "configured");
 });
 
 export type IndicatorAuthorization = z.infer<typeof authorization>;

@@ -811,12 +811,67 @@
     }
   },
   "aiManagement": {
+    "readiness": {
+      "title": "当前账号的检索与问答",
+      "serviceUnknown": "外部服务未核验",
+      "serviceOk": "外部服务正常",
+      "serviceDown": "外部服务异常",
+      "modelUnknown": "检索模型未核验",
+      "modelOk": "检索模型匹配",
+      "modelMismatch": "检索模型不匹配",
+      "answerModel": "问答模型",
+      "model": {
+        "configured": "已配置",
+        "disabled": "已关闭",
+        "not_configured": "配置不完整",
+        "unavailable": "暂不可用",
+        "unchecked": "未核验"
+      },
+      "tables": "数据表索引",
+      "fields": "字段索引",
+      "indicators": "指标索引",
+      "unknown": "发布状态未核验",
+      "unpublished": "尚未发布",
+      "consistent": "已发布 · 数据一致",
+      "check": "已发布 · 请核对数据",
+      "updated": "最近更新 {{time}}",
+      "noTime": "暂无更新时间",
+      "catalogAsk": "普通表字段问答",
+      "ask": "普通指标问答",
+      "development": "指标研发",
+      "state": {
+        "configured": "可用",
+        "disabled": "已关闭",
+        "unauthorized": "当前账号未授权",
+        "not_published": "待发布",
+        "not_configured": "待配置",
+        "stale": "索引已失效",
+        "unsupported": "暂不支持",
+        "unavailable": "暂时无法核验",
+        "model_unavailable": "问答模型不可用",
+        "retrieval_unavailable": "检索不可用",
+        "unchecked": "未核验"
+      },
+      "help": {
+        "disabled": "请检查问答总开关和对应功能开关。",
+        "unauthorized": "请核对账号读取权限和已授权用途。",
+        "not_published": "请在已授权的范围内构建并发布索引。",
+        "not_configured": "请核对外部检索配置、目录登记和独立凭据。",
+        "stale": "请复核当前目录和授权，再按需更新索引。",
+        "unsupported": "请检查数据源和检索协议是否兼容。",
+        "unavailable": "请检查服务连接和当前代次后重试。",
+        "model_unavailable": "请核对已保存的模型和凭据，测试连接。",
+        "retrieval_unavailable": "请在检索诊断中核对服务和数据一致性。",
+        "unchecked": "请刷新下方诊断或核对服务版本。"
+      },
+      "note": "结果基于已保存的设置、当前授权与索引核验。未调用问答模型，不消耗额度。"
+    },
     "authorization": {
       "title": "指标授权与索引",
       "status": {
         "loading": "正在核验",
         "unconfigured": "未配置",
-        "review_required": "待安全批准",
+        "review_required": "待登记",
         "pending": "待授权",
         "authorized": "已授权，待发布",
         "published": "已授权并发布",
@@ -825,7 +880,7 @@
       },
       "hint": {
         "unconfigured": "尚未配置受信任的指标目录。请联系运维人员完成服务和目录配置。",
-        "review_required": "尚无有效的独立安全批准。请先核实查询准入和身份连续性。",
+        "review_required": "尚未确认受信任的部署范围。请先核实目录身份并完成受管初始化。",
         "pending": "核对目标、来源和依赖，再指定账号和用途。授权后由运维人员按需构建指标索引。",
         "authorized": "当前范围已获授权。请由运维人员按需构建并发布指标索引。",
         "published": "已核验当前指标索引的发布回执。范围内重建无需重新授权。",
@@ -882,7 +937,9 @@
         "stale": "授权范围或来源已变化，请刷新后重新核对。",
         "invalid": "请核对账号、用途和每个账号的完整读取权限。",
         "unknown": "无法确认保存结果。请先刷新状态，核对当前授权。"
-      }
+      },
+      "listed": "已列入授权范围",
+      "notListed": "未列入授权范围"
     },
     "connection": {
       "refresh": "刷新诊断",

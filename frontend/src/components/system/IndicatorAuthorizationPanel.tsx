@@ -64,12 +64,13 @@ function PublicationStatus({ scope }: { scope: IndicatorAuthorization }) {
       {scope.indexGeneration && <small>{t("generation")} <code>{scope.indexGeneration}</code></small>}
       <div className="ai-probes">
         <strong>{t("thisAccount")}</strong>
+        {scope.accountListed !== undefined && <span>{t(scope.accountListed ? "listed" : "notListed")}</span>}
         {indicatorPurposes.map(purpose => {
           const allowed = scope.purposes.includes(purpose);
           const available = scope.availability?.[purpose];
           return <span key={purpose}>{t(`purpose.${purpose}`)}
             <span className="ai-pill" data-tone={available ? "success" : "muted"}>
-              {t(!allowed ? "outside" : !published ? "inactive" : available === undefined ? "unchecked"
+              {t(!allowed || scope.purposeStatus?.[purpose] === "unauthorized" ? "outside" : !published ? "inactive" : available === undefined ? "unchecked"
                 : available ? "ready" : "inactive")}
             </span>
           </span>;
@@ -84,10 +85,18 @@ function sameMembers(left: string[], right: string[]) {
   return left.length === right.length && left.every(value => right.includes(value));
 }
 
-export function IndicatorAuthorizationPanel({ canEdit }: { canEdit: boolean }) {
+export type IndicatorSummary = IndicatorAuthorization | "denied" | "unavailable" | undefined;
+
+export function IndicatorAuthorizationPanel({ canEdit, onDiagnostic }: {
+  canEdit: boolean;
+  onDiagnostic?: (value: IndicatorSummary) => void;
+}) {
   const { t } = useTranslation("common", { keyPrefix: "aiManagement.authorization" });
   const [scope, setScope] = useState<IndicatorAuthorization>();
   const [failure, setFailure] = useState<Failure>();
+  useEffect(() => {
+    onDiagnostic?.(scope ?? (failure ? failure === "denied" ? "denied" : "unavailable" : undefined));
+  }, [onDiagnostic, scope, failure]);
   const [revision, setRevision] = useState(0);
   const [confirm, setConfirm] = useState<"grant" | "revoke">();
   const [saving, setSaving] = useState(false);

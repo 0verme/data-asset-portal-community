@@ -439,7 +439,7 @@ Local 执行流的 `planning.queries` 展示实际安排的查询，包含用户
 
 确认时再次向同一 SSE 入口提交原问题及 `target`。裸编码只需指定 `kind` 为 `indicator`、`report` 或 `api`。从选项中确认报表或 API 时还须传回 `locator`。DAP 按当前身份重新核验分区与有效登记，用已核准编码在所选分区请求一次。定位符不授予权限，也不发往外部。确认登记不能证明问题中的其它业务条件，回答相应标明缺口。此交互不改变 JSON、进度轮询或指标研发请求结构。
 
-经独立批准的 [External 普通问答指标检索](ai-ask-mvp.md) 只在 `/api/ai/ask/stream` 接受已登记登录主体的明确指标问题，沿用相同请求与引用契约。指标引用使用 `assetType=indicator` 与指标编码，来源表引用使用稳定数字 ID。明确询问计算输入时，直接聚合的唯一依赖与来源字段经 DAP 一致核验后，可返回 `assetType=field`、父表 `assetId` 和 `fieldId`。未经核实的来源字段不会自动成为结果字段或计算输入。浏览器无权指定投影、工作负载、服务或代次。
+通过[对应部署模式的登记与授权](configuration.md#受信指标检索)后，[External 普通问答指标检索](ai-ask-mvp.md) 只在 `/api/ai/ask/stream` 接受已登记登录主体的明确指标问题，沿用相同请求与引用契约。指标引用使用 `assetType=indicator` 与指标编码，来源表引用使用稳定数字 ID。明确询问计算输入时，直接聚合的唯一依赖与来源字段经 DAP 一致核验后，可返回 `assetType=field`、父表 `assetId` 和 `fieldId`。未经核实的来源字段不会自动成为结果字段或计算输入。浏览器无权指定投影、工作负载、服务或代次。
 
 ### 首页推荐配置 / Homepage Recommendations
 
@@ -487,13 +487,18 @@ In **System Administration → Homepage Recommendations**, select a group to fil
 
 ### 指标标准授权与引用
 
-仅适用于已获独立安全批准、完成[标准授权部署](../DEPLOYMENT.md#启用受信指标候选)的 External 指标服务。门户管理路由使用会话权限，快照导出、发布回执和逐阶段回查仅在[专用监听](catalog-snapshot.md#指标标准授权协议)开放。
+仅适用于已按[合成演示决策](adr/004-standard-demo-indicators.md)或原独立评审流程完成[标准授权部署](../DEPLOYMENT.md#启用受信指标候选)的 External 指标服务。门户管理路由使用会话权限，快照导出、发布回执和逐阶段回查仅在[专用监听](catalog-snapshot.md#指标标准授权协议)开放。
+
+**管理诊断**　新增字段向后兼容。缺失表示未核验。问答诊断不会发送模型请求或占用额度。
+
+- `GET /api/system/rag-search-config/diagnostics` 的 `modelStatus` 区分问答模型配置、停用、配置不全和不可用。`catalogAsk` 给出当前账号的目录问答预检结果。表字段的 `indexConsistency` 可返回 `published`、`modelVerified` 和服务报告的 `builtAt`。后者是构建时间，`verifiedAt` 仅表示核验时间。
+- 指标授权响应的 `accountListed` 表示当前账号在授权名单中。`purposeStatus.ask` 和 `purposeStatus.development` 分别给出 `configured`、`disabled`、`unauthorized`、`not_published`、`not_configured`、`stale`、`unsupported`、`unavailable` 或 `model_unavailable`。具备发布及用途授权时还要在线核对服务。发布记录可附 `entityCount`、`chunkCount` 和历史中该代真实的 `publishedAt`。失效代次不报告为已发布，可返回 `indexReason=stale`。最终权限仍逐请求判定。
 
 **查看范围**　`GET /api/system/indicator-authorization` 要求 `system:param:read`、`indicator:read`、`metadata:read` 和 `asset:read`。成功返回 200，响应位于 `data`，禁止共享缓存。基础字段为 `status`、`users`、`purposes`、`metrics`、`tables`。可核实时还返回 `preview`、`serviceUrl` 和 `catalogId`。指标仅列 `code`、`name` 与允许使用的 `attributes` 名称。依赖只列获准的表名及 `fields` 字段名。
 
 | `status` | 含义与可用操作 |
 | --- | --- |
-| `unconfigured` / `review_required` | 未配置目录或缺少已审扩展。由运维核对部署条件。 |
+| `unconfigured` / `review_required` | 未配置目录或尚未登记。由运维核对部署条件。 |
 | `pending` | 已有可核实范围，等待管理员确认账号和用途。 |
 | `authorized` | 已授权，须完成发布才能检索。 |
 | `published` | 已有接收回执。另含 `indexGeneration` 及 `availability.ask`、`availability.development`。两个布尔值针对查看者的当前能力，不推断其他用户的权限。 |

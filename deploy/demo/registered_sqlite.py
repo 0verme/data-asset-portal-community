@@ -40,9 +40,10 @@ class RegisteredDemo:
         from backend.app.settings import get_indicator_search_dir
 
         if not config.get("metric_identity_dir"):
+            from backend.app.services.indicator_admission import managed
+
             location = get_indicator_search_dir()
-            if location and any(os.path.lexists(Path(location) / name)
-                                for name in ("reviewed-admission.json", "admission.sqlite3")):
+            if location and managed(Path(location)):
                 raise Refused(IDENTITY_ERROR)
             return None
         try:
@@ -87,7 +88,7 @@ class RegisteredDemo:
         projection = TypedIndicatorProjection(config, catalog_id=catalog, policy_file=self.search / "projection.json")
         policy = projection.policy(workload)
         try:
-            verify_demo_projection(db, self.identities, policy)
+            verify_demo_projection(db, self.identities, policy, standard=review.get("mode") == "public-demo/1")
         except MachineError:
             raise Refused("reviewed metric projection changed or retired") from None
         user_id, role, version, created = db.execute(
@@ -100,9 +101,14 @@ class RegisteredDemo:
             raise Refused("the public Demo cannot use the default Community admin credential")
         if database_identity(canonical(self.target)) != physical:
             raise Refused("authorized database was replaced")
-        return _digest([physical, _location(self.identities), _location(self.search),
-                        db.execute(GENERATION).fetchone(), review, policy.model_dump(mode="json"),
-                        user_id, role, version, created, sorted(subject["permissions"])])
+        proof = [physical, _location(self.identities), _location(self.search),
+                 db.execute(GENERATION).fetchone(), review, policy.model_dump(mode="json"),
+                 user_id, role, version, created, sorted(subject["permissions"])]
+        if review.get("mode") == "public-demo/1":
+            from backend.app.services.indicator_admission import maintenance_binding
+
+            proof.append(maintenance_binding(self.search))
+        return _digest(proof)
 
     def verify(self, db):
         if self._inspect(db) != self.proof:

@@ -873,12 +873,67 @@
     }
   },
   "aiManagement": {
+    "readiness": {
+      "title": "Retrieval and answers for this account",
+      "serviceUnknown": "External service not verified",
+      "serviceOk": "External service healthy",
+      "serviceDown": "External service unavailable",
+      "modelUnknown": "Retrieval model not verified",
+      "modelOk": "Retrieval model matches",
+      "modelMismatch": "Retrieval model mismatch",
+      "answerModel": "Answer model",
+      "model": {
+        "configured": "Configured",
+        "disabled": "Off",
+        "not_configured": "Incomplete settings",
+        "unavailable": "Unavailable",
+        "unchecked": "Not verified"
+      },
+      "tables": "Table index",
+      "fields": "Field index",
+      "indicators": "Metric index",
+      "unknown": "Publication not verified",
+      "unpublished": "Not published",
+      "consistent": "Published · Data matches",
+      "check": "Published · Check data",
+      "updated": "Last updated {{time}}",
+      "noTime": "Update time unavailable",
+      "catalogAsk": "Table and field questions",
+      "ask": "Metric questions",
+      "development": "Metric development",
+      "state": {
+        "configured": "Available",
+        "disabled": "Off",
+        "unauthorized": "Account not authorized",
+        "not_published": "Pending publication",
+        "not_configured": "Setup required",
+        "stale": "Stale index",
+        "unsupported": "Unsupported",
+        "unavailable": "Verification unavailable",
+        "model_unavailable": "Answer model unavailable",
+        "retrieval_unavailable": "Retrieval unavailable",
+        "unchecked": "Not verified"
+      },
+      "help": {
+        "disabled": "Check the switches for Ask AI and the relevant feature.",
+        "unauthorized": "Check this account’s read access and allowed uses.",
+        "not_published": "Build and publish within the approved scope.",
+        "not_configured": "Check external retrieval, catalog enrollment and dedicated credentials.",
+        "stale": "Verify the current catalog and authorization before refreshing the index.",
+        "unsupported": "Check the data source and protocol versions.",
+        "unavailable": "Check the connection and active generation, then retry.",
+        "model_unavailable": "Check the saved model and credentials, then test the connection.",
+        "retrieval_unavailable": "Check service health and data consistency in retrieval diagnostics.",
+        "unchecked": "Refresh diagnostics below or check the service version."
+      },
+      "note": "Based on saved settings, current access and index checks. This check uses no answer model calls or quota."
+    },
     "authorization": {
       "title": "Metric authorization and index",
       "status": {
         "loading": "Verifying",
         "unconfigured": "Not configured",
-        "review_required": "Security approval required",
+        "review_required": "Enrollment required",
         "pending": "Awaiting authorization",
         "authorized": "Authorized, awaiting publication",
         "published": "Authorized and published",
@@ -887,7 +942,7 @@
       },
       "hint": {
         "unconfigured": "A trusted metric catalog has not been configured. Ask operations to configure the service and catalog.",
-        "review_required": "Independent security approval is missing. Verify query admission and identity continuity first.",
+        "review_required": "Verify the trusted deployment scope and catalog identity, then complete managed setup.",
         "pending": "Review the destination, sources and dependencies, then select accounts and purposes. Operations can build the index after authorization.",
         "authorized": "The scope is authorized. Ask operations to build and publish the metric index.",
         "published": "The publication receipt is verified. Rebuilds within the current scope need no further authorization.",
@@ -944,7 +999,9 @@
         "stale": "The scope or source has changed. Refresh and review it again.",
         "invalid": "Check the exact accounts, purposes and read permissions for the entire scope.",
         "unknown": "We could not confirm the result. Refresh to check the current authorization before continuing."
-      }
+      },
+      "listed": "Included in the grant",
+      "notListed": "Outside the grant"
     },
     "connection": {
       "refresh": "Refresh diagnostics",
