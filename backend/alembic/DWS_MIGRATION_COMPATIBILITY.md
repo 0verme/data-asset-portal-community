@@ -222,3 +222,9 @@ DWS 基线已经使用 `TEXT`。`p_report_asset.related_tables_json`、`related_
 沿用 `p_operation_log` 的 `HASH (id)` 分布，检查[四个日志索引](../schema/README.md#操作日志检索)后只创建缺失项。适配器对首列比对 `pg_index.indcollation[0]` 和 `pg_attribute.attcollation`，按 `indkey` 顺序解析 JDBC 返回的 `indoption`。时间与编号的标志同时为 0 或同时为 3 才采纳已有时序索引。缺少顺序证据时不能据此跳过建索引。同名冲突会阻止写入迁移版本。
 
 上线前在目标版本隔离库执行[实际环境验证](REAL_DWS_VALIDATION.md#0035_log_filters-preflight)，核对系统目录、键长、按账号查询、精确计数与跨节点排序。离线检查、模拟数据库与 PostgreSQL JDBC 对照均不能代替 DWS 实机验证。
+
+## `0036_lineage_clock`
+
+保留快照表的复制分布和边表的 `HASH (snapshot_id)` 分布。适配器先检查[两个发布时刻列及状态索引](../schema/README.md#血缘发布时刻与活动快照)。两表都要求可空、无默认值、微秒精度的无时区时间戳。已有列的类型或精度无法确认时停止。兼容前导键可复用，缺项按表补齐，完成后重新反射再登记。旧行保持原值。
+
+在目标版本执行[原生验证](REAL_DWS_VALIDATION.md#0036_lineage_clock-preflight)，关注复制表索引、DDL 锁、驱动微秒绑定和跨节点时间排序。回退应用保留新增对象和迁移记录。

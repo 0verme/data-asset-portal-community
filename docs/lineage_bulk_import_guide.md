@@ -55,9 +55,9 @@ python backend/scripts/collect_lineage_snapshot.py --profile <profile>
 发布后至少检查：
 
 ```sql
-SELECT snapshot_id, generated_at, generator_name, status_code
+SELECT snapshot_id, generated_at, generated_at_utc, generator_name, status_code
 FROM dap.p_lineage_snapshot
-ORDER BY generated_at DESC;
+ORDER BY COALESCE(generated_at_utc, generated_at) DESC, snapshot_id DESC;
 
 SELECT kind_code, count(*)
 FROM dap.p_lineage_node

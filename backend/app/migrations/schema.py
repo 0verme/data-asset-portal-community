@@ -1122,6 +1122,68 @@ def _reflected_index(
     return index
 
 
+def _sqlite_status_collation(ddl: str) -> str:
+    """Read only the column's own COLLATE. table_xinfo does not expose it."""
+    if "collate" not in ddl.lower():
+        return "BINARY"
+    # Quoted identifiers, literals and comments can contain commas, parentheses
+    # and keywords. A COLLATE inside a CHECK or DEFAULT is expression-local.
+    tokens = re.finditer(
+        r"""--[^\n]*|/\*.*?\*/|'(?:''|[^'])*'|"(?:""|[^"])*"|`(?:``|[^`])*`|\[[^]]*\]|[\w$]+|[(),]""",
+        ddl, flags=re.DOTALL,
+    )
+
+    def name(token):
+        return token[1:-1] if token[0] in "['\"`" else token
+
+    depth = 0
+    column = []
+    for match in tokens:
+        token = match.group()
+        if token.startswith(("--", "/*")):
+            continue
+        if depth == 1 and token in (",", ")"):
+            if column and name(column[0]).lower() == "status_code":
+                # SQLite uses the last column constraint if COLLATE is repeated.
+                for i in range(len(column) - 2, 0, -1):
+                    if column[i].lower() == "collate":
+                        return name(column[i + 1]).upper()
+                break
+            column = []
+        if token == "(":
+            depth += 1
+        elif token == ")":
+            depth -= 1
+        elif depth == 1 and token != ",":
+            column.append(token)
+    return "BINARY"
+
+
+def _lineage_clock_type(db_type: str, row) -> str:
+    """Retain precision, timezone and write restrictions lost in generic type aliases."""
+    raw = " ".join(str(row[2]).upper().split())
+    # Do not strip whitespace or delimiter characters from physical names.
+    # A different identifier could hide the absence of the real column.
+    if row[1].lower() != "generated_at_utc":
+        raise ValueError(f"Conflicting definition for {row[1]!r}: distinct column name")
+    if db_type == "sqlite":
+        return f"{raw} GENERATED" if row[6] else raw
+    precision = row[8] if len(row) >= 9 else None
+    if db_type == "mysql":
+        if row[0] != _identifier(row[0]):
+            raise ValueError(f"Conflicting definition for {row[0]}.{row[1]}: distinct table name")
+        extra = str(row[9] or "").upper() if len(row) >= 10 else "UNKNOWN"
+        return f"{raw}({precision}) {extra}".rstrip()
+    # Quoted mixed-case identifiers are distinct in the PostgreSQL family.
+    if row[0] != _identifier(row[0]) or row[1] != _identifier(row[1]):
+        raise ValueError(f"Conflicting definition for {row[0]}.{row[1]}: quoted name")
+    if db_type == "postgres" and (len(row) < 11 or row[9] != "NEVER" or row[10] is not None):
+        return f"{raw} GENERATED OR DOMAIN"
+    if raw in {"TIMESTAMP WITHOUT TIME ZONE", "TIMESTAMP"} and str(precision) == "6":
+        return "TIMESTAMP"
+    return f"{raw}({precision})"
+
+
 def _reflect_sqlite(connection, expected: SchemaModel) -> SchemaModel:
     model = SchemaModel()
     cursor = connection.cursor()
@@ -1138,14 +1200,26 @@ def _reflect_sqlite(connection, expected: SchemaModel) -> SchemaModel:
         }
         for name in sorted(app_tables):
             table = TableSpec(name)
-            cursor.execute(f"PRAGMA dwp.table_info({_sqlite_identifier(name)})")
+            # A generated column is hidden from table_info but occupies the
+            # same name and cannot serve as an independently writable clock.
+            lineage = name in {"p_lineage_snapshot", "p_lineage_edge"}
+            status_collation = "BINARY"
+            if name == "p_lineage_snapshot":
+                cursor.execute("SELECT sql FROM dwp.sqlite_master WHERE type='table' AND name=? COLLATE NOCASE", (name,))
+                status_collation = _sqlite_status_collation(cursor.fetchone()[0])
+            pragma = "table_xinfo" if lineage else "table_info"
+            cursor.execute(f"PRAGMA dwp.{pragma}({_sqlite_identifier(name)})")
             primary_key_columns = []
             integer_id = False
             for row in cursor.fetchall():
                 column_name = _identifier(row[1])
+                if lineage and row[6] and column_name != "generated_at_utc":
+                    continue
                 if column_name == "id":
                     integer_id = str(row[2]).strip().upper() == "INTEGER"
                 type_name = _type_name(str(row[2] or ""))
+                if lineage and column_name == "generated_at_utc":
+                    type_name = _lineage_clock_type("sqlite", row)
                 table.columns[column_name] = ColumnSpec(
                     column_name,
                     type_name,
@@ -1176,7 +1250,12 @@ def _reflect_sqlite(connection, expected: SchemaModel) -> SchemaModel:
                     keys = [item for item in parts if item[5]]
                     columns = tuple(item[2].lower() for item in keys if item[2] is not None)
                     ordinary = not row[4] and len(columns) == len(keys)
-                    usable = tuple(ordinary and str(item[4]).upper() == "BINARY" for item in keys)
+                    usable = tuple(
+                        ordinary and str(item[4]).upper() == (
+                            status_collation if (item[2] or "").lower() == "status_code" else "BINARY"
+                        )
+                        for item in keys
+                    )
                     rowid = rowid_is_id and any(not item[5] and item[1] == -1 for item in parts)
                     table.indexes[index_name] = _reflected_index(
                         name, index_name, columns, unique, usable, tuple(item[3] for item in keys),
@@ -1231,8 +1310,9 @@ def _reflection_metadata_queries(config: dict) -> tuple[ReflectionQuery, ...]:
     if db_type == "mysql":
         columns = ReflectionQuery(
             "columns reflection",
-            "SELECT table_name, column_name, data_type, character_maximum_length, "
-            "numeric_precision, numeric_scale, is_nullable, column_default "
+            "SELECT CASE WHEN @@lower_case_table_names=0 THEN table_name ELSE LOWER(table_name) END, "
+            "column_name, data_type, character_maximum_length, "
+            "numeric_precision, numeric_scale, is_nullable, column_default, datetime_precision, extra "
             "FROM information_schema.columns WHERE table_schema = DATABASE() "
             "ORDER BY table_name, ordinal_position",
         )
@@ -1240,8 +1320,9 @@ def _reflection_metadata_queries(config: dict) -> tuple[ReflectionQuery, ...]:
         columns = ReflectionQuery(
             "columns reflection",
             "SELECT table_name, column_name, data_type, character_maximum_length, "
-            "numeric_precision, numeric_scale, is_nullable, column_default "
-            "FROM information_schema.columns WHERE table_schema = " + placeholder + " "
+            "numeric_precision, numeric_scale, is_nullable, column_default, datetime_precision"
+            + (", is_generated, domain_name" if db_type == "postgres" else "")
+            + " FROM information_schema.columns WHERE table_schema = " + placeholder + " "
             "ORDER BY table_name, ordinal_position",
             (schema,),
         )
@@ -1359,9 +1440,9 @@ def _reflection_metadata_queries(config: dict) -> tuple[ReflectionQuery, ...]:
                 "SELECT t.relname, i.relname, ix.indisunique, ix.indkey, ix.indrelid, "
                 "CASE WHEN ix.indisvalid AND ix.indisready AND ix.indpred IS NULL "
                 "AND ix.indexprs IS NULL AND am.amname='btree' "
-                # All collatable lookup keys of the log are leading keys.
+                # The collatable lookup keys we require are leading keys.
                 # An unrelated trailing column can use a different collation.
-                "AND (t.relname<>'p_operation_log' OR ix.indcollation[0]=a.attcollation) "
+                "AND (t.relname NOT IN ('p_operation_log','p_lineage_snapshot') OR ix.indcollation[0]=a.attcollation) "
                 "THEN 1 ELSE 0 END, ix.indoption "
                 "FROM pg_class t JOIN pg_namespace n ON n.oid=t.relnamespace "
                 "JOIN pg_index ix ON t.oid=ix.indrelid JOIN pg_class i ON i.oid=ix.indexrelid "
@@ -1676,6 +1757,8 @@ def _reflect_information_schema(connection, config: dict, expected: SchemaModel)
             table = model.tables.setdefault(name, TableSpec(name))
             column_name = _identifier(row[1])
             type_name = _column_type(row[2], row[3], row[4], row[5])
+            if name in {"p_lineage_snapshot", "p_lineage_edge"} and column_name == "generated_at_utc":
+                type_name = _lineage_clock_type(db_type, row)
             expected_table = expected.tables.get(name)
             expected_column = (
                 expected_table.columns.get(column_name)
@@ -1831,6 +1914,7 @@ LOOKUP_INDEXES = {
     ("p_operation_log", "idx_p_operation_log_user_time"),
     ("p_operation_log", "idx_p_operation_log_object"),
     ("p_operation_log", "idx_p_operation_log_remark"),
+    ("p_lineage_snapshot", "idx_p_lineage_status"),
 }
 
 

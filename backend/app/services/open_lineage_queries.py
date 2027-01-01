@@ -203,7 +203,9 @@ def read_lineage(read, account, catalog, asset_id, params, key):
     distances, selected, boundaries, truncated = walk(root_nodes[0].recordId, nodes, edges, params, alias)
 
     generated = header["generated_at"]
-    observed = generated.replace(tzinfo=timezone.utc).isoformat() if generated else None
+    if generated is not None and generated.tzinfo is None:
+        generated = generated.replace(tzinfo=timezone.utc)
+    observed = generated.astimezone(timezone.utc).isoformat() if generated else None
     return Lineage(
         **request,
         snapshot=LineageSnapshot(

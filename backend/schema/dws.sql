@@ -546,8 +546,10 @@ CREATE TABLE IF NOT EXISTS dap.p_lineage_snapshot (
     content_hash VARCHAR(64),
     ingestion_id VARCHAR(64),
     status_code VARCHAR(16) NOT NULL,
+    generated_at_utc TIMESTAMP,
     CHECK (status_code IN ('ACTIVE', 'INACTIVE'))
 ) DISTRIBUTE BY REPLICATION;
+CREATE INDEX idx_p_lineage_status ON dap.p_lineage_snapshot (status_code);
 CREATE TABLE IF NOT EXISTS dap.p_lineage_node (
     snapshot_id VARCHAR(128) NOT NULL,
     node_id VARCHAR(256) NOT NULL,
@@ -571,6 +573,7 @@ CREATE TABLE IF NOT EXISTS dap.p_lineage_edge (
     confidence_code VARCHAR(16) NOT NULL,
     generated_at TIMESTAMP NOT NULL,
     diagnostics_json TEXT NOT NULL,
+    generated_at_utc TIMESTAMP,
     PRIMARY KEY (snapshot_id, edge_id)
 ) DISTRIBUTE BY HASH (snapshot_id);
 CREATE INDEX idx_p_lineage_edge_source ON dap.p_lineage_edge (snapshot_id, source_node_id);

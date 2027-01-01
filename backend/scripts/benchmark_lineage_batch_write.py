@@ -48,6 +48,7 @@ def _read_active_snapshot(profile: str) -> tuple[dict, int]:
         select(
             lineage_snapshot.c.snapshot_id,
             lineage_snapshot.c.generated_at,
+            lineage_snapshot.c.generated_at_utc,
             lineage_snapshot.c.generator_name,
             lineage_snapshot.c.generator_version,
             lineage_snapshot.c.import_batch_id,
@@ -88,6 +89,7 @@ def _read_edges(profile: str, snapshot_id: str) -> list[dict]:
             lineage_edge.c.evidence_description,
             lineage_edge.c.confidence_code,
             lineage_edge.c.generated_at,
+            lineage_edge.c.generated_at_utc,
             lineage_edge.c.diagnostics_json,
         ).where(lineage_edge.c.snapshot_id == snapshot_id),
     )
@@ -138,6 +140,7 @@ def run_rollback_benchmark(profile: str, *, probe_id: str | None = None, batch_s
                 insert(lineage_snapshot).values(
                     snapshot_id=probe_id,
                     generated_at=active["generated_at"],
+                    generated_at_utc=active["generated_at_utc"],
                     generator_name=active["generator_name"],
                     generator_version=active["generator_version"],
                     import_batch_id=f"{probe_id}-import",

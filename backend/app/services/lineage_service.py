@@ -17,6 +17,7 @@ import logging
 
 from ..contracts.metadata_ingestion import PAIRED_TOOLKIT_COLLECTOR
 from ..db.facade import database_transaction, get_db_profile, resolve_db_profile_name
+from ..db.lineage_time import time_text
 from ..db.registry import get_provider
 from ..db.service import CoreAccess
 from .lineage_database_reader import LineageDatabaseReader, escape_like_operand
@@ -167,7 +168,7 @@ def _database_edge(row, *, joined=False):
             "description": value("evidence_description"),
         },
         "confidence": value("confidence_code"),
-        "generatedAt": str(value("generated_at")),
+        "generatedAt": time_text(value("generated_at"), value("time_is_utc")),
         "diagnostics": diagnostics if isinstance(diagnostics, list) else [],
     }
 
@@ -197,7 +198,7 @@ def _persistent_bootstrap(reader, active_snapshot, storage_mode="persistent"):
         "status": "ready" if node_count else "empty_snapshot",
         "snapshotId": active_snapshot["snapshot_id"],
         "snapshotName": active_snapshot["generator_name"],
-        "snapshotAt": str(active_snapshot["generated_at"]),
+        "snapshotAt": time_text(active_snapshot["generated_at"], active_snapshot.get("time_is_utc")),
         "defaultRootId": root_id,
         "nodeCount": node_count,
         "edgeCount": edge_count,
@@ -451,7 +452,7 @@ def _database_subgraph(
     return {
         "snapshot": {
             "snapshotId": active_snapshot["snapshot_id"],
-            "generatedAt": str(active_snapshot["generated_at"]),
+            "generatedAt": time_text(active_snapshot["generated_at"], active_snapshot.get("time_is_utc")),
             "generator": {
                 "name": active_snapshot["generator_name"],
                 "version": active_snapshot["generator_version"],

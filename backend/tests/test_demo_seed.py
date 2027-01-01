@@ -675,6 +675,24 @@ class CommunityDemoSeedTests(unittest.TestCase):
                 self.assertEqual(delivery, result["graph"]["rootId"])
                 self.assertNotIn("recommendedAssets", result["bootstrap"])
 
+    def test_retail_upgrade_preserves_legacy_clocks_and_rejects_conflicting_times(self):
+        from demo.seed_governance import upgrade_lineage
+
+        self._seed()
+        with closing(sqlite3.connect(self.database)) as db, db:
+            for name in ("p_lineage_snapshot", "p_lineage_edge"):
+                self.assertEqual([("2026-12-01 18:30:00",)], db.execute(
+                    f"SELECT DISTINCT generated_at_utc FROM {name}").fetchall())
+                db.execute(f"UPDATE {name} SET generated_at_utc = NULL")
+            upgrade_lineage(db)
+            for name in ("p_lineage_snapshot", "p_lineage_edge"):
+                self.assertEqual([(None,)], db.execute(
+                    f"SELECT DISTINCT generated_at_utc FROM {name}").fetchall())
+                db.execute(f"UPDATE {name} SET generated_at_utc = '2026-12-01 18:30:00.000001'")
+                with self.assertRaisesRegex(ValueError, "Stored retail snapshot differs"):
+                    upgrade_lineage(db)
+                db.execute(f"UPDATE {name} SET generated_at_utc = NULL")
+
     def test_retail_snapshot_replacement_replay_and_conflict(self):
         from demo.retail_lineage import SNAPSHOT_ID
 

@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 import hashlib
 import json
 
+from ..db.lineage_time import utc_clock
 from ..db.facade import (
     database_transaction,
     execute_many,
@@ -287,14 +288,15 @@ def publish_snapshot(profile, snapshot):
         )
         execute_sql(profile, """
 INSERT INTO p_lineage_snapshot
-    (snapshot_id, generated_at, generator_name, generator_version, import_batch_id, status_code)
-VALUES (?, ?, ?, ?, ?, 'INACTIVE')
+    (snapshot_id, generated_at, generator_name, generator_version, import_batch_id, status_code, generated_at_utc)
+VALUES (?, ?, ?, ?, ?, 'INACTIVE', ?)
 """, autocommit=False, params=[
             snapshot["snapshotId"],
             snapshot["generatedAt"],
             snapshot["generator"]["name"],
             snapshot["generator"]["version"],
             snapshot["snapshotId"],
+            utc_clock(snapshot["generatedAt"]),
         ])
         execute_many(profile, """
 INSERT INTO p_lineage_node
@@ -311,14 +313,15 @@ VALUES (?, ?, ?, ?, ?, ?, ?)
         execute_many(profile, """
 INSERT INTO p_lineage_edge
     (snapshot_id, edge_id, source_node_id, target_node_id, kind_code, evidence_type,
-     source_record_id, evidence_description, confidence_code, generated_at, diagnostics_json)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     source_record_id, evidence_description, confidence_code, generated_at, diagnostics_json, generated_at_utc)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 """, [
             (
                 snapshot["snapshotId"], edge["id"], edge["sourceId"], edge["targetId"],
                 edge["kind"], edge["evidence"]["type"], edge["evidence"]["sourceRecordId"],
                 edge["evidence"]["description"], edge["confidence"], edge["generatedAt"],
                 json.dumps(edge["diagnostics"], ensure_ascii=False),
+                utc_clock(edge["generatedAt"]),
             )
             for edge in snapshot["edges"]
         ], autocommit=False)

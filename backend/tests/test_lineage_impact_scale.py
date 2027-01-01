@@ -35,7 +35,9 @@ class ImpactScaleTests(unittest.TestCase):
             )
             edges = [(0, i) for i in range(1, 4001)] + [(i, i + 1) for i in range(4001, 8001)]
             conn.executemany(
-                "INSERT INTO p_lineage_edge VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO p_lineage_edge(snapshot_id, edge_id, source_node_id, target_node_id, kind_code, "
+                "evidence_type, source_record_id, evidence_description, confidence_code, generated_at, diagnostics_json) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
                 (
                     (
                         sid,

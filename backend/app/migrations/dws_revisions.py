@@ -1,4 +1,4 @@
-"""GaussDB/DWS JDBC revision adapters for revisions ``0002``-``0015``.
+"""GaussDB/DWS JDBC revision adapters for incremental migrations.
 
 The DWS provider has no SQLAlchemy/Alembic online engine, so every revision
 that can be reached by an existing GaussDB/DWS deployment needs an explicit
@@ -34,6 +34,7 @@ from typing import Any, Sequence
 
 from ..db.providers import gaussdb_schema_sql_identifier
 from ..db.registry import get_provider
+from . import lineage_clock
 from .revision_logic import (
     PLATFORM_OPTION_CATEGORY_SPECS,
     duplicate_mapping_keys,
@@ -2376,6 +2377,33 @@ class OperationLogLookups(DwsRevisionAdapter):
             )
 
 
+class LineageClock(DwsRevisionAdapter):
+    revision = "0036_lineage_clock"
+
+    def inspect(self, ctx: DwsRevisionContext) -> RevisionInspection:
+        try:
+            tables, add_index = lineage_clock.missing_objects(ctx.model, "dws")
+        except ValueError as exc:
+            return RevisionInspection(self.revision, RevisionState.CONFLICT, str(exc))
+        missing = [f"{name}.{lineage_clock.CLOCK}" for name in tables]
+        if add_index:
+            missing.append(lineage_clock.LOOKUP.name)
+        state = RevisionState.NOT_APPLIED if missing else RevisionState.APPLIED
+        return RevisionInspection(self.revision, state, "lineage UTC timestamps and status lookup", tuple(missing))
+
+    def apply(self, ctx: DwsRevisionContext) -> None:
+        try:
+            tables, add_index = lineage_clock.missing_objects(ctx.model, "dws")
+        except ValueError as exc:
+            raise DwsMigrationError(self.revision, observed=str(exc), reason="incompatible lineage schema") from exc
+        for name in tables:
+            ctx.execute(f"ALTER TABLE {ctx.qualified(name)} ADD COLUMN {lineage_clock.CLOCK} TIMESTAMP")
+        if add_index:
+            ctx.execute(
+                f"CREATE INDEX {lineage_clock.LOOKUP.name} ON {ctx.qualified(lineage_clock.SNAPSHOT)} (status_code)"
+            )
+
+
 # Registry
 # ---------------------------------------------------------------------------
 
@@ -2414,6 +2442,7 @@ ADAPTERS: tuple[DwsRevisionAdapter, ...] = (
     AiCredentials(),
     UpstreamInterval(),
     OperationLogLookups(),
+    LineageClock(),
 )
 
 _ADAPTERS_BY_REVISION: dict[str, DwsRevisionAdapter] = {

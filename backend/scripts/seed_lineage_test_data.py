@@ -12,6 +12,7 @@ BACKEND = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BACKEND))
 
 from app.db.facade import database_transaction, execute_sql, get_db_profile
+from app.db.lineage_time import utc_clock
 from app.services.lineage_test_data import SNAPSHOT_ID, build_test_snapshot, test_snapshot_counts
 
 
@@ -61,9 +62,13 @@ def _apply(profile, snapshot):
     with database_transaction():
         _delete_snapshot(profile)
         execute_sql(profile, """
-INSERT INTO p_lineage_snapshot (snapshot_id, generated_at, generator_name, generator_version, import_batch_id, status_code)
-VALUES (?, ?, ?, ?, ?, 'ACTIVE')
-""", autocommit=False, params=[snapshot["snapshotId"], snapshot["generatedAt"], snapshot["generator"]["name"], snapshot["generator"]["version"], SNAPSHOT_ID])
+INSERT INTO p_lineage_snapshot
+    (snapshot_id, generated_at, generator_name, generator_version, import_batch_id, status_code, generated_at_utc)
+VALUES (?, ?, ?, ?, ?, 'ACTIVE', ?)
+""", autocommit=False, params=[
+            snapshot["snapshotId"], snapshot["generatedAt"], snapshot["generator"]["name"],
+            snapshot["generator"]["version"], SNAPSHOT_ID, utc_clock(snapshot["generatedAt"]),
+        ])
         for node in snapshot["nodes"]:
             execute_sql(profile, """
 INSERT INTO p_lineage_node (snapshot_id, node_id, kind_code, node_name, display_name, namespace_name, attributes_json)
@@ -72,9 +77,15 @@ VALUES (?, ?, ?, ?, ?, ?, ?)
         for edge in snapshot["edges"]:
             evidence = edge["evidence"]
             execute_sql(profile, """
-INSERT INTO p_lineage_edge (snapshot_id, edge_id, source_node_id, target_node_id, kind_code, evidence_type, source_record_id, evidence_description, confidence_code, generated_at, diagnostics_json)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-""", autocommit=False, params=[SNAPSHOT_ID, edge["id"], edge["sourceId"], edge["targetId"], edge["kind"], evidence["type"], evidence["sourceRecordId"], evidence["description"], edge["confidence"], edge["generatedAt"], json.dumps(edge["diagnostics"], ensure_ascii=False)])
+INSERT INTO p_lineage_edge
+    (snapshot_id, edge_id, source_node_id, target_node_id, kind_code, evidence_type, source_record_id,
+     evidence_description, confidence_code, generated_at, diagnostics_json, generated_at_utc)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+""", autocommit=False, params=[
+                SNAPSHOT_ID, edge["id"], edge["sourceId"], edge["targetId"], edge["kind"], evidence["type"],
+                evidence["sourceRecordId"], evidence["description"], edge["confidence"], edge["generatedAt"],
+                json.dumps(edge["diagnostics"], ensure_ascii=False), utc_clock(edge["generatedAt"]),
+            ])
 
 
 def main(argv=None):

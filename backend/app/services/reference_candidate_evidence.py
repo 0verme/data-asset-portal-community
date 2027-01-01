@@ -11,6 +11,7 @@ from ..application.errors import ApplicationError
 from ..contracts import metadata_ingestion as lineage
 from ..contracts.reconciliation import digest, instant
 from ..contracts.reference_candidates import PilotScope
+from ..db.lineage_time import publication_time
 from ..db.reconciliation_v1 import batch, row, target
 from ..db.reference_candidates import binding, release, scope
 from ..db.service import CoreAccess
@@ -221,7 +222,8 @@ def _programs(config, batches):
         for r in db.fetch_rows(
             select(
                 lineage_edge.c.snapshot_id, lineage_edge.c.edge_id, lineage_edge.c.source_node_id,
-                lineage_edge.c.target_node_id, task.c.node_id, task.c.node_name, lineage_snapshot.c.generated_at,
+                lineage_edge.c.target_node_id, task.c.node_id, task.c.node_name,
+                publication_time(lineage_snapshot),
             )
             .select_from(lineage_edge.join(lineage_snapshot, lineage_edge.c.snapshot_id == lineage_snapshot.c.snapshot_id)
                          .join(task, (task.c.snapshot_id == lineage_edge.c.snapshot_id)
