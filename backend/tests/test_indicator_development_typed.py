@@ -178,6 +178,78 @@ class TypedDevelopmentTests(fixture.TypedSnapshotFixture):
         other = second["operands"]["c"]["match"]
         self.assertEqual((other["status"], other["candidates"], other["suggestion"]), ("UNKNOWN", [], None))
 
+    def paired_target(self, written, *, planned=None, advise=False):
+        """The peer returns a real, same-name registration for each role."""
+        label = planned or written
+        query = f"研发{written}，用当日记录数除以当日样本数"
+        operands = {k: {"label": v, "sourceQuote": v} for k, v in (("a", "当日记录数"), ("b", "当日样本数"))}
+        self.hits[label] = self.hits["SYN-2"]
+        for operand in operands.values():
+            self.hits[operand["label"]] = self.hits["SYN-3"]
+        self.truncated.add(label)
+        if advise:
+            self.compare = lambda: {"targets": {"a/b": {"advice": {
+                "SYN-2": ADVICE["advice"]["SYN-A"],
+            }}}}
+        else:
+            self.compare = lambda: {}
+        with patch.dict(REQUEST, query=query), patch.dict(
+            PLAN, target=label, operands=operands, expressions=["a/b"],
+        ):
+            frames = sse(self.client.post(STREAM, json=REQUEST))
+        self.assertEqual(frames[-1][1]["data"]["status"], "completed")
+        self.assertEqual([q for q, _, _ in self.searches[-3:]], [label, "当日记录数", "当日样本数"])
+        self.catalog.get_indicator_page.assert_not_called()
+        self.catalog.get_indicator_detail.assert_not_called()
+        stages = [p["data"]["status"] for _, p in frames if p.get("step_id") == "indicator-evidence"]
+        answer = frames[-2][1]["data"]["response"]
+        self.assertEqual(answer["status"], "partial_answer")
+        branch, = answer["development"]["branches"]
+        return stages, branch["target"]
+
+    def test_target_name_and_code_bind_the_same_returned_registration_without_model_advice(self):
+        self.enroll()
+        for suffix in ("（SYN-2）", " ( SYN-2 )", "（编号 SYN-2）", "(编码: SYN-2)"):
+            with self.subTest(suffix=suffix):
+                states, target = self.paired_target(fixture.ENTITY["name"] + suffix)
+                self.assertEqual(states, ["partial"])
+                self.assertEqual(target["status"], "REGISTERED")
+                self.assertTrue(target["search"]["truncated"])
+                self.assertEqual(target["search"]["directory"], "catalog_incomplete")
+                row, = target["candidates"]
+                self.assertEqual(row["registration"]["citation"]["assetId"], "SYN-2")
+                self.assertEqual(row["registration"]["caliberFormula"], fixture.ENTITY["formula"])
+                self.assertEqual(row["advice"]["kind"], "confirm_conditions")
+
+    def test_a_name_outside_top_k_can_make_the_code_ambiguous(self):
+        # SYN-2 is also an approved name outside this role's returned hits.
+        with fixture.writer(self.database) as db:
+            db.execute("UPDATE dwp.p_indicator_item SET indicator_name='SYN-2' WHERE indicator_pk=1")
+        self.registered["metrics"][0]["attributes"]["name"] = fixture.approval("SYN-2")
+        self.install_policy()
+        self.enroll()
+        states, target = self.paired_target(fixture.ENTITY["name"] + "（SYN-2）", advise=True)
+        self.assertEqual(states, ["insufficient_evidence"])
+        self.assertTrue(target["search"]["truncated"])
+        self.assertEqual((target["status"], target["candidates"], target["suggestion"]), ("UNKNOWN", [], None))
+
+    def test_conflicting_or_clipped_target_cannot_be_restored_by_a_supported_quote(self):
+        self.enroll()
+        name = fixture.ENTITY["name"]
+        for written, planned in (
+            (f"{name}（SYN-3）", None), ("不同指标（SYN-2）", None),
+            (f"{name}（SYN-20）", None), (f"{name}（SYN-3）（SYN-2）", None),
+            (f"{name}（SYN-2 或 SYN-3）", None), (f"{name}（SYN-2、SYN-3）", name),
+            (f"{name}（编码 SYN-2 或编号 SYN-3）", "SYN-2"),
+            (f"{name}（SYN-2）（SYN-3）", f"{name}（SYN-2）"),
+            (f"{name}（SYN-3）", name), ("不同指标（SYN-2）", "SYN-2"),
+        ):
+            with self.subTest(written=written, planned=planned):
+                _, target = self.paired_target(written, planned=planned, advise=True)
+                self.assertEqual(target["status"], "UNKNOWN")
+                self.assertFalse(target["candidates"])
+                self.assertIsNone(target["suggestion"])
+
     def test_code_only_label_cannot_discard_conflicting_name_from_the_operand(self):
         del self.registered["metrics"][1]["attributes"]["formula"]
         self.install_policy()
