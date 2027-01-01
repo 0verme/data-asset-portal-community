@@ -134,7 +134,7 @@ The quick-start Compose backend disables AI even when an administrator enables i
 | Model API key | Administrator · AI management | Encrypted by the backend |
 | External RAG token | Administrator · AI management | Encrypted by the backend |
 
-Save model settings with or without a key. Add the key, test the connection and enable Ask AI separately. Once enabled, use local catalog retrieval or optional external RAG. Metric development also requires a separate switch and permission to read metrics. [Configuration reference](./docs/configuration.md)
+Save model settings with or without a key. Add the key, test the connection and enable Ask AI separately. Once enabled, use local catalog retrieval or optional external RAG. Under System management → AI management, check the publication status and last update for tables, fields and metrics, along with your account’s access to Ask AI and Metric Development. Metric Development requires its own switch and permission to read metrics. External metric retrieval requires an authorized, published index. The [demo setup](./deploy/demo/README.md#合成演示初始化) applies only to the bundled synthetic catalog. [Configuration reference](./docs/configuration.md)
 
 ## Documentation, Contributing & License
 

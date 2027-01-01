@@ -126,6 +126,17 @@ def _read_state(root):
         return state
 
 
+def maintenance_binding(root):
+    """Pin durable decisions, including revocation, without creating a missing ledger."""
+    if os.path.lexists(root / "setup.pending"):
+        raise Stale()
+    installation = private_read(root / "setup.completed", 64)
+    state = _read_state(root)
+    if len(installation) != 64 or not state[0]:
+        raise Stale()
+    return hashlib.sha256(installation + _checkpoint(state)).hexdigest()
+
+
 def _checkpoint(state):
     sequence, revision, decision, receipt = state
     return content_hash([sequence, revision, decision, receipt.wire() if receipt else None]).encode()

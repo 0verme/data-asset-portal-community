@@ -63,6 +63,108 @@ class DemoSetupTests(TestCase):
         with closing(sqlite3.connect(self.database)) as db, db:
             yield db
 
+    def publish_fixture(self):
+        """The actual publisher contract with a disposable service and test-only receipt."""
+        from backend.app.authorization.core import AuthorizationService
+        from backend.app.authorization.repository import DatabaseAuthorizationRepository
+        from backend.app.services.assets_service import AssetsService
+        from backend.app.services.typed_indicator_snapshot_service import TypedIndicatorSnapshotService
+        from backend.tests.test_catalog_snapshot import CatalogSnapshotFixture
+        from backend.tests.test_typed_indicator_search import receipt_for
+
+        part, _, revision, *_ = control.current(published=False)
+        issuer = control.Identity(role="", user=self.options.deployment.workloadId)
+        service = TypedIndicatorSnapshotService(
+            AssetsService(), AuthorizationService(DatabaseAuthorizationRepository()),
+            projection=part.projection, workload_id=issuer.user, config=part.config,
+        )
+        service.managed = True
+        lease = service.issue(issuer=issuer, identity=issuer, workload_id=issuer.user)
+        control.bind_export(lease, revision)
+        page = service.read_page(**CatalogSnapshotFixture._credentials(lease))
+        self.assertIsNone(page["nextCursor"])
+        receipt = control.Publication.model_validate(receipt_for(
+            binding=lease.binding, entityCount=len(page["items"]),
+            modelRevision=self.options.deployment.modelRevision,
+            chunkCount=sum(len(control.chunk_parts(item.entity)) for item in part.observations),
+            coverageByType={"indicator": "complete"},
+        ))
+        return control.accept(service, receipt, lease.proof)
+
+    def test_published_generation_survives_reset_update_and_compatible_rollback(self):
+        from backend.tests.test_demo_registered_sqlite import RegisteredDemoTests
+
+        run("setup", self.database, self.options)
+        published = self.publish_fixture()
+        before = self.database.stat().st_ino
+        first = control._read_state(self.search)
+        self.assertIn("IN_PLACE:", self.demo.reset(0))
+        self.db = self.database
+        for i, steps in enumerate((("clear",), ("restore", "verify-old", "clear"))):
+            self.state = self.demo.root / f"maintenance-{i}"
+            self.state.mkdir(mode=0o700)
+            for action in ("target", "capture", "freeze", "candidate-state", *steps):
+                RegisteredDemoTests.update(self, action)
+            self.assertEqual(self.database.stat().st_ino, before)
+            self.assertEqual(control._read_state(self.search), first)
+            self.assertEqual(control.publication_status(), published)
+            status = run("refresh", self.database, self.options)
+            self.assertTrue(status["published"])
+            self.assertEqual(status["status"], "NO_CHANGE")
+            with self.connect() as db:
+                self.assertCountEqual(db.execute("SELECT kind,ciphertext FROM p_ai_credential").fetchall(),
+                                      self.demo.envelopes)
+
+    def test_maintenance_refuses_lost_history_and_preserves_revocation(self):
+        run("setup", self.database, self.options)
+        live = control.maintenance_binding(self.search)
+        control.decide(dict(preview=control.preview()["preview"], users=[], purposes=[]), actor="operator")
+        withdrawn = control.maintenance_binding(self.search)
+        self.assertNotEqual(live, withdrawn)
+        self.assertIn("IN_PLACE:", self.demo.reset(0))
+        self.assertEqual(withdrawn, control.maintenance_binding(self.search))
+        with self.assertRaises(control.Denied):
+            run("setup", self.database, self.options)
+        (self.search / "admission.sqlite3").rename(self.search / "missing")
+        self.demo.commands.clear()
+        self.demo.assert_refused_without_writes("inode-bound metric catalogs")
+        self.assertFalse((self.search / "admission.sqlite3").exists())
+
+    def test_new_release_same_scope_withdraws_receipt_but_not_grant(self):
+        from backend.app.db.facade import connect_with_profile
+
+        before = run("setup", self.database, self.options)
+        published = self.publish_fixture()
+        items, *others = seed._demo_seed()
+        pk, code, name, meaning, *values = items[0]
+        revised = meaning + "（合成版本二）"
+        with closing(connect_with_profile("public_demo")) as db:
+            db.execute("UPDATE p_indicator_item SET meaning_desc=? WHERE indicator_pk=?", (revised, pk))
+            db.commit()
+        with self.assertRaisesRegex(MachineError, "DEMO_DATA_CHANGED"):
+            run("refresh", self.database, self.options)
+        updated = ((pk, code, name, revised, *values), *items[1:])
+        with patch.object(seed, "_demo_seed", return_value=(updated, *others)):
+            after = run("refresh", self.database, self.options)
+            self.assertEqual(after, {**before, "status": "UPDATED"})
+            with self.assertRaises(FileNotFoundError):
+                control.publication_status()
+            self.assertFalse(run("refresh", self.database, self.options)["published"])
+            second = self.publish_fixture()
+            self.assertEqual(second["authorizationRevision"], published["authorizationRevision"])
+            self.assertNotEqual(second["indexGeneration"], published["indexGeneration"])
+            self.assertEqual(run("refresh", self.database, self.options),
+                             {**after, "status": "NO_CHANGE", "published": True})
+
+    def test_partial_install_cannot_select_unregistered_reset(self):
+        self.demo.write_profile(self.database)
+        for name in ("setup.pending", "setup.completed"):
+            marker = self.search / name
+            marker.write_bytes(b"incomplete")
+            self.demo.commands.clear()
+            self.demo.assert_refused_without_writes("inode-bound metric catalogs")
+            marker.unlink()
+
     def test_setup_refresh_in_place_and_revocation(self):
         before = self.database.stat().st_ino
         self.assertFalse(run("plan", self.database, self.options)["registered"])
