@@ -558,8 +558,10 @@ CREATE TABLE IF NOT EXISTS p_lineage_snapshot (
     content_hash VARCHAR(64),
     ingestion_id VARCHAR(64),
     status_code VARCHAR(16) NOT NULL,
+    generated_at_utc DATETIME(6),
     CHECK (status_code IN ('ACTIVE', 'INACTIVE'))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+CREATE INDEX idx_p_lineage_status ON p_lineage_snapshot (status_code);
 CREATE TABLE IF NOT EXISTS p_lineage_node (
     snapshot_id VARCHAR(128) NOT NULL,
     node_id VARCHAR(256) NOT NULL,
@@ -584,6 +586,7 @@ CREATE TABLE IF NOT EXISTS p_lineage_edge (
     confidence_code VARCHAR(16) NOT NULL,
     generated_at TIMESTAMP NOT NULL,
     diagnostics_json TEXT NOT NULL,
+    generated_at_utc DATETIME(6),
     PRIMARY KEY (snapshot_id, edge_id),
     FOREIGN KEY (snapshot_id) REFERENCES p_lineage_snapshot(snapshot_id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;

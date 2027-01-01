@@ -1100,7 +1100,7 @@ def community_seed_plan() -> dict[str, dict]:
         ),
         "p_lineage_snapshot": spec(
             ("snapshot_id", "generated_at", "generator_name", "generator_version", "import_batch_id",
-             "source_key", "content_hash", "status_code"),
+             "source_key", "content_hash", "status_code", "generated_at_utc"),
             [snapshot_row],
         ),
         "p_lineage_node": spec(
@@ -1110,7 +1110,7 @@ def community_seed_plan() -> dict[str, dict]:
         "p_lineage_edge": spec(
             (
                 "snapshot_id", "edge_id", "source_node_id", "target_node_id", "kind_code", "evidence_type",
-                "source_record_id", "evidence_description", "confidence_code", "generated_at", "diagnostics_json",
+                "source_record_id", "evidence_description", "confidence_code", "generated_at", "diagnostics_json", "generated_at_utc",
             ),
             lineage_edge_rows,
         ),

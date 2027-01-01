@@ -10,10 +10,11 @@ from sqlalchemy import (
     String,
     Table,
     Text,
+    TIMESTAMP,
     UniqueConstraint,
 )
 
-from sqlalchemy.dialects.mysql import LONGTEXT
+from sqlalchemy.dialects.mysql import DATETIME, LONGTEXT
 
 from .account_activity_v1 import account_activity as account_activity
 from .ai_credentials_v1 import ai_credential as ai_credential
@@ -434,6 +435,8 @@ lineage_snapshot = _table(
     Column("content_hash", String(64)),
     Column("ingestion_id", String(64)),
     Column("status_code", String(32), nullable=False),
+    Column("generated_at_utc", TIMESTAMP().with_variant(DATETIME(fsp=6), "mysql")),
+    Index("idx_p_lineage_status", "status_code"),
 )
 
 lineage_node = _table(
@@ -460,6 +463,7 @@ lineage_edge = _table(
     Column("confidence_code", String(32)),
     Column("generated_at", DateTime),
     Column("diagnostics_json", Text),
+    Column("generated_at_utc", TIMESTAMP().with_variant(DATETIME(fsp=6), "mysql")),
     Index("idx_p_lineage_impact_source", "snapshot_id", "kind_code", "source_node_id", "edge_id"),
 )
 

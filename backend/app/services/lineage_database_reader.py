@@ -11,6 +11,7 @@ from __future__ import annotations
 from sqlalchemy import Column, String, and_, case, func, or_, select, text, values
 
 from ..contracts.metadata_ingestion import BUSINESS_FACT_KIND, BUSINESS_PROGRAM_EVIDENCE
+from ..db.lineage_time import has_utc_time, latest_first, publication_time
 from ..db.machine_lineage import ACTIVE_LOOKUP_INDEX
 from ..db.tables import lineage_edge, lineage_node, lineage_snapshot
 
@@ -67,7 +68,8 @@ _EDGE_COLUMNS = (
     lineage_edge.c.source_record_id,
     lineage_edge.c.evidence_description,
     lineage_edge.c.confidence_code,
-    lineage_edge.c.generated_at,
+    publication_time(lineage_edge),
+    has_utc_time(lineage_edge),
     lineage_edge.c.diagnostics_json,
 )
 
@@ -82,16 +84,14 @@ class LineageDatabaseReader:
         rows = self._db.fetch_rows(
             select(
                 lineage_snapshot.c.snapshot_id,
-                lineage_snapshot.c.generated_at,
+                publication_time(lineage_snapshot),
                 lineage_snapshot.c.generator_name,
                 lineage_snapshot.c.generator_version,
                 lineage_snapshot.c.source_key,
+                has_utc_time(lineage_snapshot),
             )
             .where(lineage_snapshot.c.status_code == "ACTIVE")
-            .order_by(
-                lineage_snapshot.c.generated_at.desc(),
-                lineage_snapshot.c.snapshot_id.desc(),
-            )
+            .order_by(*latest_first(lineage_snapshot))
             .limit(1)
         )
         return rows[0] if rows else None
@@ -106,7 +106,7 @@ class LineageDatabaseReader:
 
     def machine_snapshot(self, snapshot_id, source_key, content_hash):
         c = lineage_snapshot.c
-        rows = self._db.fetch_rows(select(c.generated_at, c.generator_name).where(
+        rows = self._db.fetch_rows(select(publication_time(lineage_snapshot), c.generator_name).where(
             c.snapshot_id == snapshot_id,
             c.source_key == source_key,
             c.status_code == "ACTIVE",

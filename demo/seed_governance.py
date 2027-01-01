@@ -74,7 +74,13 @@ def upgrade_lineage(connection):
         spec = plan[table]
         columns = ", ".join(spec["columns"])
         actual_rows = connection.execute(f"SELECT {columns} FROM {table} WHERE snapshot_id=?", (SNAPSHOT_ID,))
-        if set(actual_rows) != set(map(tuple, spec["rows"])):
+        actual = set(actual_rows)
+        expected = set(map(tuple, spec["rows"]))
+        if spec["columns"][-1] == "generated_at_utc":
+            # An old seed replay may have a mix of preserved rows and newly
+            # completed rows. Only the added clock may be absent on a match.
+            expected = {row if row in actual else (*row[:-1], None) for row in expected}
+        if actual != expected:
             raise ValueError("Stored retail snapshot differs from the reviewed seed")
 
 

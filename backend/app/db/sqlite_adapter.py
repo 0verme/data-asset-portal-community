@@ -7,6 +7,7 @@ import sqlite3
 from pathlib import Path
 
 from .catalog_text import fold_catalog_label, projected_catalog_label
+from .lineage_time import sqlite_time_key
 from ..security.machine_policy import private_fd
 from ..security.public_field_policy import redact_reference_text
 from ..utils.data_types import normalize_data_type
@@ -68,6 +69,7 @@ def register_catalog_functions(connection):
         lambda value, profile: fold_catalog_label(projected_catalog_label(value, profile)) if isinstance(value, str) else None,
         deterministic=True,
     )
+    connection.create_function("dap_lineage_time_key", 1, sqlite_time_key, deterministic=True)
     connection.create_function("dap_indicator_dimension", 1, normalize_dimension_code, deterministic=True)
     connection.create_function("dap_field_type", 1, normalize_data_type, deterministic=True)
     connection.create_function("dap_field_lower", 1, str.lower, deterministic=True)

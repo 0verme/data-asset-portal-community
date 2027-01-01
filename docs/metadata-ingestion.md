@@ -362,6 +362,8 @@ V1 只支持 `snapshot.mode=replace`。Snapshot 必须 self-contained：edge 的
 
 Snapshot identity 是 `(source, importId/externalSnapshotId)`。相同 import 和相同 content hash 返回 `already_applied`；同一 import 使用不同内容返回 `409 conflict`。发布顺序为：validate → persist INACTIVE snapshot/nodes/edges → deactivate old ACTIVE → activate new → commit。nodes/edges 使用有限批次写入，但都处于同一个事务和同一个 snapshot；失败时旧 ACTIVE 仍保持 ACTIVE。V1 不实现 append/merge 或多段 snapshot。
 
+新血缘发布按请求的显式偏移换算到 UTC，保留微秒。与对账包配对时使用快照本身的时刻，图上的边使用各自的时刻。重复导入同一批次不会重写时间或激活已退役的快照。已有批次缺少精确时刻时沿用原值，无法配对时应核对来源和批次，不能通过放宽时间精度消除差异。先完成[血缘结构升级](../backend/schema/README.md#血缘发布时刻与活动快照)。
+
 ## 大规模快照与 persistent 查询
 
 默认 lineage capacity 以已观测的约 17514 nodes / 45407 semantic edges 为基准，并分别设置 30000 nodes、75000 edges 与 96 MiB request body 的有限上限，为快照波动留出余量。`METADATA_MAX_LINEAGE_NODES` / `METADATA_MAX_LINEAGE_EDGES` 可在 hard ceiling 内按部署调节；`METADATA_MAX_BODY_MB` 最高 128，实际值还受 `APP_MAX_CONTENT_LENGTH_MB` 与反向代理限制。示例 Nginx 配置为 128m。超限在发布前返回 413，不会先停用现有 ACTIVE snapshot。
