@@ -38,6 +38,7 @@ from ..contracts.metadata_ingestion import (  # type: ignore
     SUPPORTED_CONTRACT_MAJOR,
 )
 from ..db.facade import database_transaction, resolve_db_profile_name
+from ..db.lineage_time import utc_clock
 from ..db.service import CoreAccess
 from ..db.tables import (
     asset_change_log,
@@ -903,10 +904,12 @@ class MetadataIngestionService(AuditActorMixin):
         return result.model_dump(by_alias=True, exclude_none=True)
 
     def _persist_lineage(self, request, normalized: dict[str, Any], ingestion_id: str) -> None:
+        generated_at_utc = utc_clock(normalized["generated_at"])
         self._db.execute(
             insert(lineage_snapshot).values(
                 snapshot_id=normalized["snapshot_id"],
                 generated_at=normalized["generated_at"],
+                generated_at_utc=generated_at_utc,
                 generator_name=request.collector.name,
                 generator_version=request.collector.version,
                 import_batch_id=normalized["import_batch_id"],
@@ -940,6 +943,7 @@ class MetadataIngestionService(AuditActorMixin):
                 "evidence_description": edge["evidence"]["description"],
                 "confidence_code": edge["confidence"],
                 "generated_at": normalized["generated_at"],
+                "generated_at_utc": generated_at_utc,
                 "diagnostics_json": self._canonical(edge["diagnostics"]),
             }
             for edge in normalized["edges"]

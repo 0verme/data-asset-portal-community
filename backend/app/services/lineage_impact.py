@@ -6,6 +6,7 @@ from hashlib import sha256
 from urllib.parse import quote
 
 from ..contracts.metadata_ingestion import PAIRED_TOOLKIT_COLLECTOR
+from ..db.lineage_time import time_text
 from .lineage_impact_catalog import CONSUMERS, ImpactReader, catalog_relations
 from .lineage_service import (
     LINEAGE_SUBGRAPH_EDGE_READS_PER_NODE,
@@ -256,7 +257,11 @@ def _analyze(
         items = [opaque(k) for k in items]
         scope = {}
     return {
-        "snapshot": {"id": snapshot_id, "generatedAt": str(active["generated_at"]), "scope": scope},
+        "snapshot": {
+            "id": snapshot_id,
+            "generatedAt": time_text(active["generated_at"], active.get("time_is_utc")),
+            "scope": scope,
+        },
         "catalogObservedAt": datetime.now(timezone.utc).isoformat(),
         "root": assets[root_key],
         "coverage": coverage,

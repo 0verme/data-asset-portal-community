@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from contextlib import closing
+from datetime import datetime
 import json
 import os
 import tempfile
@@ -19,6 +21,7 @@ from backend.app.contracts.metadata_ingestion import (  # type: ignore
 from backend.app.db.sqlite_adapter import connect  # type: ignore
 from backend.app.fastapi_app import create_fastapi_app  # type: ignore
 from backend.app.migrations.schema import initialize  # type: ignore
+from backend.app.services import lineage_service
 from backend.app.services.metadata_ingestion_service import (  # type: ignore
     LINEAGE_INSERT_BATCH_SIZE,
     MAX_CONFIGURED_LINEAGE_EDGES,
@@ -301,6 +304,25 @@ class MetadataSqlitePersistenceTests(unittest.TestCase):
 
         self.assertIsNotNone(row)
         self.assertEqual("public", json.loads(row[0])["schema"])
+
+    def test_lineage_clock_survives_lossy_legacy_column_and_replay(self):
+        request = lineage_request()
+        request.snapshot.generated_at = datetime.fromisoformat("2026-08-22T10:00:00.000001+08:00")
+        self.service.ingest_lineage(request)
+
+        def timestamps():
+            data = lineage_service.get_initial_view(root_id="source", view="detail")
+            graph = data["graph"]
+            self.assertEqual(data["bootstrap"]["snapshotAt"], graph["snapshot"]["generatedAt"])
+            return data["bootstrap"]["snapshotAt"], [edge["generatedAt"] for edge in graph["edges"]]
+
+        exact = "2026-08-22T02:00:00.000001+00:00"
+        self.assertEqual((exact, [exact]), timestamps())
+        with closing(connect({"type": "sqlite", "database": str(self.database)})) as db, db:
+            db.execute("UPDATE dwp.p_lineage_snapshot SET generated_at='2026-08-22 10:00:00'")
+            db.execute("UPDATE dwp.p_lineage_edge SET generated_at_utc='2026-08-22 02:00:00.000002'")
+        self.service.ingest_lineage(request)
+        self.assertEqual((exact, ["2026-08-22T02:00:00.000002+00:00"]), timestamps())
 
     def test_lineage_persistence_failure_keeps_old_active_snapshot(self):
         self.service.ingest_lineage(lineage_request(import_id="run-old"))

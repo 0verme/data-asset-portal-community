@@ -57,6 +57,7 @@ REVISION_ORDER = (
     "0033_ai_credentials",
     "0034_upstream_interval",
     "0035_log_filters",
+    "0036_lineage_clock",
 )
 
 OPEN_MODULE_TABLES = (
@@ -395,7 +396,7 @@ class FakeDwsDatabase:
         rows: list[tuple] = []
         for name in sorted(self.tables):
             table = self.tables[name]
-            for ordinal, column in enumerate(table.columns.values(), start=1):
+            for column in table.columns.values():
                 default = column.default
                 if column.generated:
                     default = f"nextval('{name}_{column.name}_seq'::regclass)"
@@ -409,7 +410,7 @@ class FakeDwsDatabase:
                         None,
                         "YES" if column.nullable else "NO",
                         default,
-                        ordinal,
+                        6 if column.type_name == "TIMESTAMP" else None,
                     )
                 )
         return rows
@@ -833,7 +834,11 @@ def downgrade_to_prefix(database: FakeDwsDatabase, satisfied: Iterable[str]) -> 
 def _reverse_revision(
     database: FakeDwsDatabase, revision: str, satisfied: set[str]
 ) -> None:
-    if revision == "0035_log_filters":
+    if revision == "0036_lineage_clock":
+        database.remove_index("p_lineage_snapshot", "idx_p_lineage_status")
+        for table in ("p_lineage_snapshot", "p_lineage_edge"):
+            database.remove_column(table, "generated_at_utc")
+    elif revision == "0035_log_filters":
         for suffix in ("time", "user_time", "object", "remark"):
             database.remove_index("p_operation_log", "idx_p_operation_log_" + suffix)
     elif revision == "0034_upstream_interval":

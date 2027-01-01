@@ -1646,6 +1646,8 @@ Base Path: `/api/lineage`
 - `GET /api/lineage/impact` 按 ACTIVE 快照、有界下游事实和当前可见目录返回路径、统计与覆盖状态。[完整契约](lineage-impact.md)
 - `GET /api/lineage/subgraph`：返回有限血缘子图。
 
+血缘首页、子图和影响分析按活动快照的有效生成时刻、快照编号依次降序选择。新发布的 `snapshotAt` 和 `generatedAt` 使用带 `+00:00` 偏移的 UTC 时间，保留微秒。边的时刻可与快照不同。历史记录缺少精确时间时仍返回原有时间，调用方不能假定无偏移的历史值属于某个时区。
+
 `initial-view` 与 `subgraph` 参数：
 
 | 参数 | 取值 | 默认值 | 说明 |

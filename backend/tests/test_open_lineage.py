@@ -204,6 +204,36 @@ class OpenLineageHTTPTests(unittest.TestCase):
         self.assertEqual(2, len(views))
         self.assertEqual(*views)
 
+    def test_reviewed_timestamp_compares_the_instant_including_the_offset(self):
+        with tempfile.TemporaryDirectory() as temp:
+            db, svc = initialize(Path(temp), True)
+            original = publish(svc, "first", extra=True)
+            grant = reviewed_snapshot(db, original)
+            with closing(sqlite3.connect(db)) as conn, conn:
+                conn.execute(
+                    "UPDATE p_lineage_snapshot SET generated_at=?, generated_at_utc=NULL WHERE snapshot_id=?",
+                    ("2026-01-01T08:00:00+08:00", original[0]),
+                )
+            svc.start()
+            try:
+                bearer, credential = svc.issue([LINEAGE])
+                grants = account("reader", [credential], original[1], [grant])
+                svc.activate(1, [grants], lineageAliasKey=KEY)
+                status, response = svc.get(REQUEST, bearer)
+                self.assertEqual(200, status, response)
+                self.assertEqual(grant["generatedAt"], response["data"]["snapshot"]["generatedAt"])
+                with closing(sqlite3.connect(db)) as conn, conn:
+                    conn.execute(
+                        "UPDATE p_lineage_snapshot SET generated_at=? WHERE snapshot_id=?",
+                        ("2026-01-01T00:00:00+08:00", original[0]),
+                    )
+                status, response = svc.get(REQUEST, bearer)
+                self.assertEqual(200, status, response)
+                self.assertIsNone(response["data"]["snapshot"].get("generatedAt"))
+                self.assertEqual("unverified", response["data"]["factState"])
+            finally:
+                svc.stop()
+
     def test_pin_switch_ambiguity_and_inactive(self):
         with tempfile.TemporaryDirectory(dir="/tmp") as temp:
             db, svc = initialize(Path(temp), True)
@@ -385,7 +415,7 @@ class OpenLineageQueryTests(unittest.TestCase):
                 conn.executemany("""
                     INSERT INTO p_lineage_edge SELECT snapshot_id, ?, source_node_id, target_node_id,
                         kind_code,evidence_type,source_record_id,evidence_description,confidence_code,
-                        generated_at,diagnostics_json
+                        generated_at,diagnostics_json,generated_at_utc
                     FROM p_lineage_edge WHERE snapshot_id=? AND edge_id='a-hidden'
                 """, ((f"hidden-edge-{i}", snapshot) for i in range(3000)))
                 plans = []

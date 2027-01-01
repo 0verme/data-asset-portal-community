@@ -24,6 +24,7 @@ from sqlalchemy import and_, case, func, select
 
 from ..db.core import fetch_all_core
 from ..db.facade import database_transaction, fetch_all, resolve_db_profile_name
+from ..db.lineage_time import latest_first
 from ..db.manual_governance import registration
 from ..db.tables import (
     asset_table,
@@ -375,10 +376,7 @@ class PortalService:
             snapshot_rows = self._fetch_core_rows(
                 select(lineage_snapshot.c.snapshot_id)
                 .where(lineage_snapshot.c.status_code == "ACTIVE")
-                .order_by(
-                    lineage_snapshot.c.generated_at.desc(),
-                    lineage_snapshot.c.snapshot_id.desc(),
-                )
+                .order_by(*latest_first(lineage_snapshot))
                 .limit(1)
             )
             if not snapshot_rows:

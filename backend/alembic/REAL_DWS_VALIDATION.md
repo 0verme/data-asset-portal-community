@@ -82,6 +82,12 @@ Use a disposable 0034 restore and the target DWS JDBC driver. Run the six metada
 
 Review `plan`, apply the migration, run `verify` and repeat `apply`. Verify the original data and hash distribution. Exercise inserts with both 512-character keys filled with four-byte characters. Check query plans, lock time, storage, insert cost and driver bindings for time bounds. Compare exact totals and page IDs for site and personal scopes, including tied timestamps, empty pages and a sparse keyword. Check object and replay lookups. Rehearse backup restoration before rollout.
 
+## `0036_lineage_clock` preflight
+
+On an isolated 0035 restore, run all six catalog checks with the target DWS driver. Verify timestamp precision, the lookup key and collation, replicated snapshots and hash-distributed edges. Compare the plan for a single active row in a large inactive history before and after upgrading. Record index space, switch costs and DDL lock time.
+
+Exercise fresh installation, a partial upgrade, a compatible covering index and conflicting definitions on separate copies. Check the ledger, repeat apply and confirm that legacy rows remain unchanged. Publish timestamps with an offset and one microsecond apart. Check independent edge times, evidence pairing and an application rollback with the extra objects retained.
+
 ## GaussDB timestamp default normalization check
 
 1. Use a restorable non-production validation copy with a valid DWS baseline and ledger. Confirm the profile's physical schema is the intended `dap` schema; do not probe other business schemas.

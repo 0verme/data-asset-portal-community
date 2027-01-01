@@ -579,8 +579,10 @@ CREATE TABLE IF NOT EXISTS dwp.p_lineage_snapshot (
     content_hash TEXT,
     ingestion_id TEXT,
     status_code TEXT NOT NULL,
+    generated_at_utc TIMESTAMP,
     CHECK (status_code IN ('ACTIVE', 'INACTIVE'))
 );
+CREATE INDEX IF NOT EXISTS dwp.idx_p_lineage_status ON p_lineage_snapshot (status_code);
 CREATE TABLE IF NOT EXISTS dwp.p_lineage_node (
     snapshot_id TEXT NOT NULL,
     node_id TEXT NOT NULL,
@@ -606,6 +608,7 @@ CREATE TABLE IF NOT EXISTS dwp.p_lineage_edge (
     confidence_code TEXT NOT NULL,
     generated_at TIMESTAMP NOT NULL,
     diagnostics_json TEXT NOT NULL,
+    generated_at_utc TIMESTAMP,
     PRIMARY KEY (snapshot_id, edge_id),
     FOREIGN KEY (snapshot_id) REFERENCES p_lineage_snapshot(snapshot_id) ON DELETE CASCADE
 );

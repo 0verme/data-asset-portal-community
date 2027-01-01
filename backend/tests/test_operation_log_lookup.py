@@ -16,7 +16,7 @@ from backend.app.migrations.dws_runner import apply_revisions, inspect_revision
 from backend.app.migrations.schema import baseline_schema, verify_schema
 from backend.app.services.operation_log_service import OperationLogService
 from backend.tests.dws_fake_database import FakeDwsDatabase
-from backend.tests.test_field_mapping_filter_index_migration import _prepare_database, _run_apply
+from backend.tests.test_field_mapping_filter_index_migration import HEAD_REVISION, _prepare_database, _run_apply
 
 
 TABLE = "p_operation_log"
@@ -95,7 +95,7 @@ class OperationLogLookupTests(unittest.TestCase):
                     result = _run_apply(config)
                     self.assertEqual(0, result.returncode, result.stderr)
                     self.assertEqual((original - {REMARK}) | {TIME, OBJECT}, names())
-                    self.assertEqual((REVISION,), db.execute("SELECT version_num FROM alembic_version").fetchone())
+                    self.assertEqual((HEAD_REVISION,), db.execute("SELECT version_num FROM alembic_version").fetchone())
 
     def test_dws_partial_upgrade_preflight_adoption_and_retry(self):
         config = {"type": "gaussdb", "schema": "dap"}

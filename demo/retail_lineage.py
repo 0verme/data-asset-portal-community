@@ -88,8 +88,9 @@ def lineage_seed_rows(relations, registry):
     # The HTTP service's database-independent preflight resolves IDs, roles,
     # schema, scope, confidence and import/content identity before either seeder writes.
     plan = MetadataIngestionService()._preflight_lineage(request)
+    clock = plan["generated_at"].replace(tzinfo=None).isoformat(sep=" ")
     snapshot = (SNAPSHOT_ID, GENERATED_AT, request.collector.name, request.collector.version,
-                plan["import_batch_id"], plan["source_key"], plan["content_hash"], "ACTIVE")
+                plan["import_batch_id"], plan["source_key"], plan["content_hash"], "ACTIVE", clock)
     node_rows = [
         (SNAPSHOT_ID, n["id"], n["type"], n["name"], n["attributes"]["displayName"],
          n["namespace"], json.dumps(n["attributes"], ensure_ascii=False))
@@ -98,7 +99,7 @@ def lineage_seed_rows(relations, registry):
     edge_rows = [
         (SNAPSHOT_ID, e["id"], e["sourceId"], e["targetId"], e["type"], e["evidence"]["type"],
          e["evidence"]["sourceRecordId"], e["evidence"]["description"], e["confidence"],
-         GENERATED_AT, json.dumps(e["diagnostics"]))
+         GENERATED_AT, json.dumps(e["diagnostics"]), clock)
         for e in plan["edges"]
     ]
     return snapshot, node_rows, edge_rows
