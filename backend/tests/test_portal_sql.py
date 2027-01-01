@@ -1,6 +1,7 @@
 """Observe SQL and response contracts at two sizes; durations are diagnostic only."""
 
 import json
+import os
 from pathlib import Path
 import sqlite3
 import subprocess
@@ -8,7 +9,7 @@ import sys
 import tempfile
 import unittest
 
-from backend.scripts.benchmark_portal_sql import cases, instrument, SIZES
+from backend.scripts.benchmark_portal_sql import cases, check_response, instrument, SIZES
 
 
 def violations(label, case, sample, scale):
@@ -50,7 +51,8 @@ class PortalSqlTests(unittest.TestCase):
                         sys.executable, "-m", "backend.scripts.benchmark_portal_sql",
                         "--scale", scale, "--scratch-dir", folder, "--samples", "1", "--steps",
                     ],
-                    cwd=Path(__file__).resolve().parents[2], capture_output=True, text=True, check=False,
+                    cwd=Path(__file__).resolve().parents[2], capture_output=True, check=False,
+                    env={**os.environ, "PYTHONIOENCODING": "ascii"},
                 )
                 self.assertEqual(0, result.returncode, result.stderr)
                 self.assertEqual([], list(Path(folder).iterdir()))
@@ -71,6 +73,41 @@ class PortalSqlTests(unittest.TestCase):
                             small[label] = queries
                         else:
                             self.assertLessEqual(queries, small.get(label, 0))
+
+    def test_partial_search_cannot_count_as_a_healthy_miss(self):
+        params = {"q": "zzsyntheticmiss", "scope": "all", "limit": 5}
+        empty = {
+            "query": params["q"], "scope": "all", "groups": [],
+            "total": 0, "estimatedTotal": 0, "hasMore": False,
+        }
+
+        def valid(**changes):
+            return check_response("search-zzsyntheticmiss", params, {**empty, **changes}, "smoke")
+
+        self.assertTrue(valid())
+        self.assertFalse(valid(partial=True, failedGroups=["indicator"]))
+        self.assertFalse(valid(partial=True))
+        self.assertFalse(valid(failedGroups=["indicator"]))
+
+    def test_progress_stays_with_the_cursor_across_interleaved_reads(self):
+        calls = []
+        db = sqlite3.connect(":memory:", factory=instrument(calls, steps=True).Connection)
+        self.addCleanup(db.close)
+        db.execute("CREATE TABLE synthetic (n INTEGER)")
+        db.executemany("INSERT INTO synthetic VALUES (?)", [(i,) for i in range(2000)])
+        first = db.execute("SELECT n FROM synthetic")
+        first.fetchmany(3)
+        db.execute("PRAGMA foreign_keys").fetchall()
+        before = calls[0]["vm_steps"]
+        first.fetchmany(1000)
+        self.assertGreater(calls[0]["vm_steps"], before)
+        db.execute("SELECT 1").fetchone()
+        other = calls[1]["vm_steps"]
+        before = calls[0]["vm_steps"]
+        first.fetchall()
+        self.assertGreater(calls[0]["vm_steps"], before)
+        self.assertEqual(other, calls[1]["vm_steps"])
+        self.assertEqual([2000, 1], [call["rows"] for call in calls])
 
     def test_full_read_then_slice_and_repeated_count_both_fail(self):
         calls = []

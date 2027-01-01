@@ -111,6 +111,7 @@ def instrument(calls, *, steps=False):
     """Count rows received by the application, including streaming cursor reads."""
     class Cursor(sqlite3.Cursor):
         active = None
+        _tick = None
 
         def execute(self, sql, params=()):
             call = {"sql": sql, "params": params, "rows": 0, "ms": 0.0}
@@ -123,6 +124,7 @@ def instrument(calls, *, steps=False):
                     call["vm_steps"] += 100
                     return 0
 
+                self._tick = tick
                 self.connection.set_progress_handler(tick, 100)
             start = time.perf_counter()
             result = super().execute(sql, params)
@@ -134,6 +136,10 @@ def instrument(calls, *, steps=False):
             return result
 
         def _read(self, method, *args, many=False):
+            # Progress handlers belong to the connection. Another cursor
+            # (even an unrecorded PRAGMA) may have run between fetches.
+            if self._tick is not None:
+                self.connection.set_progress_handler(self._tick, 100)
             start = time.perf_counter()
             value = method(*args)
             if self.active is not None:
@@ -194,10 +200,22 @@ def check_response(label, params, payload, size):
         return all(data[k] == v for k, v in {
             "sourceSystemCount": 1, "sourceTableCount": mappings, "fieldCount": count,
             "mappedFieldCount": count * 3 // 5, "unmappedFieldCount": count * 2 // 5,
-            "emptyCommentCount": count // 10,
+            "emptyCommentCount": count // 10, "emptyCommentRate": 10, "coverage": 60,
+            # Synthetic legacy "FULL" is not a configured load mode.
+            "configuredTableCount": 0, "incompleteTableCount": mappings, "tableConfigCoverage": 0,
         }.items())
 
     if label.startswith("search-"):
+        # Even HTTP 200 with no matches may represent a failed group.
+        if payload.get("partial") or payload.get("failedGroups"):
+            return False
+        if payload["query"] != params["q"] or payload["scope"] != params["scope"]:
+            return False
+        if params["q"] == "客户":
+            if payload.get("expandedFrom") != "客户" or payload.get("expandedTerms") != ["customer", "user"]:
+                return False
+        elif payload.get("expandedFrom") or payload.get("expandedTerms"):
+            return False
         # Customer/user overlap in rows 6..8. Only the first nine
         # mapping field labels participate in the synthetic hit set.
         count = {"lessset": 3, "equalset": 5, "overset": 9, "zzsyntheticmiss": 0, "客户": 12}[params["q"]]
@@ -214,7 +232,7 @@ def check_response(label, params, payload, size):
         return (
             len(groups) == len(kinds) == len(expected)
             and {g["type"]: g["count"] for g in groups} == expected
-            and payload["total"] == sum(expected.values())
+            and payload["total"] == payload["estimatedTotal"] == sum(expected.values())
             and payload["hasMore"] == (count > params["limit"])
             and all(
                 [item["id"] for item in g["items"]] == [
@@ -226,6 +244,9 @@ def check_response(label, params, payload, size):
         )
 
     items = payload["items"]
+    if label.startswith(("assets-", "mapping-")):
+        if any(payload[key] != params[key] for key in ("page", "pageSize")):
+            return False
     if label.startswith("assets-"):
         ids, key = range(1, tables + 1), "assetId"
         if any(row["fields"] or row["fieldCount"] != fields for row in items):
@@ -374,7 +395,7 @@ def main():
         parser.error("--samples must be positive")
     with patch.dict(os.environ), tempfile.TemporaryDirectory(dir=args.scratch_dir.resolve(strict=True)) as scratch:
         report = benchmark(Path(scratch), args)
-        print(json.dumps(report, ensure_ascii=False, indent=2))
+        print(json.dumps(report, indent=2))
         failures = [name for name, case in report["results"].items() if not case["correct"]]
         if failures:
             raise SystemExit("Unexpected responses: " + ", ".join(failures))
