@@ -12,14 +12,17 @@ of collapsing into demo data.
 from __future__ import annotations
 
 from copy import deepcopy
+import hmac
 import json
 import logging
+import re
 
 from ..contracts.metadata_ingestion import PAIRED_TOOLKIT_COLLECTOR
-from ..db.facade import database_transaction, get_db_profile, resolve_db_profile_name
+from ..db.facade import database_read_snapshot, database_transaction, get_db_profile, resolve_db_profile_name
 from ..db.lineage_time import time_text
 from ..db.registry import get_provider
 from ..db.service import CoreAccess
+from ..settings import get_session_secret
 from .lineage_database_reader import LineageDatabaseReader, escape_like_operand
 
 
@@ -33,6 +36,10 @@ LINEAGE_SUBGRAPH_EDGE_READS_PER_NODE = 16
 class LineageValidationError(ValueError):
     def to_dict(self):
         return {"code": "LINEAGE_VALIDATION_FAILED", "message": str(self)}
+
+
+class _TableRootRequired(LineageValidationError):
+    pass
 
 
 class LineageNotFoundError(LineageValidationError):
@@ -173,15 +180,18 @@ def _database_edge(row, *, joined=False):
     }
 
 
-def _run_persistent_read(profile, operation, *, reader_type=LineageDatabaseReader):
+def _run_persistent_read(profile, operation, *, reader_type=LineageDatabaseReader, consistent=False, versioned=False):
     db = CoreAccess(
         profile_getter=lambda: profile,
         error_factory=LineageDataSourceError,
     )
     reader = reader_type(db)
     try:
-        with database_transaction():
-            return operation(reader, reader.active_snapshot())
+        # Impact analysis keeps its explicit final read for change detection.
+        transaction = database_read_snapshot if consistent else database_transaction
+        with transaction():
+            active = reader.active_snapshot(versioned=True) if versioned else reader.active_snapshot()
+            return operation(reader, active)
     except LineageValidationError:
         raise
     except Exception as error:
@@ -240,6 +250,7 @@ def get_bootstrap():
     return _run_persistent_read(
         status["profile"],
         lambda reader, active: _persistent_bootstrap(reader, active, status["mode"]),
+        consistent=True,
     )
 
 
@@ -436,7 +447,7 @@ def _database_subgraph(
         raise LineageNotFoundError("rootId is not available in the current snapshot")
     root = _database_node(root_row)
     if view == "table" and root["kind"] != "table":
-        raise LineageValidationError("table view requires a table root node")
+        raise _TableRootRequired("table view requires a table root node")
 
     selected_nodes = {root["id"]: root}
     budget = _PersistentAdjacencyBudget()
@@ -497,9 +508,40 @@ def get_subgraph(root_id=None, direction="both", depth=None, max_nodes=None, vie
     )
 
 
+def _immutable_publication(active):
+    if all(active.get(k) for k in ("ingestion_id", "content_hash", "import_batch_id", "source_key")):
+        return True
+    # The scheduler's atomic publisher inserts a unique job import as both IDs
+    # and never amends its contents. It predates metadata-ingestion identities.
+    name = active["generator_name"]
+    return (
+        active.get("import_batch_id") == active["snapshot_id"]
+        and not any(active.get(k) for k in ("ingestion_id", "content_hash", "source_key"))
+        and active["generator_version"] == "2.0"
+        and re.fullmatch(r"JOB_TABLE_[0-9]{20}", active["snapshot_id"]) is not None
+        and re.fullmatch(r"[A-Za-z_]\w*\+[A-Za-z_]\w*-collector", name, re.ASCII) is not None
+    )
+
+
+def _bootstrap_version(status, active, audience, preset, recommended):
+    # A restored seed can acquire missing edges without changing its public ID or hash.
+    if audience is None or not _immutable_publication(active):
+        return None
+    # Include the selection rules, effective source and actual recommendations.
+    # Avoid exposing a principal, an internal source or a publication ID in URLs.
+    payload = json.dumps([
+        "lineage-bootstrap-v1", audience, status["profile"], status["schema"],
+        active["snapshot_id"], active["ingestion_id"], active["source_key"],
+        active["import_batch_id"], active["content_hash"], active["generator_name"],
+        active["generator_version"], time_text(active["generated_at"], active.get("time_is_utc")),
+        preset, recommended,
+    ], ensure_ascii=False, separators=(",", ":"), sort_keys=True)
+    return hmac.digest(get_session_secret().encode(), payload.encode(), "sha256").hex()
+
+
 def get_initial_view(
     root_id=None, direction=None, depth=None, max_nodes=None, view=None,
-    *, showcase=None, use_showcase_default=False,
+    *, showcase=None, use_showcase_default=False, bootstrap_version=None, audience=None,
 ):
     """Load bootstrap metadata and the requested graph from one current snapshot."""
     use_showcase_default = use_showcase_default and all(
@@ -509,6 +551,7 @@ def get_initial_view(
         direction, depth, max_nodes, view
     )
     status = lineage_storage_status()
+    versioned = bootstrap_version is not None and audience is not None
 
     def initial(reader, active):
         if active is None:
@@ -517,63 +560,65 @@ def get_initial_view(
                 "graph": None,
                 "noticeCode": None,
             }
-        bootstrap = _persistent_bootstrap(reader, active, status["mode"])
-        if bootstrap["status"] != "ready" or not bootstrap["defaultRootId"]:
-            return {"bootstrap": bootstrap, "graph": None, "noticeCode": None}
-
         snapshot_id = active["snapshot_id"]
         preset = showcase(status["profile"], snapshot_id) if showcase else None
+        recommended = []
         if preset:
             ids = preset["asset_ids"]
             tables = {row["node_id"]: row for row in reader.tables_by_id(snapshot_id, ids)}
-            if tables:
-                bootstrap["recommendedAssets"] = [
-                    {"id": node_id, "name": tables[node_id]["node_name"],
-                     "displayName": tables[node_id]["display_name"]}
-                    for node_id in ids if node_id in tables
-                ]
-            if use_showcase_default and ids[0] in tables:
-                graph = _database_subgraph(
+            recommended = [
+                {"id": node_id, "name": tables[node_id]["node_name"],
+                 "displayName": tables[node_id]["display_name"]}
+                for node_id in ids if node_id in tables
+            ]
+
+        version = _bootstrap_version(status, active, audience, preset, recommended) if versioned else None
+        reuse = bool(root_id and version and version == bootstrap_version)
+        result = {"graph": None, "noticeCode": None}
+
+        def complete():
+            metadata = _persistent_bootstrap(reader, active, status["mode"])
+            result["bootstrap"] = metadata
+            if metadata["status"] != "ready" or not metadata["defaultRootId"]:
+                return None
+            if version:
+                result["bootstrapVersion"] = version
+            if recommended:
+                metadata["recommendedAssets"] = recommended
+            return metadata["defaultRootId"]
+
+        default_root = None
+        if not reuse:
+            default_root = complete()
+            if not default_root:
+                return result
+            if recommended and use_showcase_default and ids[0] in tables:
+                result["graph"] = _database_subgraph(
                     reader, active, ids[0], direction, preset["depth"], max_nodes, preset["view"],
                 )
-                return {
-                    "bootstrap": bootstrap, "graph": graph, "noticeCode": None,
-                    "appliedDepth": preset["depth"],
-                }
+                result["appliedDepth"] = preset["depth"]
+                return result
 
+        # A version never substitutes for looking up the actual requested
+        # root. A missing or unsuitable root needs current fallback metadata.
         try:
-            graph = _database_subgraph(
-                reader, active, root_id, direction, depth, max_nodes, view,
-                default_root_id=bootstrap["defaultRootId"],
+            result["graph"] = _database_subgraph(
+                reader, active, root_id, direction, depth, max_nodes, view, default_root_id=default_root,
             )
-            return {"bootstrap": bootstrap, "graph": graph, "noticeCode": None}
-        except LineageNotFoundError:
-            if not root_id or root_id == bootstrap["defaultRootId"]:
+        except (LineageNotFoundError, _TableRootRequired) as error:
+            if reuse:
+                default_root = complete()
+                if not default_root:
+                    return result
+            if not root_id or root_id == default_root:
                 raise
-            notice_code = "ROOT_NOT_IN_SNAPSHOT"
-        except LineageValidationError:
-            root_row = reader.node(active["snapshot_id"], root_id) if root_id else None
-            requested_root = _database_node(root_row) if root_row else None
-            can_recover_task_in_table_view = (
-                view == "table"
-                and root_id
-                and root_id != bootstrap["defaultRootId"]
-                and (requested_root is None or requested_root.get("kind") != "table")
+            result["noticeCode"] = (
+                "TABLE_VIEW_REQUIRES_TABLE_ROOT" if isinstance(error, _TableRootRequired) else "ROOT_NOT_IN_SNAPSHOT"
             )
-            if not can_recover_task_in_table_view:
-                raise
-            notice_code = "TABLE_VIEW_REQUIRES_TABLE_ROOT"
+            result["graph"] = _database_subgraph(reader, active, default_root, direction, depth, max_nodes, "table")
+        else:
+            if reuse:
+                result.update(bootstrapVersion=version, bootstrapUnchanged=True)
+        return result
 
-        graph = _database_subgraph(
-            reader,
-            active,
-            bootstrap["defaultRootId"],
-            direction,
-            depth,
-            max_nodes,
-            "table",
-            default_root_id=bootstrap["defaultRootId"],
-        )
-        return {"bootstrap": bootstrap, "graph": graph, "noticeCode": notice_code}
-
-    return _run_persistent_read(status["profile"], initial)
+    return _run_persistent_read(status["profile"], initial, consistent=True, versioned=versioned)

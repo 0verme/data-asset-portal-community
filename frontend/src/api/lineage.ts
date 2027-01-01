@@ -1,11 +1,10 @@
 /// <reference types="vite/client" />
 import { API_MODE } from "../config/apiMode.ts";
 import { requestRemote } from './http.ts';
-import { createInFlightRequestGroup } from './inFlightRequests.ts';
+import { resolveInitialView, type DisplayedBootstrap, type InitialViewResponse } from './lineageInitialView.ts';
 
 export const supportsRemoteReconciliation = API_MODE === "remote";
 
-const runInitialViewRequest = createInFlightRequestGroup();
 const rootId = 'table:dws:DWS_TRADE_SALES_STAT_1D';
 
 export interface LineageNode {
@@ -135,6 +134,7 @@ export interface LineageBootstrap {
 
 export interface LineageInitialViewResult {
   bootstrap: LineageBootstrap;
+  bootstrapVersion?: string;
   graph: LineageSubgraph | null;
   noticeCode: string | null;
   appliedDepth?: number;
@@ -200,31 +200,25 @@ export async function getLineageBootstrap(options: LineageRequestOptions = {}): 
   };
 }
 
-export function getLineageInitialView(params: LineageQueryParams = {}): Promise<LineageInitialViewResult> {
-  const requestParams = Object.fromEntries(
-    Object.entries(params).filter(([, value]) => value !== undefined && value !== null && value !== ''),
-  );
-  const entries = Object.entries(requestParams);
-  entries.sort(([left], [right]) => left.localeCompare(right));
-  const requestKey = JSON.stringify(entries);
-
-  return runInitialViewRequest<LineageInitialViewResult>(requestKey, async () => {
-    if (API_MODE === 'remote') {
-      const response = await requestRemote<LineageRemoteEnvelope<LineageInitialViewResult>>(
-        '/lineage/initial-view',
-        { params: requestParams },
-      );
-      return response.data;
-    }
-    const bootstrap = await getLineageBootstrap();
-    const rawRootId = requestParams['rootId'];
-    const graphRootId = typeof rawRootId === 'string' && rawRootId ? rawRootId : bootstrap.defaultRootId;
-    const graph = await getLineageSubgraph({
-      ...requestParams,
-      rootId: graphRootId,
-    });
-    return { bootstrap, graph, noticeCode: null };
-  });
+export async function getLineageInitialView(
+  params: LineageQueryParams = {},
+  displayed: DisplayedBootstrap | null = null,
+  options: LineageRequestOptions = {},
+): Promise<LineageInitialViewResult> {
+  if (API_MODE === 'remote') {
+    // A superseded navigation cannot supply the result for another visit to the same URL.
+    const response = await requestRemote<LineageRemoteEnvelope<InitialViewResponse>>(
+      '/lineage/initial-view',
+      {
+        params: { ...params, bootstrapVersion: (params.rootId && displayed?.bootstrapVersion) || "initial" },
+        signal: options.signal,
+      },
+    );
+    return resolveInitialView(response.data, params.rootId, displayed);
+  }
+  const bootstrap = await getLineageBootstrap(options);
+  const graph = await getLineageSubgraph({ ...params, rootId: params.rootId || bootstrap.defaultRootId }, options);
+  return { bootstrap, graph, noticeCode: null };
 }
 
 export async function findLineageNodes(

@@ -8,7 +8,7 @@ snapshot identity.
 
 from __future__ import annotations
 
-from sqlalchemy import Column, String, and_, case, func, or_, select, text, values
+from sqlalchemy import Column, String, and_, case, func, or_, select, text, type_coerce, values
 
 from ..contracts.metadata_ingestion import BUSINESS_FACT_KIND, BUSINESS_PROGRAM_EVIDENCE
 from ..db.lineage_time import has_utc_time, latest_first, publication_time
@@ -68,7 +68,7 @@ _EDGE_COLUMNS = (
     lineage_edge.c.source_record_id,
     lineage_edge.c.evidence_description,
     lineage_edge.c.confidence_code,
-    publication_time(lineage_edge),
+    type_coerce(publication_time(lineage_edge), String).label("generated_at"),
     has_utc_time(lineage_edge),
     lineage_edge.c.diagnostics_json,
 )
@@ -80,15 +80,20 @@ class LineageDatabaseReader:
     def __init__(self, db):
         self._db = db
 
-    def active_snapshot(self):
+    def active_snapshot(self, *, versioned=False):
+        identity = (
+            lineage_snapshot.c.ingestion_id, lineage_snapshot.c.import_batch_id, lineage_snapshot.c.content_hash,
+        ) if versioned else ()
         rows = self._db.fetch_rows(
             select(
                 lineage_snapshot.c.snapshot_id,
-                publication_time(lineage_snapshot),
+                # SQLite snapshot readers otherwise parse and reformat historical ISO strings.
+                type_coerce(publication_time(lineage_snapshot), String).label("generated_at"),
                 lineage_snapshot.c.generator_name,
                 lineage_snapshot.c.generator_version,
                 lineage_snapshot.c.source_key,
                 has_utc_time(lineage_snapshot),
+                *identity,
             )
             .where(lineage_snapshot.c.status_code == "ACTIVE")
             .order_by(*latest_first(lineage_snapshot))

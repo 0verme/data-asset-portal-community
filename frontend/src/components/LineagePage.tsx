@@ -10,6 +10,7 @@ import {
   type LineageNode,
   type LineageSubgraph,
 } from "../api/lineage.ts";
+import type { DisplayedBootstrap } from "../api/lineageInitialView.ts";
 import { buildNavigationLocation } from "../routing/location.ts";
 import type { LineageRoute } from "../routing/types.ts";
 import { ActionErrorBanner, EmptyState, ErrorState, LoadingState } from "./common/index.ts";
@@ -46,10 +47,6 @@ interface PendingLineageFilters {
 interface LineageDiagnostic {
   code?: string | undefined;
   message?: string | undefined;
-}
-
-function routeKey({ rootId, direction, depth, view, initialEntry }: LineageRoute): string {
-  return initialEntry ? "initial" : `${rootId}|${direction}|${depth}|${view}`;
 }
 
 function routeFilters({ direction, depth, view }: LineageRoute): PendingLineageFilters {
@@ -176,7 +173,9 @@ export function LineagePage({
     else toggleRef.current?.focus();
     listTrigger.current = null;
   };
-  const appliedRouteRef = React.useRef<string | null>(null);
+  const appliedRouteRef = React.useRef<LineageRoute | null>(null);
+  const graphRequestRef = React.useRef<AbortController | null>(null);
+  const displayed = React.useRef<DisplayedBootstrap | null>(null);
   const requestSequenceRef = React.useRef(0);
   const searchRef = React.useRef<AbortController | null>(null);
   const routeDirection = route.direction;
@@ -184,7 +183,9 @@ export function LineagePage({
   const routeView = route.view;
 
   const clearAccess = React.useCallback(() => {
+    graphRequestRef.current?.abort();
     appliedRouteRef.current = null;
+    displayed.current = null;
     setBootstrap(null);
     onBootstrap(null);
     setLoaded(null);
@@ -200,6 +201,9 @@ export function LineagePage({
   const loadGraph = React.useCallback(async (nextRoute: LineageRoute): Promise<void> => {
     const sequence = requestSequenceRef.current + 1;
     requestSequenceRef.current = sequence;
+    graphRequestRef.current?.abort();
+    const controller = new AbortController();
+    graphRequestRef.current = controller;
     searchRef.current?.abort();
     setQuerying(false);
     setCandidates([]);
@@ -215,13 +219,22 @@ export function LineagePage({
         depth: nextRoute.depth,
         view: nextRoute.view,
       };
-      const result = await getLineageInitialView({ ...request, maxNodes: MAX_NODES });
-      if (requestSequenceRef.current !== sequence) return;
+      // Let an immediate effect cleanup (including Strict Mode) cancel before dispatch.
+      await Promise.resolve();
+      if (controller.signal.aborted) return;
+      const result = await getLineageInitialView({ ...request, maxNodes: MAX_NODES }, displayed.current, {
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted || requestSequenceRef.current !== sequence) return;
+      displayed.current = result.bootstrapVersion && result.bootstrap.status === "ready" &&
+        result.bootstrap.snapshotId === result.graph?.snapshot.snapshotId
+        ? { bootstrap: result.bootstrap, bootstrapVersion: result.bootstrapVersion }
+        : null;
       setInspectedEdgeId(null);
       setBootstrap(result.bootstrap);
       onBootstrap(result.bootstrap);
       if (!result.graph) {
-        appliedRouteRef.current = routeKey(nextRoute);
+        appliedRouteRef.current = nextRoute;
         setLoaded(null);
         onNodesChange([]);
         onSelectedNodeChange(null);
@@ -235,7 +248,7 @@ export function LineagePage({
         depth: result.appliedDepth ?? nextRoute.depth,
         view: normalizeView(data.view),
       };
-      appliedRouteRef.current = routeKey(resolvedRoute);
+      appliedRouteRef.current = resolvedRoute;
       setAssetFilter({ query: "", kind: "" });
       setPendingFilters(routeFilters(resolvedRoute));
       setLoaded({ graph: { ...data, view: resolvedRoute.view }, applied: routeFilters(resolvedRoute), revision: sequence });
@@ -243,28 +256,24 @@ export function LineagePage({
       onSelectedNodeChange(data.rootId);
       onRouteChange(resolvedRoute);
     } catch (cause: unknown) {
-      if (isAbortError(cause) || requestSequenceRef.current !== sequence) return;
+      if (controller.signal.aborted || isAbortError(cause) || requestSequenceRef.current !== sequence) return;
+      displayed.current = null;
       if (denied(cause)) clearAccess();
       setError(getErrorMessage(cause, ""));
     } finally {
-      if (requestSequenceRef.current === sequence) setLoading(false);
+      if (requestSequenceRef.current === sequence) {
+        graphRequestRef.current = null;
+        setLoading(false);
+      }
     }
   }, [clearAccess, onBootstrap, onNodesChange, onRouteChange, onSelectedNodeChange]);
 
   React.useEffect(() => {
     setComparison(null);
     setAudit(false);
-    const key = routeKey(route);
-    if (appliedRouteRef.current !== key) {
-      void loadGraph(route);
-    } else {
-      // Back/forward can restore the displayed graph while another root is loading.
-      requestSequenceRef.current += 1;
-      searchRef.current?.abort();
-      setQuerying(false);
-      setError(null);
-      setLoading(false);
-    }
+    // Skip only the exact route we published. Back/forward creates a fresh route
+    // even when it points to the root still displayed during a pending change.
+    if (appliedRouteRef.current !== route) void loadGraph(route);
   }, [loadGraph, route]);
 
   React.useEffect(() => {
@@ -273,10 +282,13 @@ export function LineagePage({
 
   React.useEffect(() => () => {
     requestSequenceRef.current += 1;
+    graphRequestRef.current?.abort();
     searchRef.current?.abort();
+    displayed.current = null;
+    onBootstrap(null);
     onNodesChange([]);
     onSelectedNodeChange(null);
-  }, [onNodesChange, onSelectedNodeChange]);
+  }, [onBootstrap, onNodesChange, onSelectedNodeChange]);
 
   const openCandidate = async (candidate: LineageNode): Promise<void> => {
     const view: LineageView = candidate.kind === "task" ? "detail" : pendingFilters.view;
@@ -600,7 +612,20 @@ export function LineagePage({
           edge={inspectedEdge} onInspectEdge={inspectEdge} onClose={closeDetail} onSelect={listView ? inspectNode : id => locateNode(id, "inspector")} onBack={() => setInspectedEdgeId(null)}>
           {selected.id !== graph.rootId && !pending && <a className="lineage-reroot" href={buildNavigationLocation({
             module: "lineage", routes: { lineage: { ...applied, rootId: selected.id } },
-          }).url}>{t("explore.reRoot")}</a>}
+          }).url} onClick={(event) => {
+            if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey ||
+              event.altKey || event.shiftKey) return;
+            // Same-path filter updates replace history. An explicit link must
+            // keep a Back entry, including when the new root falls back.
+            try {
+              window.history.pushState({}, "", event.currentTarget.href);
+            } catch {
+              return; // Let the browser follow the ordinary link.
+            }
+            event.preventDefault();
+            closeDetail();
+            onRouteChange({ ...applied, rootId: selected.id });
+          }}>{t("explore.reRoot")}</a>}
           {canAnalyze && selected.kind === "table" && <Button size="sm" disabled={pending} onClick={() => setImpactRoot(selected)}><Icon name="link" size={14} />{t("impact.title")}</Button>}
           {canAnalyze && selected.kind === "table" && typeof selected.attributes["environment"] === "string" &&
             typeof selected.attributes["sourceProfile"] === "string" && resolveLineageNodeSchema(selected) && <Button size="sm" onClick={() => {
