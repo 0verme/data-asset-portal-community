@@ -30,7 +30,7 @@ from backend.app.contracts.typed_indicator_snapshot import Wire
 from backend.app.db import metric_identity
 from backend.app.db.facade import clear_engine_cache, get_db_profile, resolve_db_profile_name
 from backend.app.db.reviewed_admission import (
-    DEMO_FILE, LEGACY_FILE, DemoAdmission, demo_grants, read_review, verify_demo_projection, verify_demo_rows,
+    DEMO_FILE, LEGACY_FILE, DemoAdmission, demo_grants, grant_scope, read_review, verify_demo_projection, verify_demo_rows,
 )
 from backend.app.security.machine_policy import MachineError, private_dir, private_fd, private_read
 from backend.app.services import indicator_admission as control
@@ -132,7 +132,7 @@ def _register_projection(root, config, deployment, target, identities, *, initia
     if prior == policy:
         return False
     if prior:
-        require(control.grant_scope(policy) == control.grant_scope(prior), "DEMO_SCOPE_CHANGED")
+        require(grant_scope(policy) == grant_scope(prior), "DEMO_SCOPE_CHANGED")
         policy = policy.model_copy(update={"revision": prior.revision + 1})
     raw = canonical_bytes(policy.model_dump(mode="json"))
     require(len(raw) <= MAX_TYPED_BYTES, "SNAPSHOT_LIMIT")

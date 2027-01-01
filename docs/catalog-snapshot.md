@@ -263,7 +263,9 @@ projectionVersion、policyRevision 后作同一规范 SHA-256；即 dataRevision
 
 ## 可选的 typed 指标生产者
 
-仅文件型 SQLite 的专用 mTLS 监听支持。需要已完成现有指标 UUID enrollment，并在同一
+仅文件型 SQLite 的专用 mTLS 监听支持。下文的手工登记说明适用于原有独立部署。获准的[公开合成演示目录](../deploy/demo/README.md#合成演示初始化)由受管流程生成同结构的 `projection.json`，按发布包逐项核对，使用独立的指标导出证书。
+
+需要已完成现有指标 UUID enrollment，并在同一
 DB profile 中设置 `metric_identity_dir`；监听的 `--catalog-id` 必须与 enrollment 一致。
 在已有监听参数上增加 `--typed-indicator-policy /path/to/reviewed.json`；typed 使用证书登记的
 工作负载身份，页大小最多 100。既有 `--projection` 和 v1 的页大小不变。省略该参数时不启用

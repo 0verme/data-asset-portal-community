@@ -145,6 +145,12 @@ class DemoSetupTests(TestCase):
             run("refresh", self.database, self.options)
         updated = ((pk, code, name, revised, *values), *items[1:])
         with patch.object(seed, "_demo_seed", return_value=(updated, *others)):
+            with self.assertRaises(control.Stale):
+                control.publication_status()
+            _, revision, grant, receipt = control._read_state(self.search)
+            self.assertEqual(revision, before["authorizationRevision"])
+            self.assertEqual(set(grant["users"]), {"reader"})
+            self.assertIsNone(receipt)
             after = run("refresh", self.database, self.options)
             self.assertEqual(after, {**before, "status": "UPDATED"})
             with self.assertRaises(FileNotFoundError):

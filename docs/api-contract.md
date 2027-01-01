@@ -439,7 +439,7 @@ Local 执行流的 `planning.queries` 展示实际安排的查询，包含用户
 
 确认时再次向同一 SSE 入口提交原问题及 `target`。裸编码只需指定 `kind` 为 `indicator`、`report` 或 `api`。从选项中确认报表或 API 时还须传回 `locator`。DAP 按当前身份重新核验分区与有效登记，用已核准编码在所选分区请求一次。定位符不授予权限，也不发往外部。确认登记不能证明问题中的其它业务条件，回答相应标明缺口。此交互不改变 JSON、进度轮询或指标研发请求结构。
 
-经独立批准的 [External 普通问答指标检索](ai-ask-mvp.md) 只在 `/api/ai/ask/stream` 接受已登记登录主体的明确指标问题，沿用相同请求与引用契约。指标引用使用 `assetType=indicator` 与指标编码，来源表引用使用稳定数字 ID。明确询问计算输入时，直接聚合的唯一依赖与来源字段经 DAP 一致核验后，可返回 `assetType=field`、父表 `assetId` 和 `fieldId`。未经核实的来源字段不会自动成为结果字段或计算输入。浏览器无权指定投影、工作负载、服务或代次。
+通过[对应部署模式的登记与授权](configuration.md#受信指标检索)后，[External 普通问答指标检索](ai-ask-mvp.md) 只在 `/api/ai/ask/stream` 接受已登记登录主体的明确指标问题，沿用相同请求与引用契约。指标引用使用 `assetType=indicator` 与指标编码，来源表引用使用稳定数字 ID。明确询问计算输入时，直接聚合的唯一依赖与来源字段经 DAP 一致核验后，可返回 `assetType=field`、父表 `assetId` 和 `fieldId`。未经核实的来源字段不会自动成为结果字段或计算输入。浏览器无权指定投影、工作负载、服务或代次。
 
 ### 首页推荐配置 / Homepage Recommendations
 

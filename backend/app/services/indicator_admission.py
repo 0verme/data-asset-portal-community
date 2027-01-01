@@ -26,7 +26,7 @@ from ..contracts.catalog_snapshot import canonical_bytes, content_hash
 from ..contracts.typed_indicator_search import Publication, chunk_parts, decode_wire
 from ..contracts.typed_indicator_snapshot import Digest, Wire, data_revision
 from ..db.facade import get_db_profile, resolve_db_profile_name
-from ..db.reviewed_admission import DEMO_FILE, LEGACY_FILE, read_review
+from ..db.reviewed_admission import DEMO_FILE, LEGACY_FILE, DemoContentChanged, grant_scope, read_review
 from ..security.machine_policy import private_fd, private_read
 from ..settings import get_indicator_search_dir
 from .typed_indicator_projection import ReviewedProjection, TypedIndicatorProjection, policy_binding
@@ -181,14 +181,6 @@ def _account(config, username):
     if len(rows) != 1 or rows[0][1] != username:
         raise Denied()
     return rows[0]
-
-
-def grant_scope(policy):
-    scope = policy.model_dump(mode="json", exclude={"revision"})
-    for metric in scope["metrics"]:
-        for attribute in metric["attributes"].values():
-            del attribute["digest"]
-    return scope
 
 
 @dataclass
@@ -382,6 +374,11 @@ def current(*, published=True):
             _retire(root, sequence, "binding_lost")
             raise Stale() from None
         raise
+    except DemoContentChanged:
+        # Only the trusted release values changed. A concurrent reader must
+        # reject the old publication without cancelling the operator's scope.
+        _withdraw(root, sequence)
+        raise Stale() from None
     except SnapshotError as error:
         if error.code in {"CAPTURE_TIMEOUT", "SNAPSHOT_UNAVAILABLE"}:
             raise

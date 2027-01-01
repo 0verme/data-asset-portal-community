@@ -159,6 +159,18 @@ def demo_grants(db, identities, *, rows=None):
                                          for asset in sorted(approved)])
 
 
+class DemoContentChanged(MachineError):
+    """The complete new release has the same identity and dependency scope."""
+
+
+def grant_scope(policy):
+    scope = policy.model_dump(mode="json", exclude={"revision"})
+    for metric in scope["metrics"]:
+        for attribute in metric["attributes"].values():
+            del attribute["digest"]
+    return scope
+
+
 def verify_demo_projection(db: sqlite3.Connection, directory: Path, policy, *, standard=False) -> None:
     """Require exact registered sources and per-attribute dependencies in one enrolled view."""
     from .metric_identity import is_retired
@@ -179,6 +191,8 @@ def verify_demo_projection(db: sqlite3.Connection, directory: Path, policy, *, s
                                 scopeKey=policy.scopeKey, revision=policy.revision,
                                 **demo_grants(db, ledger, rows=rows))
         if expected != policy:
+            if grant_scope(expected) == grant_scope(policy):
+                raise DemoContentChanged("DEMO_CONTENT_CHANGED")
             raise MachineError("DEMO_SCOPE_CHANGED")
     keys = ATTRIBUTES
     permitted = set()
