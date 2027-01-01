@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+from contextlib import closing
 import json
+import sqlite3
 import os
 import tempfile
 import unittest
@@ -159,6 +161,163 @@ class PersistentLineageReadTests(unittest.TestCase):
             connection.commit()
         finally:
             connection.close()
+
+    def _publish(self, ingestion="batch-1"):
+        with closing(sqlite3.connect(self.database)) as db, db:
+            db.execute(
+                "UPDATE p_lineage_snapshot SET ingestion_id=?, source_key='sample', content_hash=? "
+                "WHERE snapshot_id='active'", (ingestion, "a" * 64),
+            )
+
+    def test_switch_root_skips_counts_and_ranking_only_for_the_same_publication(self):
+        self._publish()
+        statements = []
+        original = CoreAccess.fetch_rows
+
+        def track(access, statement):
+            rows = original(access, statement)
+            statements.append((str(statement).lower(), len(rows)))
+            return rows
+
+        def read(version=None, root="table:input_a", audience="guest"):
+            statements.clear()
+            return lineage_service.get_initial_view(
+                root_id=root, depth=0, bootstrap_version=version, audience=audience,
+            )
+
+        with (
+            patch.dict(os.environ, APP_SECRET_KEY=os.urandom(32).hex()),
+            patch.object(CoreAccess, "fetch_rows", track),
+        ):
+            old = read()
+            full = list(statements)
+            self.assertNotIn("bootstrapVersion", old)
+            self.assertEqual(2, sum("count(" in sql for sql, _ in full))
+            self.assertTrue(any("lineage_incoming_ids" in sql for sql, _ in full))
+            first = read("initial", "table:out_a")
+            version = first["bootstrapVersion"]
+            self.assertEqual(old["bootstrap"], first["bootstrap"])
+            second = read(version)
+            self.assertEqual(old["graph"], second["graph"])
+            self.assertTrue(second["bootstrapUnchanged"])
+            self.assertEqual(version, second["bootstrapVersion"])
+            self.assertNotIn("bootstrap", second)
+            # One publication and one requested root. No graph expansion at depth zero.
+            self.assertEqual([1, 1], [size for _, size in statements])
+            self.assertFalse(any("count(" in sql or "lineage_incoming_ids" in sql for sql, _ in statements))
+            other = read(version, audience="other")
+            self.assertNotEqual(version, other["bootstrapVersion"])
+            self.assertEqual(old["bootstrap"], other["bootstrap"])
+            for root, notice in (
+                ("missing", "ROOT_NOT_IN_SNAPSHOT"), ("task:shared", "TABLE_VIEW_REQUIRES_TABLE_ROOT"), (None, None),
+            ):
+                value = read(version, root)
+                self.assertEqual(value["noticeCode"], notice)
+                self.assertEqual(old["bootstrap"], value["bootstrap"])
+                self.assertEqual(old["bootstrap"]["defaultRootId"], value["graph"]["rootId"])
+            self._publish("batch-2")
+            changed = read(version)
+            self.assertNotEqual(version, changed["bootstrapVersion"])
+            self.assertEqual(old["bootstrap"], changed["bootstrap"])
+            self._publish(None)
+            legacy = read(version)
+            self.assertNotIn("bootstrapVersion", legacy)
+            self.assertEqual(old, legacy)
+
+    def test_publication_read_never_combines_the_header_and_a_later_graph(self):
+        with closing(sqlite3.connect(self.database)) as db:
+            self.assertEqual("wal", db.execute("PRAGMA journal_mode=WAL").fetchone()[0])
+        reader = lineage_service.LineageDatabaseReader
+        original = reader.active_snapshot
+
+        def switch(current):
+            active = original(current)
+            with closing(sqlite3.connect(self.database)) as other, other:
+                other.execute("UPDATE p_lineage_snapshot SET generator_name='second' WHERE snapshot_id='active'")
+                other.execute("UPDATE p_lineage_node SET node_name='new' WHERE node_id='table:input_a'")
+            return active
+
+        def read():
+            return lineage_service.get_initial_view(root_id="table:input_a", depth=0)
+
+        first = read()
+        with patch.object(reader, "active_snapshot", switch):
+            self.assertEqual(first, read())
+        fresh = read()
+        self.assertEqual("second", fresh["bootstrap"]["snapshotName"])
+        self.assertEqual("new", fresh["graph"]["nodes"][0]["name"])
+
+    def test_http_version_is_bound_to_catalog_projection_and_login(self):
+        self._publish()
+        identity = None
+        with (
+            patch.dict(os.environ, APP_SECRET_KEY=os.urandom(32).hex(), PUBLIC_CATALOG_PROFILE="strict"),
+            TestClient(create_fastapi_app(
+                identity_resolver=lambda _request: identity,
+                authorization_service_instance=AuthorizationService(),
+            )) as client,
+        ):
+            def read(version):
+                response = client.get("/api/lineage/initial-view", params={
+                    "rootId": "table:input_a", "bootstrapVersion": version, "depth": 0,
+                })
+                self.assertEqual(200, response.status_code, response.text)
+                return response.json()["data"]
+
+            guest = read("initial")
+            self.assertTrue(read(guest["bootstrapVersion"])["bootstrapUnchanged"])
+            identity = Identity("admin", "user-a", session_version=1)
+            signed = read(guest["bootstrapVersion"])
+            self.assertEqual(guest["bootstrap"]["nodeCount"], signed["bootstrap"]["nodeCount"])
+            self.assertNotEqual(guest["bootstrapVersion"], signed["bootstrapVersion"])
+            self.assertTrue(read(signed["bootstrapVersion"])["bootstrapUnchanged"])
+            for identity in (Identity("admin", "user-a", session_version=2), Identity("admin", "user-b"), None):
+                self.assertIn("bootstrap", read(signed["bootstrapVersion"]))
+
+    def test_initial_view_preserves_original_legacy_timestamp_text(self):
+        value = lineage_service.get_initial_view(root_id="table:input_a", depth=2, view="detail")
+        graph = value["graph"]
+        self.assertEqual("2026-10-01T00:00:00", value["bootstrap"]["snapshotAt"])
+        self.assertEqual(value["bootstrap"]["snapshotAt"], graph["snapshot"]["generatedAt"])
+        self.assertTrue(graph["edges"])
+        self.assertEqual({"2026-10-01T00:00:00"}, {edge["generatedAt"] for edge in graph["edges"]})
+
+    def test_switch_root_on_an_atomic_job_collector_publication(self):
+        from backend.app.services.lineage_collector import build_snapshot
+
+        # collect_lineage_snapshot.py publishes a unique job snapshot and import
+        # ID in one transaction, without creating a metadata-ingestion record.
+        job = build_snapshot(
+            [("PLAN", "MAIN", "")], [("DM.RESULT", "MAIN")], job_table="jobs_2", program_table="mappings_3",
+        )
+        key = job["snapshotId"]
+        with closing(sqlite3.connect(self.database)) as db, db:
+            for table in ("p_lineage_snapshot", "p_lineage_node", "p_lineage_edge"):
+                db.execute(f"UPDATE {table} SET snapshot_id=? WHERE snapshot_id='active'", (key,))
+            db.execute(
+                "UPDATE p_lineage_snapshot SET generator_name=?, generator_version=?, import_batch_id=? "
+                "WHERE snapshot_id=?", (job["generator"]["name"], job["generator"]["version"], key, key),
+            )
+
+        def read(version, root):
+            return lineage_service.get_initial_view(
+                root_id=root, depth=0, bootstrap_version=version, audience="guest",
+            )
+
+        with patch.dict(os.environ, APP_SECRET_KEY=os.urandom(32).hex()):
+            initial = read("initial", "table:input_a")
+            version = initial["bootstrapVersion"]
+            reader = lineage_service.LineageDatabaseReader
+            with (
+                patch.object(reader, "counts", side_effect=AssertionError),
+                patch.object(reader, "default_root_id", side_effect=AssertionError),
+            ):
+                self.assertTrue(read(version, "table:out_a")["bootstrapUnchanged"])
+            with closing(sqlite3.connect(self.database)) as db, db:
+                db.execute("UPDATE p_lineage_snapshot SET generator_version='test' WHERE snapshot_id=?", (key,))
+            unknown = read(version, "table:out_a")
+            self.assertNotIn("bootstrapVersion", unknown)
+            self.assertEqual(initial["bootstrap"]["nodeCount"], unknown["bootstrap"]["nodeCount"])
 
     def test_bootstrap_and_initial_view_do_not_load_the_full_snapshot(self):
         original_fetch_rows = CoreAccess.fetch_rows

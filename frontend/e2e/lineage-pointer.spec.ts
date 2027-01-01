@@ -528,7 +528,9 @@ test("full screen keeps the truncation notice and uses the entire graph surface"
 test("find a loaded leaf, focus it at reading size and explore it without losing the original graph", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("dap-language", "en-US"));
   const queries: string[] = [];
+  let documents = 0;
   page.on("request", request => {
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) documents++;
     const path = new URL(request.url()).pathname;
     if (path === "/api/lineage/assets" || path === "/api/lineage/initial-view") queries.push(path);
   });
@@ -561,6 +563,8 @@ test("find a loaded leaf, focus it at reading size and explore it without losing
   await page.goBack();
   await expect(page).toHaveURL(previous);
   await expect(viewer.locator(".node")).toHaveCount(100);
+  expect(documents).toBe(1);
+  expect(queries).toEqual(Array(3).fill("/api/lineage/initial-view"));
 });
 
 test("parallel evidence belongs to one neighbor and can return to its node", async ({ page }) => {

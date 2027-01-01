@@ -10,6 +10,7 @@ import {
   type LineageNode,
   type LineageSubgraph,
 } from "../api/lineage.ts";
+import type { DisplayedBootstrap } from "../api/lineageInitialView.ts";
 import { buildNavigationLocation } from "../routing/location.ts";
 import type { LineageRoute } from "../routing/types.ts";
 import { ActionErrorBanner, EmptyState, ErrorState, LoadingState } from "./common/index.ts";
@@ -177,6 +178,7 @@ export function LineagePage({
     listTrigger.current = null;
   };
   const appliedRouteRef = React.useRef<string | null>(null);
+  const displayed = React.useRef<DisplayedBootstrap | null>(null);
   const requestSequenceRef = React.useRef(0);
   const searchRef = React.useRef<AbortController | null>(null);
   const routeDirection = route.direction;
@@ -185,6 +187,7 @@ export function LineagePage({
 
   const clearAccess = React.useCallback(() => {
     appliedRouteRef.current = null;
+    displayed.current = null;
     setBootstrap(null);
     onBootstrap(null);
     setLoaded(null);
@@ -215,8 +218,12 @@ export function LineagePage({
         depth: nextRoute.depth,
         view: nextRoute.view,
       };
-      const result = await getLineageInitialView({ ...request, maxNodes: MAX_NODES });
+      const result = await getLineageInitialView({ ...request, maxNodes: MAX_NODES }, displayed.current);
       if (requestSequenceRef.current !== sequence) return;
+      displayed.current = result.bootstrapVersion && result.bootstrap.status === "ready" &&
+        result.bootstrap.snapshotId === result.graph?.snapshot.snapshotId
+        ? { bootstrap: result.bootstrap, bootstrapVersion: result.bootstrapVersion }
+        : null;
       setInspectedEdgeId(null);
       setBootstrap(result.bootstrap);
       onBootstrap(result.bootstrap);
@@ -244,6 +251,7 @@ export function LineagePage({
       onRouteChange(resolvedRoute);
     } catch (cause: unknown) {
       if (isAbortError(cause) || requestSequenceRef.current !== sequence) return;
+      displayed.current = null;
       if (denied(cause)) clearAccess();
       setError(getErrorMessage(cause, ""));
     } finally {
@@ -274,9 +282,11 @@ export function LineagePage({
   React.useEffect(() => () => {
     requestSequenceRef.current += 1;
     searchRef.current?.abort();
+    displayed.current = null;
+    onBootstrap(null);
     onNodesChange([]);
     onSelectedNodeChange(null);
-  }, [onNodesChange, onSelectedNodeChange]);
+  }, [onBootstrap, onNodesChange, onSelectedNodeChange]);
 
   const openCandidate = async (candidate: LineageNode): Promise<void> => {
     const view: LineageView = candidate.kind === "task" ? "detail" : pendingFilters.view;
@@ -600,7 +610,20 @@ export function LineagePage({
           edge={inspectedEdge} onInspectEdge={inspectEdge} onClose={closeDetail} onSelect={listView ? inspectNode : id => locateNode(id, "inspector")} onBack={() => setInspectedEdgeId(null)}>
           {selected.id !== graph.rootId && !pending && <a className="lineage-reroot" href={buildNavigationLocation({
             module: "lineage", routes: { lineage: { ...applied, rootId: selected.id } },
-          }).url}>{t("explore.reRoot")}</a>}
+          }).url} onClick={(event) => {
+            if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey ||
+              event.altKey || event.shiftKey) return;
+            // Same-path filter updates replace history. An explicit link must
+            // keep a Back entry, including when the new root falls back.
+            try {
+              window.history.pushState({}, "", event.currentTarget.href);
+            } catch {
+              return; // Let the browser follow the ordinary link.
+            }
+            event.preventDefault();
+            closeDetail();
+            onRouteChange({ ...applied, rootId: selected.id });
+          }}>{t("explore.reRoot")}</a>}
           {canAnalyze && selected.kind === "table" && <Button size="sm" disabled={pending} onClick={() => setImpactRoot(selected)}><Icon name="link" size={14} />{t("impact.title")}</Button>}
           {canAnalyze && selected.kind === "table" && typeof selected.attributes["environment"] === "string" &&
             typeof selected.attributes["sourceProfile"] === "string" && resolveLineageNodeSchema(selected) && <Button size="sm" onClick={() => {

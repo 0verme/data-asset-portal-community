@@ -152,7 +152,8 @@ test("lineage initialization uses one coalesced initial-view request", async () 
   assert.match(page, /getLineageInitialView/);
   assert.doesNotMatch(page, /getLineageBootstrap|getLineageSubgraph/);
   assert.match(page, /requestSequenceRef\.current \+= 1/);
-  assert.match(api, /createInFlightRequestGroup/);
+  assert.doesNotMatch(api, /createInFlightRequestGroup/);
+  assert.match(api, /requestRemote/);
   assert.match(api, /\/lineage\/initial-view/);
 });
 

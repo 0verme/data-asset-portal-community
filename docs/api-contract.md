@@ -1643,6 +1643,12 @@ Base Path: `/api/lineage`
 
 血缘首页、子图和影响分析按活动快照的有效生成时刻、快照编号依次降序选择。新发布的 `snapshotAt` 和 `generatedAt` 使用带 `+00:00` 偏移的 UTC 时间，保留微秒。边的时刻可与快照不同。历史记录缺少精确时间时仍返回原有时间，调用方不能假定无偏移的历史值属于某个时区。
 
+只有 `initial-view` 接受可选的 `bootstrapVersion`。省略时沿用原有响应。需要连续换根时，首次发送 `bootstrapVersion=initial`，保留本次完整响应中可选的 `data.bootstrapVersion` 和对应的 `bootstrap`。该版本只用于判断当前页面显示的初始化信息能否复用，不能用于授权或指定历史快照。
+
+再次请求时，同时传入该版本和明确的 `rootId`。服务仍会验证当前访问范围，并从同一数据库快照读取发布记录和子图。仅当发布身份、读取范围和推荐信息一致，且请求的根在指定视图中有效时，响应才可省略 `bootstrap`，返回 `bootstrapUnchanged: true`、相同的 `bootstrapVersion`、`graph` 和 `noticeCode`。收到精简响应时须核对版本、根和快照编号。
+
+正式元数据导入及调度采集器原子发布的作业快照可以使用版本。没有版本、发布变动、无有效根或无法确认发布身份时返回完整响应。演示种子可在同一编号下补录关系，因此每次仍按实际数据计算统计和默认根。收到完整响应时丢弃旧版本。切换账号或离开页面后也不再使用旧版本。
+
 `initial-view` 与 `subgraph` 参数：
 
 | 参数 | 取值 | 默认值 | 说明 |
@@ -1656,7 +1662,7 @@ Base Path: `/api/lineage`
 响应 `data` 包含 `snapshot`、`rootId`、`view`、`nodes`、`edges`、`truncated` 。表图包含 `businessFactStatus`，每条显式事实携带 `programId` 与 `viaJobs`；公共读模型过滤内部诊断。上游遍历遇到
 `DWF` 或 `DWS_DWF` 表后停止该分支；下游遍历不应用此截止规则。
 
-`initial-view` 响应 `data` 包含 `bootstrap`、`graph` 和 `noticeCode`。`bootstrap` 与
+默认情况下，`initial-view` 响应 `data` 包含 `bootstrap`、`graph` 和 `noticeCode`。`bootstrap` 与
 `bootstrap` 接口字段一致；快照可用时 `graph` 与 `subgraph` 响应一致，不可用或为空时
 为 `null`。URL 中的根节点已失效或作业节点误用于表级视图时，接口在同一次快照读取内
 回退到默认表节点，并分别返回 `ROOT_NOT_IN_SNAPSHOT` 或

@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 
 from ...application import RequestContext
 from ...authorization.permissions import ADMIN_ROLE
+from ...settings import get_public_catalog_profile
 from ...contracts.lineage_impact import ImpactKind, ImpactResponse
 from ...services.lineage_impact import get_impact
 from ...contracts import LineageResponse, validate_contract
@@ -25,7 +26,7 @@ from ..dependencies import (
     require_public_catalog_access,
 )
 from ..errors import _service_error_response
-from ..public_catalog import profile_for_request, redact_public_lineage
+from ..public_catalog import catalog_access_for_request, profile_for_request, redact_public_lineage
 from demo.lineage_showcase import lineage_showcase
 
 
@@ -45,10 +46,12 @@ class _LineageServiceAdapter:
         return get_lineage_subgraph(root_id, direction, depth, max_nodes, view)
 
     @staticmethod
-    def get_initial_view(root_id, direction, depth, max_nodes, view, use_showcase_default):
+    def get_initial_view(root_id, direction, depth, max_nodes, view, use_showcase_default, *,
+                         bootstrap_version=None, audience=None):
         return get_lineage_initial_view(
             root_id, direction, depth, max_nodes, view,
             showcase=lineage_showcase, use_showcase_default=use_showcase_default,
+            bootstrap_version=bootstrap_version, audience=audience,
         )
 
 
@@ -145,15 +148,35 @@ def _register_lineage_routes(app: FastAPI, service: Any) -> None:
         max_nodes: str | None = Query(default=None, alias="maxNodes"),
         view: str | None = Query(default=None),
         use_showcase_default: bool = Query(default=False, alias="useShowcaseDefault"),
+        bootstrap_version: str | None = Query(default=None, alias="bootstrapVersion"),
         current_service: Any = Depends(get_service),
         context: RequestContext = Depends(get_request_context),
         authorization: Any = Depends(get_authorization_service),
     ):
         try:
-            data = current_service.get_initial_view(
-                root_id, direction, depth, max_nodes, view, use_showcase_default
-            )
-            profile = profile_for_request(context, authorization)
+            args = (root_id, direction, depth, max_nodes, view, use_showcase_default)
+            if bootstrap_version is None:
+                data = current_service.get_initial_view(*args)
+                profile = profile_for_request(context, authorization)
+            else:
+                # The request's identity is a version hint, never authorization.
+                # Resolve the actual projection after the read as for a full response.
+                identity = context.identity
+                audience = (
+                    ("internal", identity.user, identity.role, identity.session_version)
+                    if identity else (get_public_catalog_profile(), None, None, None)
+                )
+                data = current_service.get_initial_view(
+                    *args, bootstrap_version=bootstrap_version, audience=audience,
+                )
+                profile, subject = catalog_access_for_request(context, authorization)
+                if (profile, subject.username if subject else None, subject.role_code if subject else None) != audience[:3]:
+                    # The signed identity no longer matches the current subject.
+                    # Do not let an obsolete view reuse previously displayed data.
+                    if data.get("bootstrapUnchanged"):
+                        data = current_service.get_initial_view(*args)
+                        profile = profile_for_request(context, authorization)
+                    data.pop("bootstrapVersion", None)
             data = redact_public_lineage(data, profile=profile)
         except LineageValidationError as error:
             return error_response(error)
