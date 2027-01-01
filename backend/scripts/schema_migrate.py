@@ -146,9 +146,22 @@ def main(argv=None):
     except KeyError as exc:
         raise ValueError(f"unsupported database type for schema management: {config['type']}") from exc
 
-    connection = connect_with_profile(args.profile)
+    sqlite_verify = args.command == "verify" and dialect == "sqlite"
+    registration = None
+    if sqlite_verify and config.get("metric_identity_dir") and config["database"] != ":memory:":
+        from app.migrations.registered_schema import SQLiteRegistration
+
+        registration = SQLiteRegistration.capture(config)
+        # Keep the Provider's lock and catalog functions, but never checkpoint
+        # outstanding WAL frames on the last connection's exit.
+        connection = connect_with_profile(args.profile, config={**config, "_sqlite_verify_readonly": True})
+    else:
+        connection = connect_with_profile(args.profile)
     applied_results = []
     try:
+        if sqlite_verify:
+            # The ledger, reflected schema and any registration must describe one snapshot.
+            connection.execute("BEGIN")
         try:
             revision = current_revision(connection, config)
         except EmptyRevisionLedgerError:
@@ -203,7 +216,8 @@ def main(argv=None):
                 )
             elif dialect == "sqlite" and revision == head:
                 compatibility = verify_schema(
-                    connection, config, dialect, args.root, allow_sqlite_0017=True
+                    connection, config, dialect, args.root,
+                    allow_sqlite_0017=True, sqlite_registration=registration,
                 )
                 verified = revision
             else:
