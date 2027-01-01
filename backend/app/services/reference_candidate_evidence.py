@@ -14,7 +14,7 @@ from ..contracts.reconciliation import digest, instant
 from ..db.code_ownership import ExactCode
 from ..db.lineage_time import publication_time
 from ..db.reconciliation_v1 import batch
-from ..db.reference_directory import DirectoryDigest, pair
+from ..db.reference_directory import AsciiDirectoryKey, pair
 from ..db.tables import asset_table, lineage_edge, lineage_node, lineage_snapshot
 from .reference_candidate_index import CLASSIFIER, db
 
@@ -156,7 +156,8 @@ def _snapshot_match():
     s, p = lineage_snapshot.c, pair.c
     collector, version = lineage.PAIRED_TOOLKIT_COLLECTOR
     return and_(
-        s.snapshot_id == p.snapshot_id, ExactCode(s.snapshot_id) == ExactCode(p.snapshot_id),
+        s.snapshot_id == AsciiDirectoryKey(p.snapshot_id),
+        ExactCode(s.snapshot_id) == ExactCode(p.snapshot_id),
         s.generator_name == collector, s.generator_version == version,
     )
 
@@ -191,7 +192,7 @@ _PAIR_HINT = "/*+ JOIN_INDEX(p_lineage_edge idx_p_lineage_edge_pair) */"
 def _edge_match():
     p, edge = pair.c, lineage_edge.c
     return [
-        and_(a == b, ExactCode(a) == ExactCode(b)) for a, b in (
+        and_(a == AsciiDirectoryKey(b), ExactCode(a) == ExactCode(b)) for a, b in (
             (edge.snapshot_id, p.snapshot_id), (edge.source_node_id, p.source_node_id),
             (edge.target_node_id, p.target_node_id),
         )
@@ -326,7 +327,7 @@ def evaluate(config, records, error, *, window=None, confirm=False):
     if display:
         for entry in db.fetch_rows(
             select(pair, batch.c.content_hash, batch.c.header_json)
-            .select_from(pair.join(batch, batch.c.batch_key == DirectoryDigest(p.batch_key)))
+            .select_from(pair.join(batch, batch.c.batch_key == AsciiDirectoryKey(p.batch_key)))
             .where(where, visible).order_by(p.position_no)
         ):
             shown[entry["position_no"]] = _detail(

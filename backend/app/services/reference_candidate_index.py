@@ -13,7 +13,7 @@ from ..contracts.reference_candidates import PilotScope
 from ..db.facade import database_transaction
 from ..db.reconciliation_v1 import batch, row, target
 from ..db.reference_candidates import binding, decision, release, scope
-from ..db.reference_directory import FORMAT, SLOT, DirectoryDigest, current, directory, inventory, pair, source
+from ..db.reference_directory import FORMAT, SLOT, AsciiDirectoryKey, current, directory, inventory, pair, source
 from ..db.service import CoreAccess
 
 CLASSIFIER = "reconciliation-suppression-v2"
@@ -84,7 +84,7 @@ def _scoped_name(config, name):
 def _selected_rows(access, scope_key, config):
     """Resolve the two observation clocks during admission, never on a page read."""
     records = access.fetch_rows(
-        select(batch).join(release, batch.c.batch_key == DirectoryDigest(release.c.batch_key))
+        select(batch).join(release, batch.c.batch_key == AsciiDirectoryKey(release.c.batch_key))
         .where(release.c.scope_key == scope_key)
         .order_by(batch.c.generated_at, batch.c.batch_key)
     )
@@ -98,7 +98,7 @@ def _selected_rows(access, scope_key, config):
     full_keys = [key for group in fulls.values() for key in group]
     coverages = defaultdict(list)
     for r in access.fetch_rows(
-        select(target.c.batch_key, target.c.target_table).join(release, target.c.batch_key == DirectoryDigest(release.c.batch_key))
+        select(target.c.batch_key, target.c.target_table).join(release, target.c.batch_key == AsciiDirectoryKey(release.c.batch_key))
         .where(release.c.scope_key == scope_key)
     ):
         key, name = r["batch_key"], r["target_table"]

@@ -70,30 +70,31 @@ pair = Table(
 TABLES = (directory, source, pair)
 
 
-class DirectoryDigest(FunctionElement):
-    """Look up hexadecimal digests across legacy MySQL table collations."""
+class AsciiDirectoryKey(FunctionElement):
+    """Match generated ASCII identifiers across legacy MySQL collations."""
 
-    type = String(64)
+    type = String()
     inherit_cache = True
 
 
-@compiles(DirectoryDigest)
-def _digest(element, compiler, **kw):
+@compiles(AsciiDirectoryKey)
+def _directory_key(element, compiler, **kw):
     (column,) = element.clauses
     return compiler.process(column, **kw)
 
 
-@compiles(DirectoryDigest, "mysql")
-def _mysql_digest(element, compiler, **kw):
+@compiles(AsciiDirectoryKey, "mysql")
+def _mysql_directory_key(element, compiler, **kw):
     # A binary comparison forces a scan of the indexed utf8mb4 column.
-    # Convert the driving digest only. Both spellings use lowercase hex.
+    # Convert only the driving side. Keys are digests, metadata snapshot
+    # IDs or URL-encoded table IDs. Preserve all 256 possible characters.
     (column,) = element.clauses
-    return compiler.process(cast(column, mysql.CHAR(64, charset="ascii")), **kw)
+    return compiler.process(cast(column, mysql.CHAR(charset="ascii")), **kw)
 
 
 def _count(table):
     return select(func.count(table.c.scope_key)).where(
-        table.c.scope_key == DirectoryDigest(scope.c.scope_key),
+        table.c.scope_key == AsciiDirectoryKey(scope.c.scope_key),
     ).correlate(scope).scalar_subquery()
 
 
@@ -108,7 +109,7 @@ def inventory(*, verify=False):
         directory.c.format_version, directory.c.source_count, directory.c.pair_count,
         directory.c.latest_error_json, directory.c.release_count,
         _count(release).label("admitted"), *extra,
-    ).select_from(scope.outerjoin(directory, directory.c.scope_key == DirectoryDigest(scope.c.scope_key)))
+    ).select_from(scope.outerjoin(directory, directory.c.scope_key == AsciiDirectoryKey(scope.c.scope_key)))
 
 
 def current(record):
