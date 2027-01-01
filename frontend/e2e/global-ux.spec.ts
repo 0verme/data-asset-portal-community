@@ -952,6 +952,21 @@ test.describe("Remote UX lineage", () => {
     const original = page.url();
     let release!: () => void;
     const pending = new Promise<void>(resolve => { release = resolve; });
+    // Exercise a late successful response even if the transport cannot cancel
+    // an already dispatched request. Verify the real caller did ask to cancel.
+    await page.evaluate(() => {
+      const send = window.fetch.bind(window);
+      window.fetch = (input, init) => {
+        const url = new URL(input instanceof Request ? input.url : String(input), location.href);
+        if (url.pathname !== "/api/lineage/initial-view" || url.searchParams.get("rootId") !== "other") {
+          return send(input, init);
+        }
+        init?.signal?.addEventListener("abort", () => {
+          document.documentElement.dataset.lineageCancelled = "yes";
+        }, { once: true });
+        return send(input, { ...init, signal: null });
+      };
+    });
     const requested = page.waitForRequest(request => request.url().includes("rootId=other") && request.url().includes("initial-view"));
     await page.route("**/api/lineage/initial-view?**rootId=other**", async route => {
       await pending;
@@ -965,6 +980,7 @@ test.describe("Remote UX lineage", () => {
     await page.goBack();
     await expect(page).toHaveURL(original);
     await expect(page.locator(".lineage-card")).toHaveAttribute("aria-busy", "false");
+    await expect(page.locator("html")).toHaveAttribute("data-lineage-cancelled", "yes");
     const response = page.waitForResponse(result => result.url().includes("rootId=other"));
     release();
     await (await response).finished();
