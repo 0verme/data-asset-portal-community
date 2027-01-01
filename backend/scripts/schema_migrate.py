@@ -105,6 +105,23 @@ def _alembic_upgrade(profile: str):
     command.upgrade(config, "head")
 
 
+def _directory_ready(connection, profile: str, config: dict) -> bool:
+    """Inspect one pilot in the same read-only transaction as schema verification."""
+    from contextlib import closing
+
+    from app.db.core import _compile_for_jdbc
+    from app.db.reference_directory import SLOT, current, inventory
+
+    statement = inventory(verify=True)
+    sql, params, _ = _compile_for_jdbc(profile, statement, config=config)
+    if params:
+        raise RuntimeError("Unexpected parameters in the reference directory inventory")
+    columns = list(statement.selected_columns.keys())
+    with closing(connection.cursor()) as cursor:
+        cursor.execute(sql)
+        return all(current(dict(zip(columns, row, strict=True))) for row in cursor.fetchall() if row[0] == SLOT)
+
+
 def main(argv=None):
     args = _parser().parse_args(argv)
     if args.command == "head":
@@ -224,6 +241,8 @@ def main(argv=None):
                 verified = verify_database(connection, config, dialect, args.root)
             if verified is None:
                 raise RuntimeError("database schema is present but Alembic baseline is not stamped")
+            if not _directory_ready(connection, args.profile, config):
+                raise RuntimeError("Static source directory is stale. Run apply to rebuild it.")
             print(f"verify=ok revision={verified}")
             if compatibility:
                 print(f"compatibility={compatibility}")
@@ -257,6 +276,17 @@ def main(argv=None):
 
     if config["type"] != "gaussdb":
         _alembic_upgrade(args.profile)
+    from contextlib import closing
+
+    # A rolled-back application can admit new releases without maintaining
+    # ranks. Always check the pilot, even when the DDL is already current.
+    with closing(connect_with_profile(args.profile)) as current:
+        ready = _directory_ready(current, args.profile, config)
+    if not ready:
+        from app.services.reference_candidate_index import prepare_directory
+
+        prepare_directory(args.profile)
+
     from app.authorization.persistence import seed_rbac_for_profile
     from app.navigation.persistence import seed_menus_for_profile
 

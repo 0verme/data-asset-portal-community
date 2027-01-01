@@ -1122,7 +1122,7 @@ def _reflected_index(
     return index
 
 
-def _sqlite_status_collation(ddl: str) -> str:
+def _sqlite_column_collation(ddl: str, key: str) -> str:
     """Read only the column's own COLLATE. table_xinfo does not expose it."""
     if "collate" not in ddl.lower():
         return "BINARY"
@@ -1143,7 +1143,7 @@ def _sqlite_status_collation(ddl: str) -> str:
         if token.startswith(("--", "/*")):
             continue
         if depth == 1 and token in (",", ")"):
-            if column and name(column[0]).lower() == "status_code":
+            if column and name(column[0]).lower() == key:
                 # SQLite uses the last column constraint if COLLATE is repeated.
                 for i in range(len(column) - 2, 0, -1):
                     if column[i].lower() == "collate":
@@ -1203,10 +1203,16 @@ def _reflect_sqlite(connection, expected: SchemaModel) -> SchemaModel:
             # A generated column is hidden from table_info but occupies the
             # same name and cannot serve as an independently writable clock.
             lineage = name in {"p_lineage_snapshot", "p_lineage_edge"}
-            status_collation = "BINARY"
-            if name == "p_lineage_snapshot":
+            collations = {}
+            lookup_columns = {
+                "p_lineage_snapshot": ("status_code",),
+                "p_lineage_edge": ("snapshot_id", "source_node_id", "target_node_id"),
+                "p_ref_source": ("scope_key",),
+            }.get(name)
+            if lookup_columns:
                 cursor.execute("SELECT sql FROM dwp.sqlite_master WHERE type='table' AND name=? COLLATE NOCASE", (name,))
-                status_collation = _sqlite_status_collation(cursor.fetchone()[0])
+                ddl = cursor.fetchone()[0]
+                collations = {key: _sqlite_column_collation(ddl, key) for key in lookup_columns}
             pragma = "table_xinfo" if lineage else "table_info"
             cursor.execute(f"PRAGMA dwp.{pragma}({_sqlite_identifier(name)})")
             primary_key_columns = []
@@ -1251,9 +1257,7 @@ def _reflect_sqlite(connection, expected: SchemaModel) -> SchemaModel:
                     columns = tuple(item[2].lower() for item in keys if item[2] is not None)
                     ordinary = not row[4] and len(columns) == len(keys)
                     usable = tuple(
-                        ordinary and str(item[4]).upper() == (
-                            status_collation if (item[2] or "").lower() == "status_code" else "BINARY"
-                        )
+                        ordinary and str(item[4]).upper() == collations.get((item[2] or "").lower(), "BINARY")
                         for item in keys
                     )
                     rowid = rowid_is_id and any(not item[5] and item[1] == -1 for item in parts)
@@ -1440,14 +1444,19 @@ def _reflection_metadata_queries(config: dict) -> tuple[ReflectionQuery, ...]:
                 "SELECT t.relname, i.relname, ix.indisunique, ix.indkey, ix.indrelid, "
                 "CASE WHEN ix.indisvalid AND ix.indisready AND ix.indpred IS NULL "
                 "AND ix.indexprs IS NULL AND am.amname='btree' "
-                # The collatable lookup keys we require are leading keys.
-                # An unrelated trailing column can use a different collation.
-                "AND (t.relname NOT IN ('p_operation_log','p_lineage_snapshot') OR ix.indcollation[0]=a.attcollation) "
+                # Check only the required prefix, not trailing covering columns.
+                "AND (t.relname NOT IN ('p_operation_log','p_lineage_snapshot','p_ref_source','p_lineage_edge') "
+                "OR ix.indcollation[0]=a.attcollation) "
+                "AND CASE WHEN t.relname='p_lineage_edge' AND a.attname='snapshot_id' "
+                "AND src.attname='source_node_id' AND dst.attname='target_node_id' "
+                "THEN ix.indcollation[1]=src.attcollation AND ix.indcollation[2]=dst.attcollation ELSE TRUE END "
                 "THEN 1 ELSE 0 END, ix.indoption "
                 "FROM pg_class t JOIN pg_namespace n ON n.oid=t.relnamespace "
                 "JOIN pg_index ix ON t.oid=ix.indrelid JOIN pg_class i ON i.oid=ix.indexrelid "
                 "JOIN pg_am am ON am.oid=i.relam "
                 "LEFT JOIN pg_attribute a ON a.attrelid=t.oid AND a.attnum=ix.indkey[0] "
+                "LEFT JOIN pg_attribute src ON src.attrelid=t.oid AND src.attnum=ix.indkey[1] "
+                "LEFT JOIN pg_attribute dst ON dst.attrelid=t.oid AND dst.attnum=ix.indkey[2] "
                 "WHERE n.nspname=" + placeholder + " AND t.relkind='r' "
                 "ORDER BY t.relname,i.relname",
                 (schema,),
@@ -1915,6 +1924,8 @@ LOOKUP_INDEXES = {
     ("p_operation_log", "idx_p_operation_log_object"),
     ("p_operation_log", "idx_p_operation_log_remark"),
     ("p_lineage_snapshot", "idx_p_lineage_status"),
+    ("p_lineage_edge", "idx_p_lineage_edge_pair"),
+    ("p_ref_source", "idx_ref_source_page"),
 }
 
 

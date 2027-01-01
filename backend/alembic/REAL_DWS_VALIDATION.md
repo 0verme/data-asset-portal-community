@@ -88,6 +88,12 @@ On an isolated 0035 restore, run all six catalog checks with the target DWS driv
 
 Exercise fresh installation, a partial upgrade, a compatible covering index and conflicting definitions on separate copies. Check the ledger, repeat apply and confirm that legacy rows remain unchanged. Publish timestamps with an offset and one microsecond apart. Check independent edge times, evidence pairing and an application rollback with the extra objects retained.
 
+## 0037 to 0039 preflight
+
+Use an isolated 0036 restore with synthetic admissions and decisions. Check all six catalog queries and schema normalization with the target driver. Compare the plans for a single pair under a high fan-out source and for the first and last candidate pages. Record data redistribution, index space, lock duration, directory rebuild time and write costs. Verify replication of the directory header and hash distribution by candidate key for both detail tables.
+
+Exercise a fresh install, an interrupted apply, an equivalent index and a conflicting name on separate copies. Check the ledger, repeat apply and verify the directory counts. Test a concurrent review and release under repeatable read, including a forced serialization abort. Compare evidence revisions, scope, conflicts and prior decisions before and after migration. Retain the new objects during an application rollback, admit a late release on the older writer and exercise recovery with apply and verify.
+
 ## GaussDB timestamp default normalization check
 
 1. Use a restorable non-production validation copy with a valid DWS baseline and ledger. Confirm the profile's physical schema is the intended `dap` schema; do not probe other business schemas.

@@ -465,6 +465,7 @@ lineage_edge = _table(
     Column("diagnostics_json", Text),
     Column("generated_at_utc", TIMESTAMP().with_variant(DATETIME(fsp=6), "mysql")),
     Index("idx_p_lineage_impact_source", "snapshot_id", "kind_code", "source_node_id", "edge_id"),
+    Index("idx_p_lineage_edge_pair", "snapshot_id", "source_node_id", "target_node_id"),
 )
 
 operation_log = _table(

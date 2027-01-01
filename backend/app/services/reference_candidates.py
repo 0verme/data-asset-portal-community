@@ -8,15 +8,16 @@ from sqlalchemy import BigInteger, and_, func, literal, select
 from ..application import resolve_actor
 from ..application.errors import ApplicationError
 from ..contracts.reconciliation import digest
-from ..db.facade import database_transaction
+from ..db.facade import database_read_snapshot, database_transaction
 from ..db.reconciliation_v1 import batch
 from ..db.reference_candidates import decision, evidence, scope
+from ..db.reference_directory import source
 from ..db.tables import lineage_node
+from ..db.write_conflicts import is_serialization_failure
 from .audit_scope import audit_actor_matches, audit_replay
 from .operation_log_service import OPERATION_TYPE_CREATE, OPERATION_TYPE_UPDATE, operation_log_service
-from .reference_candidate_evidence import (
-    SLOT, CandidateUnavailable, db, discover, evidence_revision, read_scope,
-)
+from .reference_candidate_evidence import evaluate
+from .reference_candidate_index import SLOT, CandidateUnavailable, current_directory, db, read_scope
 
 MODULE = "静态来源候选"
 
@@ -56,7 +57,7 @@ def configure(config):
     return {"scopeKey": key, "scope": canonical}
 
 
-def _latest(scope_key, candidate_key=None):
+def _latest(scope_key, candidate_key=None, *, keys=None):
     if candidate_key:
         return db.fetch_rows(
             select(decision).where(decision.c.scope_key == scope_key, decision.c.candidate_key == candidate_key)
@@ -64,7 +65,8 @@ def _latest(scope_key, candidate_key=None):
         )
     versions = (
         select(decision.c.candidate_key, func.max(decision.c.version).label("version"))
-        .where(decision.c.scope_key == scope_key).group_by(decision.c.candidate_key).subquery()
+        .where(decision.c.scope_key == scope_key, decision.c.candidate_key.in_(keys))
+        .group_by(decision.c.candidate_key).subquery()
     )
     return db.fetch_rows(select(decision).join(versions, and_(
         decision.c.candidate_key == versions.c.candidate_key, decision.c.version == versions.c.version,
@@ -86,63 +88,76 @@ def _event(record):
     )
 
 
-def _candidate(scope_key, source, relations, previous):
-    ready = [r for r in relations if r["state"] == "READY"]
-    revision = evidence_revision(relations)
-    if previous is None:
-        state = "PENDING"
-    elif not previous["classification"]:
-        state = "REVOKED"
-    else:
-        state = "CONFIRMED" if revision == previous["evidence_revision"] else "NEEDS_REVIEW"
-    asset_ids = {r["sourceAssetId"] for r in relations if r["sourceAssetId"] is not None}
-    return dict(
-        key=digest([scope_key, source]), sourceTable=source, relationCount=len(relations),
-        sourceAssetId=next(iter(asset_ids)) if len(asset_ids) == 1 else None,
-        classification=previous["classification"] if previous else None,
-        version=previous["version"] if previous else 0,
-        reviewState=state, canConfirm=bool(ready), evidenceRevision=revision,
+def _page(record, page, size):
+    offset = (page - 1) * size
+    if offset >= (record["source_count"] or 0):
+        return []
+    return db.fetch_rows(
+        select(source).where(
+            source.c.scope_key == record["scope_key"], source.c.position_no.between(offset + 1, offset + size),
+        ).order_by(source.c.position_no)
     )
 
 
 def list_page(page, size):
-    with database_transaction():
-        scope_key, config = read_scope()
+    with database_read_snapshot():
+        record, config = current_directory()
         if config is None:
             return dict(state="NOT_CONFIGURED", scope=None, items=[], total=0)
-        found, error, connected = discover(scope_key, config)
-        saved = {r["source_table"]: r for r in _latest(scope_key)}
-        sources = sorted(found.keys() | saved.keys())
-        results = [
-            _candidate(scope_key, source, found.get(source, ()), saved.get(source))
-            for source in sources[(page - 1) * size:page * size]
-        ]
-        return dict(state="UNAVAILABLE" if error else "READY" if connected else "NOT_CONNECTED",
-                    scope=config.model_dump(), latestError=error, items=results, total=len(sources))
+        error = json.loads(record["latest_error_json"]) if record["latest_error_json"] else None
+        selected = _page(record, page, size)
+        results = []
+        if selected:
+            keys = [item["candidate_key"] for item in selected]
+            saved = {
+                v["candidate_key"]: v for v in _latest(record["scope_key"], keys=keys)
+            }
+            summaries, _ = evaluate(config, selected, error)
+            results = [summaries[key].candidate(saved.get(key)) for key in keys]
+        return dict(state="UNAVAILABLE" if error else "READY" if record["admitted"] else "NOT_CONNECTED",
+                    scope=config.model_dump(), latestError=error, items=results, total=record["source_count"] or 0)
 
 
-def _find(scope_key, config, key, previous):
+def _find(record, config, key, previous, *, page=None, size=None, confirm=False):
     if config is None:
         raise CandidateMissing("候选不可用")
-    found, _, _ = discover(scope_key, config)
-    source = previous["source_table"] if previous else next(
-        (name for name in found if digest([scope_key, name]) == key), None
-    )
-    if source is None:
+    rows = db.fetch_rows(select(source).where(
+        source.c.scope_key == record["scope_key"], source.c.candidate_key == key,
+    ))
+    if not rows:
         raise CandidateMissing("候选不可用")
-    relations = found.get(source, ())
-    return _candidate(scope_key, source, relations, previous), relations
+    count = rows[0]["relation_count"]
+    window = None
+    if not confirm and (page - 1) * size < count:
+        window = ((page - 1) * size + 1, min(count, page * size))
+    error = json.loads(record["latest_error_json"]) if record["latest_error_json"] else None
+    summaries, relations = evaluate(config, rows, error, window=window, confirm=confirm)
+    return summaries[key].candidate(previous), relations
 
 
 def detail(key, page, size):
-    with database_transaction():
-        scope_key, config = read_scope()
-        previous = _latest(scope_key, key)
-        candidate, relations = _find(scope_key, config, key, previous[0] if previous else None)
-        return dict(**candidate, evidence=relations[(page - 1) * size:page * size])
+    with database_read_snapshot():
+        record, config = current_directory()
+        if not record:
+            raise CandidateMissing("候选不可用")
+        previous = _latest(record["scope_key"], key)
+        candidate, evidence_page = _find(record, config, key, previous[0] if previous else None, page=page, size=size)
+        return dict(**candidate, evidence=evidence_page)
 
 
 def change(key, body, idempotency_key):
+    # A concurrent publication or decision can win the scope update after
+    # PostgreSQL has assigned the review snapshot. Retry an explicit abort
+    # once in a new transaction, including the original replay check.
+    try:
+        return _change(key, body, idempotency_key)
+    except CandidateUnavailable as error:
+        if not is_serialization_failure(error):
+            raise
+    return _change(key, body, idempotency_key)
+
+
+def _change(key, body, idempotency_key):
     actor_id = resolve_actor().id
 
     def matches_owner(user):
@@ -160,7 +175,7 @@ def change(key, body, idempotency_key):
         matches_owner,
     )
     request_hash = digest(body.model_dump())
-    with database_transaction() as transaction:
+    with database_transaction(repeatable_read=True) as transaction:
         scope_key, config = read_scope(lock=True)
         if config is None:
             raise CandidateMissing("候选不可用")
@@ -177,7 +192,8 @@ def change(key, body, idempotency_key):
         if body.expectedVersion != version:
             raise CandidateConflict("决策版本已变，请刷新候选")
         if body.action == "confirm":
-            candidate, relations = _find(scope_key, config, key, previous)
+            directory, _ = current_directory()
+            candidate, ready = _find(directory, config, key, previous, confirm=True)
             if not candidate["canConfirm"] or candidate["evidenceRevision"] != body.evidenceRevision:
                 raise CandidateConflict("有效证据已变化，请刷新候选")
             if previous and (
@@ -185,7 +201,6 @@ def change(key, body, idempotency_key):
             ) == (body.classification, body.evidenceRevision):
                 raise CandidateConflict("当前证据和分类已经确认")
             source, revision = candidate["sourceTable"], body.evidenceRevision
-            ready = [r for r in relations if r["state"] == "READY"]
             asset_id = ready[0]["sourceAssetId"]
             evidence_version = version + 1
         else:

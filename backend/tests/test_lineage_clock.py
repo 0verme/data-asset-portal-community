@@ -18,7 +18,7 @@ from backend.app.migrations.lineage_clock import CLOCK, LOOKUP, SNAPSHOT, missin
 from backend.app.migrations.schema import _lineage_clock_type, baseline_schema, reflect_schema, verify_schema
 from backend.app.services.lineage_database_reader import LineageDatabaseReader
 from backend.tests.dws_fake_database import FakeDwsDatabase
-from backend.tests.test_field_mapping_filter_index_migration import _prepare_database, _run_apply
+from backend.tests.test_field_mapping_filter_index_migration import HEAD_REVISION, _prepare_database, _run_apply
 
 PREVIOUS, REVISION = "0035_log_filters", "0036_lineage_clock"
 EDGE = "p_lineage_edge"
@@ -126,7 +126,7 @@ class ClockUpgradeTests(unittest.TestCase):
                 for _ in range(2):
                     result = _run_apply(config)
                     self.assertEqual(0, result.returncode, result.stderr)
-                    self.assertEqual((REVISION,), db.execute("SELECT version_num FROM alembic_version").fetchone())
+                    self.assertEqual((HEAD_REVISION,), db.execute("SELECT version_num FROM alembic_version").fetchone())
                     self.assertNotIn(LOOKUP.name, [r[1] for r in db.execute(f"PRAGMA index_list({SNAPSHOT})")])
                     self.assertEqual(
                         [("2026-12-01 04:01:00", None)],

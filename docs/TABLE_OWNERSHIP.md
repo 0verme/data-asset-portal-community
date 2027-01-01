@@ -22,7 +22,7 @@
 | governanceTodos | `p_governance_todo`, `p_governance_todo_asset`, `p_governance_todo_event` |
 | 资产体检报告 | `p_health_binding`, `p_health_report`, `p_health_finding`, `p_health_tracking`, `p_health_receipt` |
 | 手工码表登记 | `p_manual_code_table`, `p_manual_code_registration`, `p_manual_code_table_standard` |
-| 静态来源候选 | `p_ref_candidate_scope`, `p_ref_candidate_release`, `p_ref_candidate_binding`, `p_ref_candidate_decision`, `p_ref_candidate_evidence` |
+| 静态来源候选 | `p_ref_candidate_scope`, `p_ref_candidate_release`, `p_ref_candidate_binding`, `p_ref_candidate_decision`, `p_ref_candidate_evidence`, `p_ref_directory`, `p_ref_source`, `p_ref_pair` |
 | lineage | `p_lineage_snapshot`, `p_lineage_node`, `p_lineage_edge` |
 | 依赖对账 | `p_recon_batch`, `p_recon_target`, `p_recon_row` |
 | 血缘审计 | `p_audit_batch`, `p_audit_fact` |
