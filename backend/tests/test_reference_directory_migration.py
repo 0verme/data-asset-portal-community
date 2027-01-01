@@ -50,6 +50,17 @@ class ReferenceDirectoryMigrationTests(unittest.TestCase):
                 self.assertIn("CHARSET=utf8mb4", ddl)
                 self.assertIn("COLLATE utf8mb4_0900_ai_ci", ddl.replace("COLLATE=", "COLLATE "))
 
+    def test_mysql_preserves_indexed_keys_across_historical_digest_collations(self):
+        from sqlalchemy.dialects import mysql, postgresql, sqlite
+        from backend.app.db.reference_directory import inventory
+
+        query = inventory(verify=True)
+        sql = str(query.compile(dialect=mysql.dialect()))
+        self.assertIn("CHARACTER SET ascii", sql)
+        self.assertNotIn("AS BINARY", sql)
+        for dialect in (sqlite.dialect(), postgresql.dialect()):
+            self.assertNotIn("CHARACTER SET", str(query.compile(dialect=dialect)))
+
     def test_sqlite_pair_lookup_honors_column_collations_not_expression_collations(self):
         with _temporary_directory("reference-edge-") as folder:
             path, config, profile = _prepare_database(Path(folder))

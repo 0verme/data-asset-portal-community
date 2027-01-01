@@ -110,10 +110,12 @@ def _directory_ready(connection, profile: str, config: dict) -> bool:
     from contextlib import closing
 
     from app.db.core import _compile_for_jdbc
+    from app.db.facade import get_engine
     from app.db.reference_directory import SLOT, current, inventory
 
     statement = inventory(verify=True)
-    sql, params, _ = _compile_for_jdbc(profile, statement, config=config)
+    dialect = get_engine(profile, config=config).dialect if config["type"] == "mysql" else None
+    sql, params, _ = _compile_for_jdbc(profile, statement, dialect, config=config)
     if params:
         raise RuntimeError("Unexpected parameters in the reference directory inventory")
     columns = list(statement.selected_columns.keys())

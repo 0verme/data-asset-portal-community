@@ -13,7 +13,7 @@ from ..contracts.reference_candidates import PilotScope
 from ..db.facade import database_transaction
 from ..db.reconciliation_v1 import batch, row, target
 from ..db.reference_candidates import binding, decision, release, scope
-from ..db.reference_directory import FORMAT, SLOT, current, directory, inventory, pair, source
+from ..db.reference_directory import FORMAT, SLOT, DirectoryDigest, current, directory, inventory, pair, source
 from ..db.service import CoreAccess
 
 CLASSIFIER = "reconciliation-suppression-v2"
@@ -28,15 +28,14 @@ db = CoreAccess(profile_getter=lambda: None, error_factory=CandidateUnavailable)
 
 
 def read_scope(*, lock=False, access=db):
-    if lock:
-        # Serialize scoped admission with review. An UPDATE also takes the
-        # SQLite writer lock before dependent reads in the same transaction.
-        access.execute(scope.update().where(scope.c.slot == SLOT).values(config_json=scope.c.config_json))
     query = select(scope).where(scope.c.slot == SLOT)
-    # On READ COMMITTED the empty-slot UPDATE can miss a just-committed
-    # first configuration. Lock the actual row we use in that case too.
+    # for_update reserves the SQLite writer before reading. On PostgreSQL
+    # lock the row first, then version that same row. A concurrent review
+    # with an older snapshot must abort even on the first scoped publication.
     records = access.fetch_rows(access.for_update(query) if lock else query)
     if records:
+        if lock:
+            access.execute(scope.update().where(scope.c.slot == SLOT).values(config_json=scope.c.config_json))
         record = records[0]
         return record["scope_key"], PilotScope.model_validate_json(record["config_json"])
     return None, None
@@ -85,7 +84,7 @@ def _scoped_name(config, name):
 def _selected_rows(access, scope_key, config):
     """Resolve the two observation clocks during admission, never on a page read."""
     records = access.fetch_rows(
-        select(batch).join(release, batch.c.batch_key == release.c.batch_key)
+        select(batch).join(release, batch.c.batch_key == DirectoryDigest(release.c.batch_key))
         .where(release.c.scope_key == scope_key)
         .order_by(batch.c.generated_at, batch.c.batch_key)
     )
@@ -99,7 +98,7 @@ def _selected_rows(access, scope_key, config):
     full_keys = [key for group in fulls.values() for key in group]
     coverages = defaultdict(list)
     for r in access.fetch_rows(
-        select(target.c.batch_key, target.c.target_table).join(release, target.c.batch_key == release.c.batch_key)
+        select(target.c.batch_key, target.c.target_table).join(release, target.c.batch_key == DirectoryDigest(release.c.batch_key))
         .where(release.c.scope_key == scope_key)
     ):
         key, name = r["batch_key"], r["target_table"]

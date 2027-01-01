@@ -180,22 +180,30 @@ class CandidateReadTests(unittest.TestCase):
         self.assertTrue(all(len(e["programs"]) == 1 for e in detail["evidence"]))
         self.assertEqual(case.source, detail["sourceAssetId"])
 
-    def test_admission_locks_the_scope_it_observes_after_the_first_update(self):
+    def test_admission_versions_the_locked_row_even_after_the_first_configuration(self):
         from sqlalchemy.dialects import postgresql
 
         from backend.app.services import reference_candidate_index as index
 
         statements = []
-        fetch = CoreAccess.fetch_rows
+        fetch, execute = CoreAccess.fetch_rows, CoreAccess.execute
 
         def capture(access, statement):
             if access is index.db and index.scope in statement.get_final_froms():
-                statements.append(str(statement.compile(dialect=postgresql.dialect())))
+                if "FOR UPDATE" in str(statement.compile(dialect=postgresql.dialect())):
+                    statements.append("lock")
             return fetch(access, statement)
 
-        with patch.object(CoreAccess, "fetch_rows", capture):
+        def mutate(access, statement):
+            if access is index.db and statement.is_update and statement.table is index.scope:
+                statements.append("version")
+            return execute(access, statement)
+
+        with patch.object(CoreAccess, "fetch_rows", capture), patch.object(CoreAccess, "execute", mutate):
             self.case.publish(ref.comparison())
-        self.assertTrue(any("FOR UPDATE" in sql for sql in statements))
+        # A waiter in REPEATABLE READ must see a serialization failure if the
+        # winning publication removed a previously confirmable source.
+        self.assertEqual(["lock", "version"], statements)
 
     def test_replay_after_a_unique_race_still_admits_the_winning_package(self):
         from backend.app.services import reconciliation, reference_candidate_index as index
