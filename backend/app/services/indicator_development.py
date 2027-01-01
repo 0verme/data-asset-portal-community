@@ -235,38 +235,60 @@ def _advice(
 
 _LITERAL_ID = r"[A-Za-z][A-Za-z0-9_.-]*"
 _EXPLICIT_CODE = re.compile(r"(?:编码|编号|代码)\s*[:：]?\s*(" + _LITERAL_ID + r")")
-_CODE_QUALIFIER = re.compile(r"[（(]\s*" + _EXPLICIT_CODE.pattern + r"\s*[)）]")
+# Without a marker, require a letter-led identifier containing a digit.
+# Ordinary units, abbreviations and years in parentheses are not codes.
+_BARE_CODE = re.compile(r"(?=[A-Za-z0-9_.-]*[0-9])[A-Za-z][A-Za-z0-9_]*(?:[.-][A-Za-z0-9_]+)*")
+# Notice the whole parenthesis even if the user lists multiple codes.
+# Only a single complete marker is eligible for positive binding below.
+_CODE_QUALIFIER = re.compile(
+    r"[（(]\s*(?:" + _EXPLICIT_CODE.pattern + "|" + _BARE_CODE.pattern + r")(?![A-Za-z0-9_.-])[^()（）]*[)）]"
+)
 
 
 def registration_pair(source: str) -> tuple[str, str] | None:
-    """Read the name and explicit code from a single qualified operand."""
+    """Read the name and code from a single qualified target or operand."""
     opening = {"）": "（", ")": "("}.get(source[-1:])
     if not opening:
         return None
     name, _, marker = source[:-1].rpartition(opening)
-    match = _EXPLICIT_CODE.fullmatch(marker.strip())
-    # Keep a second explicit identifier inside a compound name ambiguous.
-    if not name or not match or _EXPLICIT_CODE.search(name):
+    name, marker = name.rstrip(), marker.strip()
+    if not name or _EXPLICIT_CODE.search(name) or _CODE_QUALIFIER.search(name):
         return None
-    return name.rstrip(), match[1]
+    if match := _EXPLICIT_CODE.fullmatch(marker):
+        return name, match[1]
+    if _BARE_CODE.fullmatch(marker):
+        return name, marker
+    return None
 
 
-def _clipped_qualification(query: str, excerpt: str) -> bool:
+def _qualified_name_start(prefix: str) -> bool:
+    # Chinese names need not have a word separator. Accept an entire clause
+    # lead or an explicit formula boundary, never a suffix of an arbitrary name.
+    lead = re.split(r'[，,。；;：:！？!?、“「"\n]', prefix)[-1].strip()
+    if not lead or lead.endswith(("除以", "乘以", "加上", "减去", "÷", "×", "/", "*", "+")):
+        return True
+    return re.fullmatch(
+        r"(?:请(?:帮我)?|帮我|我想|我要|我需要)?(?:研发|设计|开发|构建|计算|核对|核验)(?:一个)?"
+        r"|(?:目标指标|目标|分子|分母)(?:分别)?(?:为|是|用|取)|用|以|按|取", lead,
+    ) is not None
+
+
+def clipped_qualification(query: str, excerpt: str, *, qualified: bool) -> bool:
     # Use the same original span as sourceOffset. Neither a bare name next
     # to a qualifier nor an excerpt inside it preserves the user's identity.
     start = intact_excerpt_offset(query, excerpt)
-    if start is None:
+    if start is None or (qualified and not _qualified_name_start(query[:start])):
         return True
     end = start + len(excerpt)
     return any(
-        (start < marker.end() and end > marker.start())
+        (start < marker.end() and end > marker.start() and not (qualified and marker.end() == end))
         or (end <= marker.start() and not query[end:marker.start()].strip())
         for marker in _CODE_QUALIFIER.finditer(query)
     )
 
 
 def quotes_registration_pair(row: Registration, label: str, source: str | None) -> bool:
-    """The complete operand must quote the registered name and its own explicit code."""
+    """The complete role must quote the registered name and its own code."""
     return label == source and label.startswith(row.name) and registration_pair(label) == (
         row.name.rstrip(), row.citation.asset_id
     )
@@ -291,6 +313,8 @@ def _only_formula_source(row: Registration, parents: set[str], label: str, requi
 
 
 def _requested_codes(text: str) -> set[str]:
+    if pair := registration_pair(text):
+        return {pair[1]}
     if re.fullmatch(_LITERAL_ID, text) and re.search(r"[0-9_]", text):
         return {text}
     return set(_EXPLICIT_CODE.findall(text))
@@ -364,7 +388,7 @@ def _resolve_role(
     )
     # Even a complete lookup under the wrong code cannot establish absence.
     pair = registration_pair(requirement)
-    if label is None or (pair is None and _clipped_qualification(query, requirement)):
+    if label is None or clipped_qualification(query, requirement, qualified=pair is not None):
         if coverage == "complete":
             coverage = "insufficient_evidence"
         return AssetMatch(status="UNKNOWN", coverage=coverage, search=search, candidates=[]), []
