@@ -73,7 +73,7 @@ AI 管理按 `system:param:read` 展示配置与凭据状态。保存、替换�
 已发布审批投影等价，并在查询前后验证目录、授权和登记来源。相同角色、机器读 scope、快照 proof 或 RAG 服务 token
 均不能代替主体授权；未获准的候选及端点不会通过权威回查。
 
-[受信指标装配](../configuration.md#受信指标检索)限定已登录的 internal 请求和同一数据库 profile，逐次验证用户、角色启用状态及 `metadata:read`、`indicator:read`、`asset:read`。标准授权需真实独立安全批准。使用既有权限，不新增角色或登录捷径。
+[受信指标装配](../configuration.md#受信指标检索)限定已登录的 internal 请求和同一数据库 profile，逐次验证用户、角色启用状态及 `metadata:read`、`indicator:read`、`asset:read`。[合成演示模式](../adr/004-standard-demo-indicators.md)由维护者明确限定部署范围。受管初始化仅可在首次登记时为明确列出的账号和用途记入决定，重试不恢复撤销项。已有独立评审记录继续按原边界核验。使用既有权限，不新增角色或登录捷径。
 
 | 操作 | 额外约束 |
 | --- | --- |

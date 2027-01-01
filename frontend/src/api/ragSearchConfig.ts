@@ -31,10 +31,15 @@ export interface IndexConsistency {
   modelId?: string;
   modelDimension?: number;
   verifiedAt?: string;
+  builtAt?: string;
+  published?: boolean;
+  modelVerified?: boolean;
 }
 
 export interface RagSearchDiagnostics {
   indexConsistency?: IndexConsistency;
+  modelStatus?: "configured" | "disabled" | "not_configured" | "unavailable";
+  catalogAsk?: "configured" | "disabled" | "unauthorized" | "retrieval_unavailable" | "model_unavailable";
   dapMode?: RagSearchConfig["retrievalMode"];
   eligibleBranches?: ("local" | "external")[];
   externalStrategy?: RagSearchConfig["strategy"];

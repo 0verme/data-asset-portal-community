@@ -29,6 +29,8 @@ type Invalid = "topK" | "timeoutMs" | "serviceUrl";
 // without discarding an editable settings response or claiming the index is ready.
 const diagnosticsSchema = z.object({
   status: z.enum(["disabled", "ready", "unavailable", "not_checked"]),
+  modelStatus: z.enum(["configured", "disabled", "not_configured", "unavailable"]).optional(),
+  catalogAsk: z.enum(["configured", "disabled", "unauthorized", "retrieval_unavailable", "model_unavailable"]).optional(),
   health: z.enum(["ok", "unknown", "unavailable"]).optional(),
   ready: z.boolean().optional(),
   tokenConfigured: z.boolean().optional(),
@@ -44,6 +46,9 @@ const diagnosticsSchema = z.object({
     modelId: z.string().optional(),
     modelDimension: z.number().int().positive().optional(),
     verifiedAt: z.string().optional(),
+    builtAt: z.iso.datetime({ offset: true }).optional(),
+    published: z.boolean().optional(),
+    modelVerified: z.boolean().optional(),
     indexedTables: z.number().int().nonnegative().optional(),
     sourceTables: z.number().int().nonnegative().optional(),
     indexedFields: z.number().int().nonnegative().optional(),
@@ -65,12 +70,18 @@ function editableValues(config: RagSearchConfig) {
   };
 }
 
-export function RagSearchConfigPanel({ canEdit }: { canEdit: boolean }) {
+export function RagSearchConfigPanel({ canEdit, onDiagnostic, modelRevision = 0 }: {
+  modelRevision?: number;
+  canEdit: boolean;
+  onDiagnostic?: (value: RagSearchDiagnostics | undefined) => void;
+}) {
   const { t } = useTranslation("common");
   const { t: c } = useTranslation("common", { keyPrefix: "aiManagement.connection" });
   const [stored, setStored] = useState<RagSearchConfig | null>(null);
   const [config, setConfig] = useState(() => editableValues(DEFAULT_RAG_SEARCH_CONFIG));
   const [diagnostic, setDiagnostic] = useState<{ data: RagSearchDiagnostics; time: Date } | null>(null);
+  useEffect(() => { onDiagnostic?.(diagnostic?.data); }, [onDiagnostic, diagnostic]);
+  const checkRevision = useRef(0);
   const [attempt, setAttempt] = useState(0);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -98,13 +109,14 @@ export function RagSearchConfigPanel({ canEdit }: { canEdit: boolean }) {
 
   useEffect(() => {
     let active = true;
+    const revision = ++checkRevision.current;
     Promise.allSettled([getRagSearchConfig(), getRagSearchDiagnostics()])
       .then(([settings, health]) => {
         if (!active) return;
         setLoading(false);
         if (settings.status === "rejected") return;
         applyLoaded(settings.value);
-        if (health.status === "fulfilled") setDiagnostic(checkedSnapshot(health.value));
+        if (revision === checkRevision.current && health.status === "fulfilled") setDiagnostic(checkedSnapshot(health.value));
       });
     return () => { active = false; };
   }, [attempt]);
@@ -124,16 +136,23 @@ export function RagSearchConfigPanel({ canEdit }: { canEdit: boolean }) {
 
   // The diagnostics endpoint always checks persisted settings, never the draft.
   const check = async () => {
+    const revision = ++checkRevision.current;
     setChecking(true);
     try {
       const data = await getRagSearchDiagnostics();
-      setDiagnostic(checkedSnapshot(data));
+      if (revision === checkRevision.current) setDiagnostic(checkedSnapshot(data));
     } catch {
-      setDiagnostic(null);
+      if (revision === checkRevision.current) setDiagnostic(null);
     } finally {
-      setChecking(false);
+      if (revision === checkRevision.current) setChecking(false);
     }
   };
+
+  useEffect(() => {
+    if (!modelRevision || !supported) return;
+    setDiagnostic(null);
+    void check();
+  }, [modelRevision, supported]);
 
   const save = async (enabled?: boolean) => {
     if (!stored || locked || checking || config.retrievalMode === "hybrid") return;

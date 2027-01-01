@@ -168,9 +168,11 @@ async function installFixtures(page: Page, mode: PermissionMode, language = "zh-
         return route.fulfill({ json: { data: {
           status: "ready", health: "ok", ready: true, tokenConfigured: true, dapMode: "external",
           eligibleBranches: reason ? [] : ["external"], externalStrategy: "auto",
+          modelStatus: "configured", catalogAsk: reason ? "retrieval_unavailable" : "configured",
           externalBlockReason: reason, indexConsistency: {
             reason, indexGeneration: "gen-3319d1c40fa3ca8c1ea84d69", sourceRevision: "a39de28c".repeat(8),
             indexedTables: 1, sourceTables: 1, indexedFields: 2, sourceFields: 2,
+            published: true, modelVerified: true, builtAt: "2026-11-30T03:30:00Z",
             modelId: "BAAI/bge-small-zh-v1.5", modelDimension: 512, verifiedAt: reason ? undefined : "2026-12-01T12:00:00Z",
           },
         } } });
@@ -400,6 +402,12 @@ test("published index shows coverage and a stale recheck closes External", async
   const panel = page.locator(".rag-config-panel").filter({ has: page.locator(".rag-index-status") });
   await expect(panel).toContainText("已保存的 DAP 模式 external · 可执行分支 external");
   await expect(panel).toContainText("索引一致性 · 一致");
+  const summary = page.getByRole("region", { name: "当前账号的检索与问答" });
+  await expect(summary).toContainText("数据表索引1");
+  await expect(summary).toContainText("字段索引2");
+  await expect(summary).toContainText("外部服务正常");
+  await expect(summary).toContainText("检索模型匹配");
+  await expect(summary).toContainText("普通表字段问答可用");
   await expect(panel).toContainText("表 1 / 1 · 字段 2 / 2");
   await expect(panel).toContainText("BAAI/bge-small-zh-v1.5");
   await expect(panel.locator(".rag-index-status")).toContainText("模型向量维度512");
@@ -407,6 +415,8 @@ test("published index shows coverage and a stale recheck closes External", async
   await panel.screenshot({ path: testInfo.outputPath("verified-index.png") });
   await panel.getByRole("button", { name: "检查 RAG Service" }).click();
   await expect(panel).toContainText("内容过期");
+  await expect(summary).toContainText("普通表字段问答检索不可用");
+  await expect(summary).not.toContainText("已发布 · 数据一致");
   await expect(panel).toContainText("已保存的 DAP 模式 external · 可执行分支 —");
   await expect(panel).toContainText("从新快照重建");
 });
@@ -831,6 +841,39 @@ test.describe("Metric authorization", () => {
     tables: [{ name: "sample.events", fields: ["event_id", "event_at"] }, { name: "sample.history", fields: [] }],
   };
 
+  test("separates publication, live service and account scope on desktop and mobile", async ({ page }, info) => {
+    await installFixtures(page, "admin", "zh-CN", { publishedIndex: true });
+    const metrics = Array.from({ length: 103 }, (_, i) => ({ ...preview.metrics[0], code: "metric_" + i }));
+    let scope: Record<string, unknown> = {
+      ...preview, status: "published", users: ["admin"], purposes: ["ask"], metrics,
+      indexGeneration: "c".repeat(64), publishedAt: "2026-12-02T03:31:00+00:00", entityCount: metrics.length,
+      chunkCount: 3 * metrics.length, accountListed: true, availability: { ask: true, development: false },
+      purposeStatus: { ask: "configured", development: "unauthorized" },
+    };
+    await page.route(endpoint, route => route.fulfill({ json: { data: scope } }));
+    await page.goto("/system-management/ai");
+    const summary = page.getByRole("region", { name: "当前账号的检索与问答" });
+    await expect(summary).toContainText("指标索引103");
+    await expect(summary.getByText(/最近更新/)).toHaveCount(3);
+    await expect(summary).toContainText("普通指标问答可用");
+    await expect(summary).toContainText("指标研发当前账号未授权");
+    await summary.screenshot({ path: info.outputPath("readiness.png"), animations: "disabled" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    scope = { ...scope, availability: { ask: false, development: false },
+      purposeStatus: { ask: "unavailable", development: "unauthorized" } };
+    await page.evaluate(() => window.dispatchEvent(new Event("app:refresh-ai-availability")));
+    await expect(summary).toContainText("普通指标问答暂时无法核验");
+    await expect(summary).toContainText("请检查服务连接和当前代次后重试");
+    expect(await summary.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+    await summary.screenshot({ path: info.outputPath("readiness-mobile.png"), animations: "disabled" });
+    scope = { ...preview, status: "authorized", users: ["admin"], purposes: ["ask"],
+      indexReason: "stale", purposeStatus: { ask: "stale", development: "unauthorized" } };
+    await page.evaluate(() => window.dispatchEvent(new Event("app:refresh-ai-availability")));
+    await expect(summary).toContainText("普通指标问答索引已失效");
+    await expect(summary).not.toContainText("指标索引103");
+    await expect(summary.getByText(/最近更新/)).toHaveCount(2);
+  });
+
   test("reviews scope, grants, verifies publication, narrows and revokes without replay", async ({ page }, info) => {
     await installFixtures(page, "admin");
     await page.setViewportSize({ width: 1440, height: 1000 });
@@ -1004,7 +1047,7 @@ test.describe("Metric authorization", () => {
     await expect(page.getByRole("alertdialog")).toContainText("qa-admin");
     approved = false;
     await page.evaluate(() => window.dispatchEvent(new Event("app:refresh-ai-availability")));
-    await expect(panel).toContainText("待安全批准");
+    await expect(panel).toContainText("待登记");
     await expect(page.getByRole("alertdialog")).toHaveCount(0);
     await expect(panel.getByRole("textbox")).toHaveCount(0);
     expect(methods.every(method => method === "GET")).toBe(true);
@@ -1035,7 +1078,7 @@ test.describe("Metric authorization", () => {
     await page.screenshot({ path: info.outputPath("authorization-mobile.png"), animations: "disabled" });
     approved = false;
     await page.evaluate(() => window.dispatchEvent(new Event("app:refresh-ai-availability")));
-    await expect(panel).toContainText("Security approval required");
+    await expect(panel).toContainText("Enrollment required");
     await expect(panel).not.toContainText("qa-reader");
     await expect(panel.getByRole("textbox")).toHaveCount(0);
     expect(requests.every(method => method === "GET")).toBe(true);

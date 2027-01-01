@@ -22,6 +22,9 @@ def install(app, service, policy, fingerprint):
     root = control.directory()
     review = read_review(root)
     pin = bytes.fromhex(review["queryCertificate"])
+    builder = bytes.fromhex(review["buildCertificate"]) if "buildCertificate" in review else None
+    if (builder is not None and builder in (fingerprint, pin)):
+        raise ValueError("distinct client certificates required")
     if (pin == fingerprint or Path(policy) != root / "projection.json"
             or review["workloadId"] != service.workload_id or review["catalogId"] != service.projection.catalog_id):
         raise ValueError("invalid admission binding")
@@ -79,4 +82,4 @@ def install(app, service, policy, fingerprint):
         except Exception:
             return JSONResponse({}, status_code=503)
 
-    return pin
+    return pin, builder, review
