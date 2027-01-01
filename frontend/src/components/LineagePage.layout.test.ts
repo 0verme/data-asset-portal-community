@@ -143,13 +143,14 @@ test("lineage filters wait for an explicit query", async () => {
   assert.match(page, /onRetry=\{retry\}/);
 });
 
-test("lineage initialization uses one coalesced initial-view request", async () => {
+test("lineage initialization uses one cancellable initial-view request", async () => {
   const [page, api] = await Promise.all([
     readFile(pagePath, "utf8"),
     readFile(apiPath, "utf8"),
   ]);
 
   assert.match(page, /getLineageInitialView/);
+  assert.match(page, /graphRequestRef\.current\?\.abort\(\)/);
   assert.doesNotMatch(page, /getLineageBootstrap|getLineageSubgraph/);
   assert.match(page, /requestSequenceRef\.current \+= 1/);
   assert.doesNotMatch(api, /createInFlightRequestGroup/);

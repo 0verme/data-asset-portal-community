@@ -567,6 +567,59 @@ test("find a loaded leaf, focus it at reading size and explore it without losing
   expect(queries).toEqual(Array(3).fill("/api/lineage/initial-view"));
 });
 
+test("back and forward during a pending root change always check the current publication", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("dap-language", "en-US"));
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const roots: string[] = [];
+  const versions: (string | null)[] = [];
+  let delivered = false;
+  await page.route("**/api/lineage/initial-view?*", async route => {
+    const response = await route.fetch();
+    const body = await response.json();
+    const data = body.data;
+    const id = data.graph.rootId;
+    const params = new URL(route.request().url()).searchParams;
+    roots.push(id);
+    const first = id === target && versions.length === 0;
+    if (id === target) versions.push(params.get("bootstrapVersion"));
+    // The graph was read before Back. Simulate a new publication after
+    // returning to the original root, so Forward has the same request URL.
+    data.bootstrapVersion = "a".repeat(64);
+    if (first) {
+      await held;
+    } else if (id === target) {
+      data.bootstrapVersion = "b".repeat(64);
+      data.bootstrap.snapshotId = data.graph.snapshot.snapshotId = "next-publication";
+      const node = data.graph.nodes.find((n: { id: string }) => n.id === target);
+      node.name = node.displayName = "NEXT_PUBLICATION_X";
+    }
+    await route.fulfill({ json: body });
+    if (first) delivered = true;
+  });
+
+  await page.goto(location);
+  await page.locator("[aria-controls=lineage-inspector]").click();
+  await page.locator(".lineage-picker select").selectOption(target);
+  const heading = page.locator(".lineage-card-head").first();
+  try {
+    await page.getByRole("link", { name: "Set as root" }).click();
+    await expect.poll(() => versions.length).toBe(1);
+    await page.goBack();
+    await expect.poll(() => new URL(page.url()).searchParams.get("rootId")).toBe(root);
+    await expect.poll(() => roots.length).toBe(3);
+    await expect(page.getByRole("button", { name: "Refresh", exact: true })).toBeEnabled();
+    await page.goForward();
+    await expect.poll(() => roots).toEqual([root, target, root, target]);
+    await expect(heading).toContainText("NEXT_PUBLICATION_X");
+  } finally {
+    release();
+  }
+  await expect.poll(() => delivered).toBe(true);
+  expect(versions).toEqual(["a".repeat(64), "a".repeat(64)]);
+  await expect(heading).toContainText("NEXT_PUBLICATION_X");
+});
+
 test("parallel evidence belongs to one neighbor and can return to its node", async ({ page }) => {
   await page.goto(location);
   await page.getByRole("searchbox", { name: "在图中查找资产" }).fill("DEMO.A");

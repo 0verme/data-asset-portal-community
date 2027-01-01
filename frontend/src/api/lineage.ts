@@ -203,17 +203,21 @@ export async function getLineageBootstrap(options: LineageRequestOptions = {}): 
 export async function getLineageInitialView(
   params: LineageQueryParams = {},
   displayed: DisplayedBootstrap | null = null,
+  options: LineageRequestOptions = {},
 ): Promise<LineageInitialViewResult> {
   if (API_MODE === 'remote') {
-    // Only the shared HTTP group is invalidated at the session boundary.
+    // A superseded navigation cannot supply the result for another visit to the same URL.
     const response = await requestRemote<LineageRemoteEnvelope<InitialViewResponse>>(
       '/lineage/initial-view',
-      { params: { ...params, bootstrapVersion: (params.rootId && displayed?.bootstrapVersion) || "initial" } },
+      {
+        params: { ...params, bootstrapVersion: (params.rootId && displayed?.bootstrapVersion) || "initial" },
+        signal: options.signal,
+      },
     );
     return resolveInitialView(response.data, params.rootId, displayed);
   }
-  const bootstrap = await getLineageBootstrap();
-  const graph = await getLineageSubgraph({ ...params, rootId: params.rootId || bootstrap.defaultRootId });
+  const bootstrap = await getLineageBootstrap(options);
+  const graph = await getLineageSubgraph({ ...params, rootId: params.rootId || bootstrap.defaultRootId }, options);
   return { bootstrap, graph, noticeCode: null };
 }
 

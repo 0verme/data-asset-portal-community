@@ -49,10 +49,6 @@ interface LineageDiagnostic {
   message?: string | undefined;
 }
 
-function routeKey({ rootId, direction, depth, view, initialEntry }: LineageRoute): string {
-  return initialEntry ? "initial" : `${rootId}|${direction}|${depth}|${view}`;
-}
-
 function routeFilters({ direction, depth, view }: LineageRoute): PendingLineageFilters {
   return { direction, depth, view };
 }
@@ -177,7 +173,8 @@ export function LineagePage({
     else toggleRef.current?.focus();
     listTrigger.current = null;
   };
-  const appliedRouteRef = React.useRef<string | null>(null);
+  const appliedRouteRef = React.useRef<LineageRoute | null>(null);
+  const graphRequestRef = React.useRef<AbortController | null>(null);
   const displayed = React.useRef<DisplayedBootstrap | null>(null);
   const requestSequenceRef = React.useRef(0);
   const searchRef = React.useRef<AbortController | null>(null);
@@ -186,6 +183,7 @@ export function LineagePage({
   const routeView = route.view;
 
   const clearAccess = React.useCallback(() => {
+    graphRequestRef.current?.abort();
     appliedRouteRef.current = null;
     displayed.current = null;
     setBootstrap(null);
@@ -203,6 +201,9 @@ export function LineagePage({
   const loadGraph = React.useCallback(async (nextRoute: LineageRoute): Promise<void> => {
     const sequence = requestSequenceRef.current + 1;
     requestSequenceRef.current = sequence;
+    graphRequestRef.current?.abort();
+    const controller = new AbortController();
+    graphRequestRef.current = controller;
     searchRef.current?.abort();
     setQuerying(false);
     setCandidates([]);
@@ -218,8 +219,13 @@ export function LineagePage({
         depth: nextRoute.depth,
         view: nextRoute.view,
       };
-      const result = await getLineageInitialView({ ...request, maxNodes: MAX_NODES }, displayed.current);
-      if (requestSequenceRef.current !== sequence) return;
+      // Let an immediate effect cleanup (including Strict Mode) cancel before dispatch.
+      await Promise.resolve();
+      if (controller.signal.aborted) return;
+      const result = await getLineageInitialView({ ...request, maxNodes: MAX_NODES }, displayed.current, {
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted || requestSequenceRef.current !== sequence) return;
       displayed.current = result.bootstrapVersion && result.bootstrap.status === "ready" &&
         result.bootstrap.snapshotId === result.graph?.snapshot.snapshotId
         ? { bootstrap: result.bootstrap, bootstrapVersion: result.bootstrapVersion }
@@ -228,7 +234,7 @@ export function LineagePage({
       setBootstrap(result.bootstrap);
       onBootstrap(result.bootstrap);
       if (!result.graph) {
-        appliedRouteRef.current = routeKey(nextRoute);
+        appliedRouteRef.current = nextRoute;
         setLoaded(null);
         onNodesChange([]);
         onSelectedNodeChange(null);
@@ -242,7 +248,7 @@ export function LineagePage({
         depth: result.appliedDepth ?? nextRoute.depth,
         view: normalizeView(data.view),
       };
-      appliedRouteRef.current = routeKey(resolvedRoute);
+      appliedRouteRef.current = resolvedRoute;
       setAssetFilter({ query: "", kind: "" });
       setPendingFilters(routeFilters(resolvedRoute));
       setLoaded({ graph: { ...data, view: resolvedRoute.view }, applied: routeFilters(resolvedRoute), revision: sequence });
@@ -250,29 +256,24 @@ export function LineagePage({
       onSelectedNodeChange(data.rootId);
       onRouteChange(resolvedRoute);
     } catch (cause: unknown) {
-      if (isAbortError(cause) || requestSequenceRef.current !== sequence) return;
+      if (controller.signal.aborted || isAbortError(cause) || requestSequenceRef.current !== sequence) return;
       displayed.current = null;
       if (denied(cause)) clearAccess();
       setError(getErrorMessage(cause, ""));
     } finally {
-      if (requestSequenceRef.current === sequence) setLoading(false);
+      if (requestSequenceRef.current === sequence) {
+        graphRequestRef.current = null;
+        setLoading(false);
+      }
     }
   }, [clearAccess, onBootstrap, onNodesChange, onRouteChange, onSelectedNodeChange]);
 
   React.useEffect(() => {
     setComparison(null);
     setAudit(false);
-    const key = routeKey(route);
-    if (appliedRouteRef.current !== key) {
-      void loadGraph(route);
-    } else {
-      // Back/forward can restore the displayed graph while another root is loading.
-      requestSequenceRef.current += 1;
-      searchRef.current?.abort();
-      setQuerying(false);
-      setError(null);
-      setLoading(false);
-    }
+    // Skip only the exact route we published. Back/forward creates a fresh route
+    // even when it points to the root still displayed during a pending change.
+    if (appliedRouteRef.current !== route) void loadGraph(route);
   }, [loadGraph, route]);
 
   React.useEffect(() => {
@@ -281,6 +282,7 @@ export function LineagePage({
 
   React.useEffect(() => () => {
     requestSequenceRef.current += 1;
+    graphRequestRef.current?.abort();
     searchRef.current?.abort();
     displayed.current = null;
     onBootstrap(null);
